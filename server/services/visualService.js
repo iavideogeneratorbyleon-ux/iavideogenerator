@@ -1,4 +1,4 @@
-// server/services/visualService.js
+// services/visualService.js
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -22,6 +22,13 @@ const DEFAULT_MOTION_MODEL = 'gemini-omni-1.2-flash';
 
 const PRESETS_ALLOWING_IMAGE_TEXT = new Set(['mr_beast']);
 const ALLOWED_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
+
+function resolveMimeType(filePath) {
+  const ext = path.extname(filePath || '').toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  return 'image/jpeg';
+}
 
 function resolveMaxMotionImagesPerVideo(userPlan = 'free_trial', overrides = {}) {
   if (typeof pipelineRegistry?.resolveMaxMotionImagesPerVideo === 'function') {
@@ -53,14 +60,23 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
 }
 
 function resolveSceneMediaTypeSafe(mediaModeConfig = {}, sceneRole = 'body', explicitSceneMedia = null) {
+  const modeKey =
+    typeof mediaModeConfig === 'string'
+      ? mediaModeConfig
+      : mediaModeConfig?.key || mediaModeConfig?.mode || 'static_only';
+
+  if (modeKey === 'static_only') {
+    return 'static_image';
+  }
+
+  if (modeKey === 'motion_images_only') {
+    return 'motion_image';
+  }
+
   if (typeof pipelineRegistry?.resolveSceneMediaType === 'function') {
     return pipelineRegistry.resolveSceneMediaType(mediaModeConfig, sceneRole, explicitSceneMedia);
   }
 
-  const modeKey = mediaModeConfig?.key || 'static_only';
-  if (modeKey === 'static_only') {
-    return 'static_image';
-  }
   if (explicitSceneMedia === 'motion_image' || explicitSceneMedia === 'static_image') {
     if (
       explicitSceneMedia === 'motion_image' &&
@@ -72,6 +88,7 @@ function resolveSceneMediaTypeSafe(mediaModeConfig = {}, sceneRole = 'body', exp
     }
     return explicitSceneMedia;
   }
+
   const roleMap = mediaModeConfig?.sceneRoleMediaMap;
   if (roleMap && typeof roleMap === 'object') {
     return roleMap[sceneRole] || mediaModeConfig?.defaultSceneMedia || 'static_image';
@@ -196,7 +213,8 @@ function buildSceneImagePrompt(
     presetKey = 'default',
     resolvedStyle = null,
     resolvedFormat = null,
-    mediaType = 'static_image'
+    mediaType = 'static_image',
+    compactRetry = false
   } = {}
 ) {
   const stylePrefix = [
@@ -211,8 +229,17 @@ function buildSceneImagePrompt(
     scene.imagePrompt ||
     '';
 
-  const bibleSummary = structuredScript?.characterAndStyleBible || '';
+  if (compactRetry) {
+    return [
+      styleModifier || stylePrefix || 'Stylized 3D animated studio feature look',
+      sceneAction || `Scene ${scene.sceneNumber || ''}`,
+      'no text, no words, no captions'
+    ]
+      .filter(Boolean)
+      .join('. ');
+  }
 
+  const bibleSummary = structuredScript?.characterAndStyleBible || '';
   const parts = [];
 
   if (stylePrefix) {
@@ -257,10 +284,6 @@ function buildSceneImagePrompt(
     );
   }
 
-  if (resolvedStyle?.promptAnchor) {
-    parts.push(`Final art style lock: ${resolvedStyle.promptAnchor}`);
-  }
-
   const avoidStyles = structuredScript?.styleGuide?.avoidStyles;
   if (avoidStyles) {
     parts.push(`Strictly avoid: ${avoidStyles}`);
@@ -291,12 +314,28 @@ function buildMotionPromptFromScene(scene = {}, structuredScript = {}) {
     .join('. ');
 }
 
+function inspectEmptyImageResponse(response) {
+  const candidate = response?.candidates?.[0];
+  const finishReason = candidate?.finishReason || 'UNKNOWN';
+  const blockReason = response?.promptFeedback?.blockReason || null;
+  const parts = candidate?.content?.parts || [];
+  const textSnippets = parts
+    .map((p) => (typeof p?.text === 'string' ? p.text.trim() : ''))
+    .filter(Boolean)
+    .join(' | ')
+    .slice(0, 180);
+
+  return { finishReason, blockReason, textSnippets };
+}
+
 async function generateSceneImage({
   prompt,
+  fallbackPrompt = '',
   aspectRatio = '9:16',
   jobId,
   sceneNumber,
   modelId = null,
+  anchorImagePath = null,
   maxRetries = 3,
   retryDelayMs = 1500
 }) {
@@ -311,17 +350,35 @@ async function generateSceneImage({
 
   const { result } = await retryWithBackoff(
     async ({ attempt }) => {
+      const promptToUse = attempt > 1 && fallbackPrompt ? fallbackPrompt : prompt;
+
       if (attempt === 1) {
         console.log(`   🎨 [${resolvedImageModel}] Generando escena ${sceneNumber} (${aspectRatio})...`);
       } else {
         console.log(
-          `   🔁 [${resolvedImageModel}] Reintento ${attempt}/${maxRetries} para escena ${sceneNumber} (${aspectRatio})...`
+          `   🔁 [${resolvedImageModel}] Reintento ${attempt}/${maxRetries} para escena ${sceneNumber} (${aspectRatio})${attempt > 1 && fallbackPrompt ? ' [prompt simplificado]' : ''}...`
         );
+      }
+
+      const contents = [];
+      if (anchorImagePath && fs.existsSync(anchorImagePath)) {
+        const mimeType = resolveMimeType(anchorImagePath);
+        contents.push({
+          inlineData: {
+            data: fs.readFileSync(anchorImagePath).toString('base64'),
+            mimeType
+          }
+        });
+        contents.push({
+          text: `Reference character & 3D style anchor from Scene 1: keep the exact same character identity, facial features, hair, and stylized 3D look unless the scene explicitly changes outfit. Now generate this scene:\n${promptToUse}`
+        });
+      } else {
+        contents.push({ text: promptToUse });
       }
 
       const response = await ai.models.generateContent({
         model: resolvedImageModel,
-        contents: prompt,
+        contents,
         config: {
           responseModalities: ['IMAGE'],
           imageConfig: {
@@ -334,6 +391,10 @@ async function generateSceneImage({
       const imagePart = parts.find((part) => part.inlineData && part.inlineData.data);
 
       if (!imagePart) {
+        const diag = inspectEmptyImageResponse(response);
+        console.warn(
+          `   🔎 [gemini_image_scene_${sceneNumber}] Sin imagen (finishReason=${diag.finishReason}${diag.blockReason ? `, blockReason=${diag.blockReason}` : ''}${diag.textSnippets ? `, texto="${diag.textSnippets}"` : ''})`
+        );
         throw new Error(`Gemini no devolvió datos de imagen para la escena ${sceneNumber}.`);
       }
 
@@ -345,10 +406,11 @@ async function generateSceneImage({
 
       return {
         fileName,
+        filePath,
         imageUrl: `/images/${fileName}`,
         provider: resolvedImageModel,
         aspectRatio,
-        promptUsed: prompt
+        promptUsed: promptToUse
       };
     },
     {
@@ -372,6 +434,12 @@ async function generateAllScenesVisuals(rawPayload) {
   const resolvedVisualFormat = resolvedParams?.visualFormat || null;
   const resolvedStyle = resolvedVisualFormat?.style || null;
   const resolvedMediaMode = resolvedVisualFormat?.mediaMode || null;
+  const effectiveMediaModeKey =
+    resolvedMediaMode?.key ||
+    masterPayload?.videoConfig?.mediaMode ||
+    masterPayload?.userInputs?.mediaMode ||
+    masterPayload?.meta?.mediaMode ||
+    'static_only';
 
   const structuredScript =
     masterPayload?.llmDirective?.structuredScript ||
@@ -428,21 +496,32 @@ async function generateAllScenesVisuals(rawPayload) {
     DEFAULT_IMAGE_MODEL
   );
 
-  const budgetedScenes = applyPlanMotionBudgetSafe(structuredScript.scenes, {
+  const normalizedInputScenes = structuredScript.scenes.map((sc) => ({
+    ...sc,
+    mediaType:
+      effectiveMediaModeKey === 'motion_images_only'
+        ? 'motion_image'
+        : effectiveMediaModeKey === 'static_only'
+          ? 'static_image'
+          : sc.mediaType
+  }));
+
+  const budgetedScenes = applyPlanMotionBudgetSafe(normalizedInputScenes, {
     userPlan,
-    mediaModeKey: resolvedMediaMode?.key || 'static_only'
+    mediaModeKey: effectiveMediaModeKey
   });
 
   console.log(
-    `🚀 [Visuals] Generando ${budgetedScenes.length} imágenes con ${resolvedImageModel} (Aspect Ratio: ${aspectRatio} | Style: ${resolvedStyle?.key || 'default'} | MediaMode: ${resolvedMediaMode?.key || 'static_only'}) para Job: ${jobId}...`
+    `🚀 [Visuals] Generando ${budgetedScenes.length} imágenes con ${resolvedImageModel} (Aspect Ratio: ${aspectRatio} | Style: ${resolvedStyle?.key || 'default'} | MediaMode: ${effectiveMediaModeKey}) para Job: ${jobId}...`
   );
 
   const preparedVisualScenes = [];
   const motionQueue = [];
+  let referenceAnchorImagePath = null;
 
   for (const scene of budgetedScenes) {
     const resolvedMediaType = resolveSceneMediaTypeSafe(
-      resolvedMediaMode || {},
+      resolvedMediaMode || { key: effectiveMediaModeKey },
       scene.role || 'body',
       scene.mediaType || null
     );
@@ -455,17 +534,32 @@ async function generateAllScenesVisuals(rawPayload) {
       mediaType: resolvedMediaType
     });
 
+    const compactFallbackPrompt = buildSceneImagePrompt(scene, structuredScript, {
+      styleModifier,
+      presetKey,
+      resolvedStyle,
+      resolvedFormat,
+      mediaType: resolvedMediaType,
+      compactRetry: true
+    });
+
     console.log(
       `   ✨ Prompt enriquecido escena ${scene.sceneNumber} [${resolvedMediaType}]: "${enhancedPrompt.slice(0, 80)}..."`
     );
 
     const visualResult = await generateSceneImage({
       prompt: enhancedPrompt,
+      fallbackPrompt: compactFallbackPrompt,
       aspectRatio,
       jobId,
       sceneNumber: scene.sceneNumber,
-      modelId: resolvedImageModel
+      modelId: resolvedImageModel,
+      anchorImagePath: referenceAnchorImagePath
     });
+
+    if (!referenceAnchorImagePath && visualResult?.fileName) {
+      referenceAnchorImagePath = path.join(IMAGE_OUTPUT_DIR, visualResult.fileName);
+    }
 
     const motionPrompt =
       resolvedMediaType === 'motion_image'
@@ -554,13 +648,13 @@ async function generateAllScenesVisuals(rawPayload) {
       jobId,
       aspectRatio,
       visualStyle: resolvedStyle?.key || masterPayload?.meta?.visualStyle || null,
-      mediaMode: resolvedMediaMode?.key || masterPayload?.meta?.mediaMode || null
+      mediaMode: effectiveMediaModeKey
     },
     videoConfig: {
       ...(masterPayload.videoConfig || {}),
       aspectRatio,
       visualStyle: resolvedStyle?.key || masterPayload?.videoConfig?.visualStyle || null,
-      mediaMode: resolvedMediaMode?.key || masterPayload?.videoConfig?.mediaMode || null
+      mediaMode: effectiveMediaModeKey
     },
     visual: {
       ...(masterPayload.visual || {}),
@@ -568,7 +662,7 @@ async function generateAllScenesVisuals(rawPayload) {
       jobId,
       aspectRatio,
       visualStyle: resolvedStyle?.key || null,
-      mediaMode: resolvedMediaMode?.key || null,
+      mediaMode: effectiveMediaModeKey,
       styleModifier: styleModifier || null,
       styleAnchor: structuredScript?.styleGuide?.styleAnchor || null,
       avoidStyles: structuredScript?.styleGuide?.avoidStyles || null,

@@ -1,4 +1,3 @@
-// server/services/renderService.js
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -43,6 +42,17 @@ function resolveSceneMediaTypeSafe(
   sceneRole = 'body',
   explicitSceneMedia = null
 ) {
+  const modeKey =
+    typeof mediaModeConfig === 'string'
+      ? mediaModeConfig
+      : mediaModeConfig?.key || mediaModeConfig?.mode || 'static_only';
+
+  if (modeKey === 'static_only') {
+    return 'static_image';
+  }
+  if (modeKey === 'motion_images_only') {
+    return 'motion_image';
+  }
   if (typeof resolveSceneMediaType === 'function') {
     return resolveSceneMediaType(
       mediaModeConfig,
@@ -58,10 +68,6 @@ function resolveSceneMediaTypeSafe(
     );
   }
 
-  const modeKey = mediaModeConfig?.key || 'static_only';
-  if (modeKey === 'static_only') {
-    return 'static_image';
-  }
   if (explicitSceneMedia === 'motion_image' || explicitSceneMedia === 'static_image') {
     if (
       explicitSceneMedia === 'motion_image' &&
@@ -853,7 +859,13 @@ function resolveRenderConfig(masterPayload = {}) {
     presetConfig,
     visualStyle: visualStyleConfig ? visualStyleConfig.key : normalizedVisualStyleKey,
     visualStyleConfig,
-    mediaMode: resolvedVisualFormat?.mediaMode || null,
+    mediaMode: resolvedVisualFormat?.mediaMode || {
+      key:
+        payloadWithParams?.videoConfig?.mediaMode ||
+        payloadWithParams?.userInputs?.mediaMode ||
+        payloadWithParams?.meta?.mediaMode ||
+        'static_only'
+    },
     watermark,
     subtitles: {
       enabled: subtitlesEnabled,

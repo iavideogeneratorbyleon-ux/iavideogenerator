@@ -1,4 +1,4 @@
-// server/config/globals.js
+// config/globals.js
 
 const ALL_PRODUCTS = ['studio_lite', 'director_studio', 'blueprints', 'memories'];
 
@@ -158,9 +158,9 @@ const AI_MODELS = {
     fallbackModelId: process.env.ELEVENLABS_STT_FALLBACK_MODEL || 'scribe_v3'
   },
   image: {
-    provider: process.env.GEMINI_IMAGE_MODEL || 'imagen-3.0-generate-002',
-    defaultModelId: process.env.GEMINI_IMAGE_MODEL || 'imagen-3.0-generate-002',
-    fallbackModelId: process.env.GEMINI_IMAGE_FALLBACK_MODEL || 'imagen-3.0-generate-002',
+    provider: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
+    defaultModelId: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
+    fallbackModelId: process.env.GEMINI_IMAGE_FALLBACK_MODEL || 'gemini-2.5-flash-image',
     byPreset: {}
   }
 };
@@ -1135,6 +1135,13 @@ const VISUAL_STYLES = {
     key: 'cinematic_film',
     label: 'Cinematic Film',
     promptAnchor: 'Feature film cinematography, rich color grading, subtle lens flare, atmospheric lighting, shallow depth of field'
+  },
+  '3d_animation': {
+    key: '3d_animation',
+    label: '3D Animation',
+    allowTextInImage: false,
+    promptAnchor:
+      'Stylized 3D animated studio feature look, expressive stylized proportions, smooth matte and semi-matte surfaces, soft subsurface scattering, warm studio lighting, clean 3D character design, non-photorealistic animation'
   },
   '3d_render': {
     key: '3d_render',
