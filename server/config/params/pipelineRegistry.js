@@ -329,6 +329,192 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
   };
 }
 
+function isAllowedByPlan(planListOrWildcard, candidateKey) {
+  if (!planListOrWildcard || planListOrWildcard === 'all') return true;
+  if (planListOrWildcard === 'none') return false;
+  if (!Array.isArray(planListOrWildcard)) return true;
+  const normalized = String(candidateKey || '').trim().toLowerCase();
+  return planListOrWildcard.some((item) => String(item).trim().toLowerCase() === normalized);
+}
+
+function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
+  const src = rawInput && typeof rawInput === 'object' ? rawInput : {};
+  const ov = overrides && typeof overrides === 'object' ? overrides : {};
+  const meta = { ...(src.meta || {}), ...(ov.meta || {}) };
+  const userInputs = { ...(src.userInputs || {}), ...(ov.userInputs || {}) };
+  const videoConfig = { ...(src.videoConfig || {}), ...(ov.videoConfig || {}) };
+
+  const variantsMap = (GLOBALS && GLOBALS.PRESET_VARIANTS) || {};
+  const categoriesMap = (GLOBALS && GLOBALS.PRESET_CATEGORIES) || {};
+  const baseModifiersMap = (GLOBALS && GLOBALS.BASE_PRESET_MODIFIERS) || {};
+  const aliasesMap = (GLOBALS && GLOBALS.PRESET_ALIASES) || {};
+
+  // 1. Detectar variante explícita o a partir del preset/categoría solicitado
+  const rawPresetCandidate =
+    ov.preset || meta.preset || userInputs.preset || videoConfig.preset || 'default';
+  const rawVariantCandidate =
+    ov.presetVariant ||
+    meta.presetVariant ||
+    userInputs.presetVariant ||
+    videoConfig.presetVariant ||
+    null;
+
+  const normalizedPresetToken = normalizeKey(
+    rawPresetCandidate,
+    aliasesMap,
+    { ...variantsMap, ...categoriesMap, ...baseModifiersMap },
+    'default'
+  );
+
+  const normalizedVariantToken = rawVariantCandidate
+    ? normalizeKey(rawVariantCandidate, aliasesMap, variantsMap, null)
+    : variantsMap[normalizedPresetToken]
+      ? normalizedPresetToken
+      : null;
+
+  let matchedVariant = normalizedVariantToken ? variantsMap[normalizedVariantToken] || null : null;
+  let activeVariantKey = matchedVariant ? normalizedVariantToken : null;
+
+  // 2. Resolver categoría y preset base iniciales
+  let categoryKey =
+    matchedVariant?.category ||
+    (categoriesMap[normalizedPresetToken] ? normalizedPresetToken : null);
+
+  if (categoryKey && !isAllowedByPlan(plan.allowedPresetCategories, categoryKey)) {
+    categoryKey = null;
+  }
+
+  if (matchedVariant && !isAllowedByPlan(plan.allowedPresetVariants, activeVariantKey)) {
+    matchedVariant = null;
+    activeVariantKey = null;
+  }
+
+  let resolvedPresetKey = matchedVariant?.basePreset
+    ? normalizeKey(matchedVariant.basePreset, aliasesMap, baseModifiersMap, 'default')
+    : categoriesMap[normalizedPresetToken]?.basePreset
+      ? normalizeKey(categoriesMap[normalizedPresetToken].basePreset, aliasesMap, baseModifiersMap, 'default')
+      : normalizeKey(normalizedPresetToken, aliasesMap, baseModifiersMap, 'default');
+
+  if (!isAllowedByPlan(plan.allowedPresets, resolvedPresetKey)) {
+    resolvedPresetKey = Array.isArray(plan.allowedPresets) && plan.allowedPresets.length > 0
+      ? plan.allowedPresets[0]
+      : 'default';
+    matchedVariant = null;
+    activeVariantKey = null;
+  }
+
+  // 3. Resolver estilo visual (respetando variante si el plan lo permite y no hay bloqueo explícito)
+  const explicitStyleRaw =
+    ov.visualStyle ||
+    videoConfig.visualStyle ||
+    userInputs.visualStyle ||
+    meta.visualStyle ||
+    src.visualStyle ||
+    null;
+
+  const candidateStyleKey = String(
+    explicitStyleRaw ||
+      matchedVariant?.visualStyle ||
+      'realistic'
+  )
+    .trim()
+    .toLowerCase();
+
+  let finalStyleKey = candidateStyleKey;
+  if (!isAllowedByPlan(plan.allowedVisualStyles, finalStyleKey)) {
+    finalStyleKey =
+      Array.isArray(plan.allowedVisualStyles) && plan.allowedVisualStyles.length > 0
+        ? plan.allowedVisualStyles[0]
+        : 'realistic';
+  }
+
+  const styleDef = getVisualStyleDefinition(finalStyleKey) || {
+    key: finalStyleKey,
+    label: finalStyleKey,
+    allowTextInImage: false,
+    promptAnchor:
+      DEFAULT_VISUAL_STYLES[finalStyleKey]?.promptAnchor ||
+      DEFAULT_VISUAL_STYLES.realistic.promptAnchor
+  };
+
+  // 4. Resolver aspectRatio, resolution y mediaMode bajo las reglas del plan
+  const allowedRatios = Array.isArray(plan.allowedAspectRatios) && plan.allowedAspectRatios.length > 0
+    ? plan.allowedAspectRatios
+    : ALLOWED_ASPECT_RATIOS;
+  const rawRatio =
+    ov.aspectRatio ||
+    videoConfig.aspectRatio ||
+    userInputs.aspectRatio ||
+    meta.aspectRatio ||
+    src.aspectRatio ||
+    plan.defaultAspectRatio ||
+    '9:16';
+  const aspectRatio = allowedRatios.includes(rawRatio)
+    ? rawRatio
+    : (allowedRatios.includes(plan.defaultAspectRatio) ? plan.defaultAspectRatio : allowedRatios[0]);
+
+  const allowedRes = Array.isArray(plan.allowedResolutions) && plan.allowedResolutions.length > 0
+    ? plan.allowedResolutions
+    : ALLOWED_RESOLUTIONS;
+  const rawRes = String(
+    ov.resolution ||
+      videoConfig.resolution ||
+      userInputs.resolution ||
+      meta.resolution ||
+      src.resolution ||
+      plan.defaultResolution ||
+      '720p'
+  )
+    .trim()
+    .toLowerCase();
+  const resolution = allowedRes.includes(rawRes)
+    ? rawRes
+    : (allowedRes.includes(plan.defaultResolution) ? plan.defaultResolution : allowedRes[0]);
+
+  const rawMediaMode = String(
+    ov.mediaMode ||
+      videoConfig.mediaMode ||
+      userInputs.mediaMode ||
+      meta.mediaMode ||
+      src.mediaMode ||
+      plan.defaultMediaMode ||
+      'static_only'
+  )
+    .trim()
+    .toLowerCase();
+
+  // Normalizar 'motion_image' <-> 'motion_images_only' al validar contra allowedMediaModes
+  const mediaModeAllowed =
+    plan.allowedMediaModes === 'all' ||
+    !Array.isArray(plan.allowedMediaModes) ||
+    plan.allowedMediaModes.some((m) => {
+      const normM = String(m).toLowerCase();
+      const normR = rawMediaMode === 'motion_image' ? 'motion_images_only' : rawMediaMode;
+      const normMAlt = normM === 'motion_image' ? 'motion_images_only' : normM;
+      return normM === rawMediaMode || normMAlt === normR;
+    });
+
+  const maxMotion = Number(plan.maxMotionImagesPerVideo ?? 0);
+  const mediaModeKey =
+    mediaModeAllowed && (plan.maxMotionImagesPerVideo === null || maxMotion > 0 || rawMediaMode === 'static_only')
+      ? resolveMediaMode(rawMediaMode, plan.defaultMediaMode || 'static_only')
+      : 'static_only';
+
+  return {
+    presetKey: resolvedPresetKey,
+    activeVariantKey,
+    categoryKey,
+    variantMotion: matchedVariant?.motion || null,
+    aspectRatio,
+    resolution,
+    style: {
+      ...styleDef,
+      key: finalStyleKey
+    },
+    mediaModeKey
+  };
+}
+
 function buildNormalizedPipelinePayload(rawInput = {}, adminOverrides = {}) {
   const src = rawInput && typeof rawInput === 'object' ? rawInput : {};
   const overrides = adminOverrides && typeof adminOverrides === 'object' ? adminOverrides : {};

@@ -45,8 +45,8 @@ const VideoSchema = new mongoose.Schema(
       type: Object,
       default: null,
     },
-    usage: {
-      type: Object,
+    usageCostByApi: {
+      type: mongoose.Schema.Types.Mixed,
       default: null,
     },
     jobId: {

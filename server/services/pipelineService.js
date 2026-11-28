@@ -1,8 +1,8 @@
-// server/services/pipelineService.js
+// services/pipelineService.js
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
-const { GLOBALS, resolveVoiceModelId } = require('../config/globals');
+const { GLOBALS, resolveAiModelId, resolveVoiceModelId } = require('../config/globals');
 const { normalizeKey, resolvePlanPolicy } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { generateStructuredScript } = require('./llmService');
@@ -10,7 +10,7 @@ const { generateAllScenesAudio, transcribeMergedJobAudio } = require('./audioSer
 const { generateAllScenesVisuals } = require('./visualService');
 const musicService = require('./musicService');
 const { renderFinalVideo } = require('./renderService');
-const { initJobUsage, recordStepUsage, getJobUsage } = require('./usageCostService');
+const { initJobUsage, recordStepUsage, getJobUsage, buildApiUsageBreakdown } = require('./usageCostService');
 const Video = require('../models/Video');
 
 const ALLOWED_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
@@ -202,9 +202,9 @@ async function runCompletePipeline(masterPayload = {}) {
 
   const resolvedAspectRatio = normalizeAspectRatio(
     resolvedParams?.format?.aspectRatio ||
-      normalizedBase?.videoConfig?.aspectRatio ||
-      planPolicy?.defaultAspectRatio ||
-      '9:16'
+    normalizedBase?.videoConfig?.aspectRatio ||
+    planPolicy?.defaultAspectRatio ||
+    '9:16'
   );
 
   const defaultVoiceModelId =
@@ -215,6 +215,26 @@ async function runCompletePipeline(masterPayload = {}) {
       preset: normalizedPreset,
       userPlan: normalizedPlan
     });
+
+  // services/pipelineService.js
+  const resolvedMotionModelId = String(
+    resolveAiModelId('motion', {
+      explicitModelId:
+        resolvedParams?.models?.motion ||
+        normalizedBase?.visualConfig?.motionModelId ||
+        normalizedBase?.visual?.motionModelId ||
+        normalizedBase?.userInputs?.motionImageModelId ||
+        null,
+      preset: normalizedPreset,
+      userPlan: normalizedPlan
+    }) ||
+    GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
+    process.env.GEMINI_MOTION_IMAGE_MODEL ||
+    ''
+  )
+    .trim()
+    .replace(/^models\//, '');
+
 
   let currentPayload = {
     ...normalizedBase,
@@ -249,7 +269,7 @@ async function runCompletePipeline(masterPayload = {}) {
   });
 
   console.log(
-    `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | VoiceModel: [${defaultVoiceModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
+    `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
   );
 
   // 1. Paso de IA: Generar guion estructurado con Gemini (voiceoverText limpio + spokenText con tags + mediaType + sfxCue)
@@ -270,7 +290,7 @@ async function runCompletePipeline(masterPayload = {}) {
     {};
   const scriptTokens = Number(
     usageMeta.totalTokens ??
-      (Number(usageMeta.inputTokens || 0) + Number(usageMeta.outputTokens || 0))
+    (Number(usageMeta.inputTokens || 0) + Number(usageMeta.outputTokens || 0))
   );
   recordStepUsage(jobId, 'script_generation', {
     provider: currentPayload?.llmDirective?.provider || 'google-gemini',
@@ -332,8 +352,8 @@ async function runCompletePipeline(masterPayload = {}) {
       provider: currentPayload?.visual?.motionMockUsed ? 'mock-motion-cache' : 'google-gemini',
       model: currentPayload?.visual?.motionMockUsed
         ? 'mock-motion-cache'
-        : process.env.GEMINI_MOTION_IMAGE_MODEL || 'gemini-omni-1.2-flash',
-      motionClipsGenerated: motionClipsCount,
+        : currentPayload?.visual?.motionModel || resolvedMotionModelId,
+      videoClipsGenerated: motionClipsCount,
       llmTokens: motionSummary.tokens?.total || 0,
       inputTokens: motionSummary.tokens?.input || 0,
       outputTokens: motionSummary.tokens?.outputVideo || 0,
@@ -341,6 +361,8 @@ async function runCompletePipeline(masterPayload = {}) {
       latencyMs: 0
     });
   }
+
+  
 
   // 3.5 Paso opcional de Generación de Video Base (si existe servicio de video y aún no hay video.videoUrl)
   currentPayload = syncVideoUrlIntoPayload(currentPayload, null, adminOverrides);
@@ -390,15 +412,15 @@ async function runCompletePipeline(masterPayload = {}) {
   let renderResult = await renderFinalVideo(currentPayload);
   const scriptDuration = Number(
     currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ||
-      currentPayload?.resolvedParams?.voiceAndScript?.script?.durationSeconds ||
-      currentPayload?.meta?.targetDurationSeconds ||
-      0
+    currentPayload?.resolvedParams?.voiceAndScript?.script?.durationSeconds ||
+    currentPayload?.meta?.targetDurationSeconds ||
+    0
   );
   const endingBuffer = Number(
     currentPayload?.resolvedParams?.voiceAndScript?.script?.endingBufferSeconds ??
-      currentPayload?.orchestration?.endingBufferSeconds ??
-      currentPayload?.llmDirective?.structuredScript?.endingBufferSeconds ??
-      0
+    currentPayload?.orchestration?.endingBufferSeconds ??
+    currentPayload?.llmDirective?.structuredScript?.endingBufferSeconds ??
+    0
   );
   const estimatedRenderSeconds = Math.max(0, scriptDuration + endingBuffer);
   recordStepUsage(jobId, 'video_render', {
@@ -406,7 +428,8 @@ async function runCompletePipeline(masterPayload = {}) {
     model: renderResult?.resolution || currentPayload?.resolvedParams?.format?.resolution || '1080p',
     videoClipsGenerated: visualScenes.length,
     renderDurationSeconds: estimatedRenderSeconds,
-    latencyMs: Date.now() - renderStart
+    latencyMs: Date.now() - renderStart,
+    estimatedCostUsd: 0
   });
 
   // Inyectar resultados del render al payload final
@@ -473,34 +496,37 @@ async function runCompletePipeline(masterPayload = {}) {
     });
   }
 
-  // Paso de Persistencia Final: Guardar proyecto completo en MongoDB Atlas
-  console.log(`💾 Guardando proyecto finalizado en MongoDB Atlas...`);
-  const jobUsage = getJobUsage(jobId);
-  const finalAspectRatio = normalizeAspectRatio(
-    currentPayload?.resolvedParams?.format?.aspectRatio ||
+    // Paso de Persistencia Final: Guardar proyecto completo en MongoDB Atlas
+    console.log(`💾 Guardando proyecto finalizado en MongoDB Atlas...`);
+    const jobUsage = getJobUsage(jobId);
+    const usageCostByApi = jobUsage ? buildApiUsageBreakdown(jobUsage) : null;
+    const finalAspectRatio = normalizeAspectRatio(
+      currentPayload?.resolvedParams?.format?.aspectRatio ||
       currentPayload?.videoConfig?.aspectRatio ||
       currentPayload?.aspectRatio ||
       resolvedAspectRatio
-  );
-  const persistenceDoc = sanitizeVideoPersistencePayload({
-    ...currentPayload,
-    aspectRatio: finalAspectRatio,
-    ...(jobUsage ? { usage: jobUsage } : {}),
-    status: 'completed',
-    videoUrl: renderResult.videoUrl,
-    createdAt: new Date()
-  });
+    );
+    const persistenceDoc = sanitizeVideoPersistencePayload({
+      ...currentPayload,
+      aspectRatio: finalAspectRatio,
+      ...(jobUsage ? { usage: jobUsage } : {}),
+      ...(usageCostByApi ? { usageCostByApi } : {}),
+      status: 'completed',
+      videoUrl: renderResult.videoUrl,
+      createdAt: new Date()
+    });
 
-  const savedProject = await Video.findOneAndUpdate(
-    { jobId },
-    persistenceDoc,
-    { upsert: true, returnDocument: 'after' }
-  );
+    const savedProject = await Video.findOneAndUpdate(
+      { jobId },
+      persistenceDoc,
+      { upsert: true, returnDocument: 'after' }
+    );
 
-  console.log(
-    `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
-  );
-  return savedProject;
+    console.log(
+      `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
+    );
+    return savedProject;
+  
 }
 
 module.exports = {

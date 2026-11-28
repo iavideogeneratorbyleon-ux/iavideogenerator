@@ -12,7 +12,10 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const IMAGE_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'images');
 const VIDEO_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'videos');
 const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
-const DEFAULT_MOTION_MODEL = 'gemini-omni-1.2-flash';
+const DEFAULT_MOTION_MODEL =
+  GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
+  process.env.GEMINI_MOTION_IMAGE_MODEL ||
+  '';
 
 [IMAGE_OUTPUT_DIR, VIDEO_OUTPUT_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
@@ -224,22 +227,24 @@ function buildSceneImagePrompt(
     .filter(Boolean)
     .join('. ');
 
-  const sceneAction =
-    scene.visualPrompt ||
-    scene.imagePrompt ||
-    '';
+  const bibleSummary = String(structuredScript?.characterAndStyleBible || '').trim();
+  const sceneCharSpec = String(scene?.characterSpec || '').trim();
+  const sceneAction = String(
+    scene?.visualPrompt || scene?.imagePrompt || ''
+  ).trim();
 
   if (compactRetry) {
     return [
       styleModifier || stylePrefix || 'Stylized 3D animated studio feature look',
-      sceneAction || `Scene ${scene.sceneNumber || ''}`,
+      bibleSummary ? `Identity: ${bibleSummary}` : '',
+      sceneCharSpec ? `Outfit & hair: ${sceneCharSpec}` : '',
+      sceneAction || `Scene ${scene?.sceneNumber || ''}`,
       'no text, no words, no captions'
     ]
       .filter(Boolean)
       .join('. ');
   }
 
-  const bibleSummary = structuredScript?.characterAndStyleBible || '';
   const parts = [];
 
   if (stylePrefix) {
@@ -250,8 +255,12 @@ function buildSceneImagePrompt(
     parts.push(`Character & world consistency: ${bibleSummary}`);
   }
 
+  if (sceneCharSpec) {
+    parts.push(`Exact character & outfit for this scene: ${sceneCharSpec}`);
+  }
+
   if (sceneAction) {
-    parts.push(`Scene ${scene.sceneNumber || ''} (${scene.role || 'body'}) action: ${sceneAction}`);
+    parts.push(`Scene ${scene?.sceneNumber || ''} (${scene?.role || 'body'}) action: ${sceneAction}`);
   }
 
   if (styleModifier) {
@@ -291,6 +300,7 @@ function buildSceneImagePrompt(
 
   return parts.filter(Boolean).join('. ');
 }
+
 
 function buildMotionPromptFromScene(scene = {}, structuredScript = {}) {
   const explicitMotion = String(scene?.motionPrompt || '').trim();
@@ -370,8 +380,9 @@ async function generateSceneImage({
           }
         });
         contents.push({
-          text: `Reference character & 3D style anchor from Scene 1: keep the exact same character identity, facial features, hair, and stylized 3D look unless the scene explicitly changes outfit. Now generate this scene:\n${promptToUse}`
+          text: `Reference character & visual anchor: preserve the exact same person's facial identity, age, build, and 3D render aesthetic, while applying this scene's exact clothing, hair state, props, and framing:\n${promptToUse}`
         });
+
       } else {
         contents.push({ text: promptToUse });
       }
@@ -454,13 +465,13 @@ async function generateAllScenesVisuals(rawPayload) {
 
   const aspectRatio = normalizeAspectRatio(
     resolvedFormat?.aspectRatio ||
-      masterPayload?.videoConfig?.aspectRatio ||
-      masterPayload?.aspectRatio ||
-      masterPayload?.meta?.aspectRatio ||
-      masterPayload?.userInputs?.aspectRatio ||
-      masterPayload?.visualConfig?.aspectRatio ||
-      masterPayload?.config?.aspectRatio ||
-      '9:16'
+    masterPayload?.videoConfig?.aspectRatio ||
+    masterPayload?.aspectRatio ||
+    masterPayload?.meta?.aspectRatio ||
+    masterPayload?.userInputs?.aspectRatio ||
+    masterPayload?.visualConfig?.aspectRatio ||
+    masterPayload?.config?.aspectRatio ||
+    '9:16'
   );
 
   const styleModifier =
@@ -478,8 +489,8 @@ async function generateAllScenesVisuals(rawPayload) {
   const normalizedPreset = normalizePresetForVisual(presetKey);
   const explicitOverride = extractModelString(
     masterPayload?.visualConfig?.modelId ||
-      masterPayload?.visual?.modelId ||
-      masterPayload?.userInputs?.imageModelId,
+    masterPayload?.visual?.modelId ||
+    masterPayload?.userInputs?.imageModelId,
     ''
   );
   const fromResolvedParams = extractModelString(resolvedParams?.models?.image, '');
@@ -494,6 +505,22 @@ async function generateAllScenesVisuals(rawPayload) {
   const resolvedImageModel = extractModelString(
     explicitOverride || fromResolvedParams || fromGlobals,
     DEFAULT_IMAGE_MODEL
+  );
+
+  const explicitMotionOverride = extractModelString(
+    masterPayload?.visualConfig?.motionModelId ||
+    masterPayload?.visual?.motionModelId ||
+    masterPayload?.userInputs?.motionImageModelId,
+    ''
+  );
+  const fromResolvedMotionParams = extractModelString(resolvedParams?.models?.motion, '');
+  const resolvedMotionModel = extractModelString(
+    resolveAiModelId('motion', {
+      explicitModelId: explicitMotionOverride || fromResolvedMotionParams || null,
+      preset: normalizedPreset,
+      userPlan
+    }),
+    DEFAULT_MOTION_MODEL
   );
 
   const normalizedInputScenes = structuredScript.scenes.map((sc) => ({
@@ -571,11 +598,9 @@ async function generateAllScenesVisuals(rawPayload) {
         sceneNumber: scene.sceneNumber,
         imagePath: path.join(IMAGE_OUTPUT_DIR, visualResult.fileName),
         motionPrompt,
-        modelId:
-          masterPayload?.visualConfig?.motionModelId ||
-          masterPayload?.userInputs?.motionImageModelId ||
-          process.env.GEMINI_MOTION_IMAGE_MODEL ||
-          DEFAULT_MOTION_MODEL
+        modelId: resolvedMotionModel,
+        preset: normalizedPreset,
+        userPlan
       });
     }
 
@@ -590,17 +615,15 @@ async function generateAllScenesVisuals(rawPayload) {
   const motionBatchReport =
     motionQueue.length > 0
       ? await generateMotionBatch({
-          jobId,
-          scenes: motionQueue,
-          aspectRatio,
-          concurrency: Number(process.env.MOTION_CONCURRENCY || 2),
-          maxRetries: 1,
-          modelId:
-            masterPayload?.visualConfig?.motionModelId ||
-            masterPayload?.userInputs?.motionImageModelId ||
-            process.env.GEMINI_MOTION_IMAGE_MODEL ||
-            DEFAULT_MOTION_MODEL
-        })
+        jobId,
+        scenes: motionQueue,
+        aspectRatio,
+        concurrency: Number(process.env.MOTION_CONCURRENCY || 2),
+        maxRetries: 1,
+        modelId: resolvedMotionModel,
+        preset: normalizedPreset,
+        userPlan
+      })
       : null;
 
   const updatedScenes = preparedVisualScenes.map(
@@ -610,17 +633,20 @@ async function generateAllScenesVisuals(rawPayload) {
           ? motionBatchReport?.resultsBySceneNumber?.[scene.sceneNumber] || null
           : null;
 
-      const finalMediaType =
-        resolvedMediaType === 'motion_image' && motionClipResult
-          ? 'motion_image'
-          : 'static_image';
+      const hasValidMotionClip = Boolean(
+        resolvedMediaType === 'motion_image' &&
+        motionClipResult &&
+        (motionClipResult.videoUrl || motionClipResult.filePath)
+      );
+      const finalMediaType = hasValidMotionClip ? 'motion_image' : 'static_image';
+
 
       const videoMeta = motionClipResult
         ? {
-            ...(scene.video || {}),
-            ...motionClipResult,
-            mediaType: 'motion_image'
-          }
+          ...(scene.video || {}),
+          ...motionClipResult,
+          mediaType: 'motion_image'
+        }
         : null;
 
       return {
@@ -659,6 +685,7 @@ async function generateAllScenesVisuals(rawPayload) {
     visual: {
       ...(masterPayload.visual || {}),
       provider: resolvedImageModel,
+      motionModel: resolvedMotionModel,
       jobId,
       aspectRatio,
       visualStyle: resolvedStyle?.key || null,
@@ -672,22 +699,22 @@ async function generateAllScenesVisuals(rawPayload) {
     },
     ...(masterPayload.llmDirective
       ? {
-          llmDirective: {
-            ...masterPayload.llmDirective,
-            structuredScript: {
-              ...structuredScript,
-              scenes: updatedScenes
-            }
-          }
-        }
-      : {}),
-    ...(masterPayload.structuredScript
-      ? {
+        llmDirective: {
+          ...masterPayload.llmDirective,
           structuredScript: {
             ...structuredScript,
             scenes: updatedScenes
           }
         }
+      }
+      : {}),
+    ...(masterPayload.structuredScript
+      ? {
+        structuredScript: {
+          ...structuredScript,
+          scenes: updatedScenes
+        }
+      }
       : {}),
     ...(Array.isArray(masterPayload.scenes) ? { scenes: updatedScenes } : {})
   };

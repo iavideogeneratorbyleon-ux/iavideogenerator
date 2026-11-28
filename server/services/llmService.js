@@ -331,23 +331,24 @@ function attachVisualConsistency(
     return structuredScript;
   }
 
-  const rawBible = (structuredScript.characterAndStyleBible || '').trim();
+  const characterBible = String(structuredScript.characterAndStyleBible || '').trim();
+
   const styleParts = Array.from(
     new Set(
       [
         visualStyle?.promptAnchor,
         visualStyle?.lightingAndTexture,
-        format?.promptFraming,
-        rawBible
+        format?.promptFraming
       ]
         .map((part) => String(part || '').replace(/\s+/g, ' ').replace(/\.{2,}/g, '.').trim())
         .filter(Boolean)
     )
   );
-  const visualAnchor = styleParts.join('. ').replace(/\.\s*\./g, '.').trim();
+  const styleAnchor = styleParts.join('. ').replace(/\.\s*\./g, '.').trim();
 
   const styleGuide = {
-    styleAnchor: visualAnchor,
+    styleAnchor,
+    characterBible,
     visualStyle: visualStyle?.key || null,
     aspectRatio: format?.aspectRatio || null,
     mediaMode: mediaMode?.key || null
@@ -355,19 +356,32 @@ function attachVisualConsistency(
 
   const scenes = Array.isArray(structuredScript.scenes)
     ? structuredScript.scenes.map((scene) => {
-        const sceneVisual = (scene.visualPrompt || '').trim();
+        const sceneSpecText = String(scene.characterSpec || '').trim();
+        const sceneVisual = String(scene.visualPrompt || '').trim();
         const resolvedMediaType = resolveSceneMediaType(
           mediaMode || {},
           scene.role || 'body',
           scene.mediaType || null
         );
+
         const promptSegments = Array.from(
-          new Set([visualAnchor, sceneVisual].map((s) => s.trim()).filter(Boolean))
+          new Set(
+            [
+              characterBible ? `Character bible: ${characterBible}` : '',
+              sceneSpecText ? `Scene character & outfit: ${sceneSpecText}` : '',
+              sceneVisual,
+              styleAnchor ? `Style & framing: ${styleAnchor}` : ''
+            ]
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )
         );
+
         const imagePrompt = promptSegments.join(' | ');
 
         return {
           ...scene,
+          characterSpec: sceneSpecText,
           imageDescription: String(scene.imageDescription || '').trim(),
           mediaType: resolvedMediaType,
           imagePrompt
@@ -377,7 +391,7 @@ function attachVisualConsistency(
 
   return {
     ...structuredScript,
-    characterAndStyleBible: visualAnchor,
+    characterAndStyleBible: characterBible,
     styleGuide,
     scenes
   };
@@ -755,6 +769,20 @@ ${providedCta ? `- User-provided closing line: ${providedCta}` : '- Closing line
         activeSfxCount += 1;
       }
 
+      const matchedSpec = Array.isArray(sceneSpecs)
+        ? sceneSpecs.find((sp) => Number(sp?.sceneNumber) === i + 1) || sceneSpecs[i] || null
+        : null;
+
+      const sceneCharacterSpec = String(
+        matchedSpec?.characterSpec || scene.characterSpec || ''
+      ).trim();
+
+      const rawVisualPrompt = String(scene.visualPrompt || '').trim();
+      const finalVisualPrompt =
+        sceneCharacterSpec && !rawVisualPrompt.toLowerCase().includes(sceneCharacterSpec.toLowerCase().slice(0, 24))
+          ? `${sceneCharacterSpec}. ${rawVisualPrompt}`.trim()
+          : rawVisualPrompt;
+
       validatedScenes.push({
         sceneNumber: i + 1,
         role: resolvedRole,
@@ -762,16 +790,18 @@ ${providedCta ? `- User-provided closing line: ${providedCta}` : '- Closing line
         startSeconds,
         endSeconds,
         durationSeconds: finalDur,
+        characterSpec: sceneCharacterSpec,
         voiceoverText: cleanVoiceoverText,
         spokenText: finalSpokenText,
         imageDescription: String(scene.imageDescription || '').trim(),
-        visualPrompt: scene.visualPrompt,
+        visualPrompt: finalVisualPrompt,
         sfxCue: normalizedSfxCue,
         voiceSlot: voiceConfig.voiceSlot,
         voiceName: voiceConfig.voiceName,
         voiceId: voiceConfig.voiceId,
         voiceDirection: normalizedDirection
       });
+
 
       cursorSec = endSeconds;
     }

@@ -1,8 +1,9 @@
-// server/services/motionService.js
+// services/motionService.js
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { GoogleGenAI } = require('@google/genai');
+const { GLOBALS, resolveAiModelId } = require('../config/globals');
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -11,7 +12,10 @@ const ai = new GoogleGenAI({
 
 const VIDEO_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'videos');
 const MOCK_VIDEO_DIR = path.join(__dirname, '..', 'public', 'mock-videos');
-const DEFAULT_MOTION_MODEL = 'gemini-omni-1.2-flash';
+const DEFAULT_MOTION_MODEL =
+  GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
+  process.env.GEMINI_MOTION_IMAGE_MODEL ||
+  '';
 
 [VIDEO_OUTPUT_DIR, MOCK_VIDEO_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
@@ -24,6 +28,21 @@ const PRICING_PER_1M = {
   outputTextThought: Number(process.env.GEMINI_OMNI_OUTPUT_TEXT_PER_1M || 2.50),
   outputVideo: Number(process.env.GEMINI_OMNI_OUTPUT_VIDEO_PER_1M || 5.00)
 };
+
+function resolveMotionModelId({ explicitModelId = null, preset = null, userPlan = null } = {}) {
+  const cleanExplicit = String(explicitModelId || '').trim();
+  const resolved = resolveAiModelId('motion', {
+    explicitModelId: cleanExplicit || null,
+    preset,
+    userPlan
+  });
+
+  const candidate = String(resolved || cleanExplicit || DEFAULT_MOTION_MODEL || '')
+    .trim()
+    .replace(/^models\//, '');
+
+  return candidate;
+}
 
 function isMockMotionEnabled() {
   return String(process.env.USE_MOCK_MOTION || '').trim().toLowerCase() === 'true';
@@ -208,7 +227,9 @@ async function generateMotionClipFromImage({
   aspectRatio = '9:16',
   jobId,
   sceneNumber,
-  modelId = DEFAULT_MOTION_MODEL,
+  modelId = null,
+  preset = null,
+  userPlan = null,
   maxRetries = 1,
   retryDelayMs = 2000
 }) {
@@ -228,11 +249,11 @@ async function generateMotionClipFromImage({
     throw new Error(`No existe la imagen base en disco para animar la escena ${sceneNumber}: ${imagePath}`);
   }
 
-  const cleanModel = String(
-    modelId || process.env.GEMINI_MOTION_IMAGE_MODEL || DEFAULT_MOTION_MODEL
-  )
-    .trim()
-    .replace(/^models\//, '');
+  const cleanModel = resolveMotionModelId({
+    explicitModelId: modelId,
+    preset,
+    userPlan
+  });
 
   const mimeType = resolveMimeType(imagePath);
   const base64Image = fs.readFileSync(imagePath).toString('base64');
@@ -324,7 +345,9 @@ async function generateMotionBatch({
   aspectRatio = '9:16',
   concurrency = Number(process.env.MOTION_CONCURRENCY || 2),
   maxRetries = 1,
-  modelId = DEFAULT_MOTION_MODEL
+  modelId = null,
+  preset = null,
+  userPlan = null
 }) {
   if (!Array.isArray(scenes) || scenes.length === 0) {
     return {
@@ -342,6 +365,12 @@ async function generateMotionBatch({
       resultsBySceneNumber: {}
     };
   }
+
+  const batchMotionModel = resolveMotionModelId({
+    explicitModelId: modelId,
+    preset,
+    userPlan
+  });
 
   const safeConcurrency = Math.max(1, Math.min(Number(concurrency) || 2, 4));
   const results = new Array(scenes.length);
@@ -361,7 +390,9 @@ async function generateMotionBatch({
           aspectRatio,
           jobId,
           sceneNumber,
-          modelId: scene.modelId || modelId,
+          modelId: scene.modelId || batchMotionModel,
+          preset: scene.preset || preset,
+          userPlan: scene.userPlan || userPlan,
           maxRetries
         });
         results[idx] = { ok: true, sceneNumber, clip };

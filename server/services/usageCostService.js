@@ -1,3 +1,4 @@
+//server/services/usageCostService
 const { GLOBALS } = require('../config/globals');
 const { clampNumber, normalizeKey, buildUsageRecord } = require('../utils/sharedHelpers');
 
@@ -15,8 +16,10 @@ const DEFAULT_RATES = {
 };
 
 function roundCost(value) {
-  return clampNumber(value, 0, 1000000, 6);
+  const num = clampNumber(value, 0, 1000000, 0);
+  return Math.round(num * 1e6) / 1e6;
 }
+
 
 function resolveEffectiveRates(overrides = {}) {
   const src = overrides && typeof overrides === 'object' ? overrides : {};
@@ -287,10 +290,85 @@ function listAllUsage() {
   };
 }
 
+function getStepCostUsd(step) {
+  if (!step || typeof step !== 'object') return 0;
+  if (typeof step.reportedCostUsd === 'number' && !Number.isNaN(step.reportedCostUsd) && step.reportedCostUsd > 0) {
+    return roundCost(step.reportedCostUsd);
+  }
+  return roundCost(step.estimatedCostUsd || 0);
+}
+
+function buildApiUsageBreakdown(jobUsageOrId) {
+  const record =
+    typeof jobUsageOrId === 'string'
+      ? usageRecords.get(jobUsageOrId)
+      : jobUsageOrId;
+
+  const steps = record?.steps && typeof record.steps === 'object' ? record.steps : {};
+
+  const scriptStep = steps.script_generation || null;
+  const audioStep = steps.audio_synthesis || null;
+  const visualStep = steps.visual_generation || null;
+  const motionStep = steps.motion_generation || null;
+  const sttStep = steps.audio_transcription || steps.stt || null;
+
+  const llmCost = getStepCostUsd(scriptStep);
+  const ttsCost = getStepCostUsd(audioStep);
+  const imageCost = getStepCostUsd(visualStep);
+  const motionCost = getStepCostUsd(motionStep);
+  const sttCost = getStepCostUsd(sttStep);
+
+  const totalApiCostUsd = roundCost(
+    llmCost + ttsCost + imageCost + motionCost + sttCost
+  );
+
+  const sttSeconds = Number(sttStep?.metrics?.audioSeconds || 0);
+
+  return {
+    currency: 'USD',
+    ffmpegIncluded: false,
+    byApi: {
+      llm: {
+        provider: scriptStep?.provider || null,
+        model: scriptStep?.model || null,
+        tokens: Number(scriptStep?.metrics?.llmTokens || 0),
+        costUsd: llmCost
+      },
+      tts: {
+        provider: audioStep?.provider || null,
+        model: audioStep?.model || null,
+        characters: Number(audioStep?.metrics?.ttsCharacters || 0),
+        costUsd: ttsCost
+      },
+      image: {
+        provider: visualStep?.provider || null,
+        model: visualStep?.model || null,
+        images: Number(visualStep?.metrics?.imagesGenerated || 0),
+        costUsd: imageCost
+      },
+      motion: {
+        provider: motionStep?.provider || null,
+        model: motionStep?.model || null,
+        clips: Number(motionStep?.metrics?.videoClipsGenerated || 0),
+        tokens: Number(motionStep?.metrics?.llmTokens || 0),
+        costUsd: motionCost
+      },
+      stt: {
+        provider: sttStep?.provider || null,
+        model: sttStep?.model || null,
+        minutes: Number((sttSeconds / 60).toFixed(2)),
+        costUsd: sttCost
+      }
+    },
+    totalApiCostUsd
+  };
+}
+
 module.exports = {
   initJobUsage,
   recordStepUsage,
   getJobUsage,
   listAllUsage,
-  resolveEffectiveRates
+  resolveEffectiveRates,
+  buildApiUsageBreakdown
 };

@@ -5,7 +5,7 @@ const router = express.Router();
 
 const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
 const { runCompletePipeline } = require('../services/pipelineService');
-const { getJobUsage } = require('../services/usageCostService');
+const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
 
 router.post('/generate-video', async (req, res) => {
   const body = req.body || {};
@@ -112,7 +112,11 @@ router.post('/generate-video', async (req, res) => {
     }
 
     const result = await runCompletePipeline(masterPayload);
-    const usageSummary = getJobUsage(jobId);
+    const usageSummary = getJobUsage(jobId) || result?.usage || null;
+    const usageCostByApi =
+      result?.usageCostByApi ||
+      (usageSummary ? buildApiUsageBreakdown(usageSummary) : null);
+
 
     const finalVideoFileName =
       result?.video?.fileName || `${jobId}_final_with_music.mp4`;
@@ -130,8 +134,10 @@ router.post('/generate-video', async (req, res) => {
       duckingEnabled: Boolean(result?.music?.duckingEnabled),
       resolvedParams: result?.resolvedParams || null,
       usageSummary,
+      usageCostByApi,
       payload: result
     });
+
   } catch (error) {
     console.error(`❌ Error en /api/studio-lite/generate-video (${jobId}):`, error);
     return res.status(500).json({

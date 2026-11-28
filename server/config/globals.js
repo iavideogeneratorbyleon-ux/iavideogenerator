@@ -68,9 +68,14 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 30,
     sceneRange: '4 to 5',
     allowedPresets: ['default', 'cinematic', 'educational', 'minimalist'],
+    allowedPresetVariants: 'none',
     allowedVisualStyles: ['realistic', 'cartoon_2d', 'minimalist_flat'],
+    allowedAspectRatios: ['9:16'],
+    defaultAspectRatio: '9:16',
     allowedResolutions: ['720p'],
+    defaultResolution: '720p',
     allowedMediaModes: ['static_only'],
+    defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 0,
     watermarkRequired: true
   },
@@ -84,9 +89,14 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 60,
     sceneRange: '6 to 8',
     allowedPresets: 'all',
+    allowedPresetVariants: 'all',
     allowedVisualStyles: 'all',
+    allowedAspectRatios: ['9:16', '1:1', '16:9'],
+    defaultAspectRatio: '9:16',
     allowedResolutions: ['720p', '1080p'],
+    defaultResolution: '1080p',
     allowedMediaModes: ['static_only', 'motion_image'],
+    defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 2,
     watermarkRequired: false
   },
@@ -100,9 +110,14 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 60,
     sceneRange: '8 to 10',
     allowedPresets: 'all',
+    allowedPresetVariants: 'all',
     allowedVisualStyles: 'all',
+    allowedAspectRatios: ['9:16', '1:1', '16:9'],
+    defaultAspectRatio: '9:16',
     allowedResolutions: ['720p', '1080p'],
+    defaultResolution: '1080p',
     allowedMediaModes: ['static_only', 'motion_image'],
+    defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: 4,
     watermarkRequired: false
   },
@@ -116,13 +131,20 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 90,
     sceneRange: '8 to 12',
     allowedPresets: 'all',
+    allowedPresetVariants: 'all',
     allowedVisualStyles: 'all',
+    allowedAspectRatios: ['9:16', '1:1', '16:9'],
+    defaultAspectRatio: '9:16',
     allowedResolutions: ['720p', '1080p'],
+    defaultResolution: '1080p',
     allowedMediaModes: 'all',
+    defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: null,
     watermarkRequired: false
   }
 };
+
+
 
 // Centralized global configuration for all AI models across the pipeline.
 const AI_MODELS = {
@@ -162,7 +184,15 @@ const AI_MODELS = {
     defaultModelId: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
     fallbackModelId: process.env.GEMINI_IMAGE_FALLBACK_MODEL || 'gemini-2.5-flash-image',
     byPreset: {}
+  },
+  motion: {
+    provider: 'google-gemini',
+    defaultModelId: process.env.GEMINI_MOTION_IMAGE_MODEL || 'gemini-omni-1.2-flash',
+    fallbackModelId: process.env.GEMINI_MOTION_IMAGE_FALLBACK_MODEL || 'gemini-omni-1.2-flash',
+    byPreset: {},
+    byPlan: {}
   }
+
 };
 
 // Backward compatibility for existing code reading VOICE_MODEL_CONFIG directly
