@@ -10,6 +10,7 @@ const {
 } = require('../globals');
 const { resolvePresetParams } = require('./presetParams');
 
+
 const DURATION_SCRIPT_PROFILES = {
   30: {
     durationSeconds: 30,
