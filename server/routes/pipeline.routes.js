@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const { runCompletePipeline } = require('../services/pipelineService');
-const { getJobUsage } = require('../services/usageCostService');
+const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
 
 router.post('/generate-video-project', async (req, res) => {
   const body = req.body || {};
@@ -24,15 +24,34 @@ router.post('/generate-video-project', async (req, res) => {
     };
 
     const result = await runCompletePipeline(masterPayload);
-    const usageSummary = getJobUsage(jobId);
+    const usageSummary =
+      result?.metrics?.usage ||
+      getJobUsage(jobId) ||
+      null;
+    const usageCostByApi =
+      result?.costs?.breakdownByApi ||
+      (usageSummary ? buildApiUsageBreakdown(usageSummary) : null);
+
+    const musicAsset = result?.assets?.music || result?.music || {};
+    const finalVideoUrl =
+      result?.output?.videoUrl ||
+      result?.videoUrl ||
+      result?.video?.videoUrl ||
+      null;
 
     return res.status(200).json({
       success: true,
       jobId,
       message: 'Pipeline ejecutado de punta a punta y guardado en MongoDB',
-      videoUrl: result?.video?.videoUrl || null,
+      videoUrl: finalVideoUrl,
+      musicApplied: Boolean(musicAsset.applied ?? result?.metrics?.musicApplied),
+      trackKey: musicAsset.trackKey || null,
+      duckingEnabled: Boolean(
+        musicAsset.duckingEnabled ?? result?.settings?.music?.duckingEnabled
+      ),
       resolvedParams: result?.resolvedParams || null,
       usageSummary,
+      usageCostByApi,
       payload: result
     });
   } catch (error) {

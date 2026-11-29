@@ -1,7 +1,10 @@
 const mongoose = require('mongoose');
 
+const Mixed = mongoose.Schema.Types.Mixed;
+
 const VideoSchema = new mongoose.Schema(
   {
+    // Identificadores y compatibilidad con vistas/consultas existentes
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -37,6 +40,21 @@ const VideoSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    jobId: {
+      type: String,
+      sparse: true,
+      unique: true,
+    },
+    status: {
+      type: String,
+      default: 'saved',
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    // Campos legados conservados para compatibilidad gradual
     parameters: {
       type: Object,
       default: {},
@@ -46,13 +64,8 @@ const VideoSchema = new mongoose.Schema(
       default: null,
     },
     usageCostByApi: {
-      type: mongoose.Schema.Types.Mixed,
+      type: Mixed,
       default: null,
-    },
-    jobId: {
-      type: String,
-      sparse: true,
-      unique: true,
     },
     meta: {
       userId: { type: String },
@@ -75,19 +88,28 @@ const VideoSchema = new mongoose.Schema(
       structuredScript: {
         title: { type: String },
         totalDurationSeconds: { type: Number },
-        scenes: { type: mongoose.Schema.Types.Mixed, default: [] },
+        scenes: { type: Mixed, default: [] },
       },
     },
-    status: {
-      type: String,
-      default: 'saved',
-    },
-    createdAt: {
-      type: Date,
-      default: Date.now,
-    },
+
+    // 12 bloques canónicos (Cempa.ai)
+    job: { type: Mixed, default: {} },
+    versioning: { type: Mixed, default: {} },
+    input: { type: Mixed, default: {} },
+    settings: { type: Mixed, default: {} },
+    capabilities: { type: Mixed, default: {} },
+    runtime: { type: Mixed, default: {} },
+    metrics: { type: Mixed, default: {} },
+    costs: { type: Mixed, default: {} },
+    assets: { type: Mixed, default: {} },
+    output: { type: Mixed, default: {} },
+    audit: { type: Mixed, default: {} },
+    diagnostics: { type: Mixed, default: {} },
   },
-  { strict: false }
+  {
+    strict: false,
+    timestamps: false,
+  }
 );
 
 module.exports = mongoose.model('Video', VideoSchema);

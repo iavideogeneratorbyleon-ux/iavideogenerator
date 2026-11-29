@@ -356,37 +356,37 @@ function attachVisualConsistency(
 
   const scenes = Array.isArray(structuredScript.scenes)
     ? structuredScript.scenes.map((scene) => {
-        const sceneSpecText = String(scene.characterSpec || '').trim();
-        const sceneVisual = String(scene.visualPrompt || '').trim();
-        const resolvedMediaType = resolveSceneMediaType(
-          mediaMode || {},
-          scene.role || 'body',
-          scene.mediaType || null
-        );
+      const sceneSpecText = String(scene.characterSpec || '').trim();
+      const sceneVisual = String(scene.visualPrompt || '').trim();
+      const resolvedMediaType = resolveSceneMediaType(
+        mediaMode || {},
+        scene.role || 'body',
+        scene.mediaType || null
+      );
 
-        const promptSegments = Array.from(
-          new Set(
-            [
-              characterBible ? `Character bible: ${characterBible}` : '',
-              sceneSpecText ? `Scene character & outfit: ${sceneSpecText}` : '',
-              sceneVisual,
-              styleAnchor ? `Style & framing: ${styleAnchor}` : ''
-            ]
-              .map((s) => s.trim())
-              .filter(Boolean)
-          )
-        );
+      const promptSegments = Array.from(
+        new Set(
+          [
+            characterBible ? `Character bible: ${characterBible}` : '',
+            sceneSpecText ? `Scene character & outfit: ${sceneSpecText}` : '',
+            sceneVisual,
+            styleAnchor ? `Style & framing: ${styleAnchor}` : ''
+          ]
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      );
 
-        const imagePrompt = promptSegments.join(' | ');
+      const imagePrompt = promptSegments.join(' | ');
 
-        return {
-          ...scene,
-          characterSpec: sceneSpecText,
-          imageDescription: String(scene.imageDescription || '').trim(),
-          mediaType: resolvedMediaType,
-          imagePrompt
-        };
-      })
+      return {
+        ...scene,
+        characterSpec: sceneSpecText,
+        imageDescription: String(scene.imageDescription || '').trim(),
+        mediaType: resolvedMediaType,
+        imagePrompt
+      };
+    })
     : [];
 
   return {
@@ -446,11 +446,11 @@ async function generateStructuredScript(rawPayload) {
       ? resolvedParams.voiceAndScript.script.endingBufferSeconds
       : typeof orchestration.endingBufferSeconds === 'number'
         ? clampNumber(
-            orchestration.endingBufferSeconds,
-            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min,
-            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max,
-            2
-          )
+          orchestration.endingBufferSeconds,
+          GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min,
+          GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max,
+          2
+        )
         : GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
 
   const pacing =
@@ -502,22 +502,22 @@ async function generateStructuredScript(rawPayload) {
   );
   const voiceConfig = resolvedVoice
     ? {
-        ...resolvedVoice,
-        preset: presetKey,
-        modelId: resolvedVoiceModelId,
-        supportsAudioTags: supportsTags
-      }
+      ...resolvedVoice,
+      preset: presetKey,
+      modelId: resolvedVoiceModelId,
+      supportsAudioTags: supportsTags
+    }
     : {
-        voiceSlot: meta.voice || null,
-        voiceName: meta.voiceName || null,
-        voiceId: null,
-        language: targetLanguage,
-        profile: 'flexible_dynamic',
-        tier: 'free',
-        preset: presetKey,
-        modelId: resolvedVoiceModelId,
-        supportsAudioTags: supportsTags
-      };
+      voiceSlot: meta.voice || null,
+      voiceName: meta.voiceName || null,
+      voiceId: null,
+      language: targetLanguage,
+      profile: 'flexible_dynamic',
+      tier: 'free',
+      preset: presetKey,
+      modelId: resolvedVoiceModelId,
+      supportsAudioTags: supportsTags
+    };
 
   if (!userInputs.rawContent || !String(userInputs.rawContent).trim()) {
     throw new Error('Field "userInputs.rawContent" is required to generate the script.');
@@ -526,43 +526,69 @@ async function generateStructuredScript(rawPayload) {
   const providedHook = userInputs.hook ? String(userInputs.hook).trim() : '';
   const providedCta = userInputs.cta ? String(userInputs.cta).trim() : '';
 
+  const narrationCfg =
+    masterPayload?.settings?.narration ||
+    masterPayload?.narration ||
+    resolvedParams?.voiceAndScript?.narration ||
+    null;
+
+  const openingMode = narrationCfg?.opening?.mode || 'narration';
+  const openingText =
+    openingMode === 'custom'
+      ? String(narrationCfg?.opening?.text || userInputs.hook || '').trim()
+      : '';
+
+  const closingMode = narrationCfg?.closing?.mode || 'narration';
+  const closingText =
+    closingMode === 'custom'
+      ? String(narrationCfg?.closing?.text || userInputs.cta || '').trim()
+      : '';
+
+
   const systemInstruction = `You are an expert short-form video director for Cempai.ai.
 MANDATORY RULES:
-1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST NOT exceed ${planConfig.targetDurationSeconds}s).${
-    maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''
-  }
+1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''
+    }
 2. Divide the video into ${planConfig.sceneRange} scenes with "${pacing}" pacing and tone: "${scriptTone}".
-3. Let Gemini AI naturally author the opening "hook" and closing "cta" from the topic and tone itself, without forcing rigid external hook/CTA templates or cliché marketing filler. Tag each scene with "role": "hook", "body", or "cta" so the narrative flows organically from opening curiosity/premise through the core explanation to a natural, cohesive ending aligned with the preset's mood.
+3. OPENING & CLOSING STRUCTURE:
+   - ${openingMode === 'none'
+      ? 'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".'
+      : openingMode === 'custom' && openingText
+        ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening text ("${openingText}") without altering its meaning.`
+        : `OPENING (${openingMode.toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`
+    }
+   - ${closingMode === 'none'
+      ? 'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".'
+      : closingMode === 'custom' && closingText
+        ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing text ("${closingText}") without altering its meaning.`
+        : `CLOSING (${closingMode.toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`
+    }
+   - Tag every middle scene with "role": "body".
 4. FORMAT, VISUAL & CHARACTER CONSISTENCY:
-   - Target aspect ratio: ${formatCfg?.aspectRatio || '9:16'}.${
-     formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''
-   }
+   - Target aspect ratio: ${formatCfg?.aspectRatio || '9:16'}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''
+    }
    - Visual media mode: "${mediaModeCfg?.key || 'static_only'}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear motion/action/camera movement in "visualPrompt"; when "static_image", focus on a strong composition ready for subtle camera motion.
-   - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${
-     visualStyle
-       ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${
-           visualStyle.allowTextInImage === false
-             ? ' Avoid text, watermarks, or random letters inside the visual scene.'
-             : ''
-         }`
-       : ''
-   }
+   - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${visualStyle
+      ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${visualStyle.allowTextInImage === false
+        ? ' Avoid text, watermarks, or random letters inside the visual scene.'
+        : ''
+      }`
+      : ''
+    }
    - If "Scene Specs" are provided in the user prompt, follow their scene count, sequence, and outfit/setting assignments faithfully.
    - Include in EVERY scene an "imageDescription" written naturally in ${languageLabel} describing clearly and intuitively how the generated image for that scene looks according to the script and visual action.
    - In EVERY "visualPrompt", include a VERBATIM, UNABBREVIATED character & outfit block (matching the character's core traits and that scene's exact clothing) BEFORE describing only that scene's specific pose, action, camera framing, and lighting. Never paraphrase, shorten, or drop facial/body/outfit details across scenes.
 5. SOUND EFFECTS (SFX CUES):
-   - ${
-     sfxDirective.enabled
-       ? `SFX is ENABLED (up to ${sfxDirective.maxCuesPerVideo} cues across the video). For key moments, include an "sfxCue" object with "enabled": true, "category" (one of: ${(sfxDirective.preferredCategories || []).join(', ')}), "prompt" (concise sound effect description in English), "timing" (one of: ${(sfxDirective.allowedTimings || []).join(', ')}), and "gain" (around ${sfxDirective.defaultGain}). Set "enabled": false on non-accent scenes.`
-       : `SFX is DISABLED for this configuration. Set "sfxCue" with "enabled": false, "category": "none", "prompt": "", "timing": "on_enter", and "gain": 0 on every scene.`
-   }
+   - ${sfxDirective.enabled
+      ? `SFX is ENABLED (up to ${sfxDirective.maxCuesPerVideo} cues across the video). For key moments, include an "sfxCue" object with "enabled": true, "category" (one of: ${(sfxDirective.preferredCategories || []).join(', ')}), "prompt" (concise sound effect description in English), "timing" (one of: ${(sfxDirective.allowedTimings || []).join(', ')}), and "gain" (around ${sfxDirective.defaultGain}). Set "enabled": false on non-accent scenes.`
+      : `SFX is DISABLED for this configuration. Set "sfxCue" with "enabled": false, "category": "none", "prompt": "", "timing": "on_enter", and "gain": 0 on every scene.`
+    }
 6. CLEAN SUBTITLE TEXT VS. TAGGED SPOKEN TEXT (ELEVEN V4):
    - "voiceoverText" MUST be CLEAN plain text WITHOUT any bracketed audio tags like [whisper], [pause], or [emphasis] so subtitles stay clean and readable.
-   - "spokenText" is for voice synthesis (${resolvedVoiceModelId}). ${
-     supportsTags
-       ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Keep tags natural and concise so they never sound robotic or get read as raw words.`
-       : 'Keep "spokenText" clean without bracketed tags.'
-   }
+   - "spokenText" is for voice synthesis (${resolvedVoiceModelId}). ${supportsTags
+      ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Keep tags natural and concise so they never sound robotic or get read as raw words.`
+      : 'Keep "spokenText" clean without bracketed tags.'
+    }
    - CRITICAL NARRATION & SUBTITLE SYNCHRONIZATION RULES (STRICT):
      * "spokenText" MUST contain the EXACT SAME WORDS in the EXACT SAME ORDER as "voiceoverText".
      * NEVER paraphrase, summarize, shorten, expand, replace synonyms, change numbers/units, or alter wording between "voiceoverText" and "spokenText".
@@ -575,11 +601,10 @@ MANDATORY RULES:
      * "pauseBeforeMs": recommended lead-in pause in milliseconds (0 to 1500).
      * "pauseAfterMs": recommended trailing pause in milliseconds (0 to 1500).
      * "energyShift": one of "steady", "slight_up", or "slight_down".
-8. ${
-    effectiveMode === 'custom_script'
+8. ${effectiveMode === 'custom_script'
       ? 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
       : 'IDEA MODE: Craft a cohesive, engaging script organically from the user’s idea, letting Gemini AI author the opening hook and closing lines naturally.'
-  }
+    }
 9. LANGUAGE RULES:
    - ${languageDirectiveText}
    - Spoken/editorial fields ("title", "hook.text", "cta.text", and every scene's "voiceoverText", "spokenText", and "imageDescription") MUST be written naturally in ${languageLabel}.
@@ -602,8 +627,18 @@ Generate the structured video script using these inputs:
 - Voice Profile: ${voiceConfig.profile || 'flexible_dynamic'}
 - Base Idea / Script: ${userInputs.rawContent}
 ${sceneSpecs ? `- Scene Specs (follow exact outfit & scene progression): ${JSON.stringify(sceneSpecs)}` : ''}
-${providedHook ? `- User-provided opening line: ${providedHook}` : '- Opening hook: Let Gemini AI write an organic, natural opening line directly from the topic and tone in ' + languageLabel}
-${providedCta ? `- User-provided closing line: ${providedCta}` : '- Closing line (CTA): Let Gemini AI write a natural, cohesive closing line that fits the topic and preset mood in ' + languageLabel}
+${openingMode === 'none'
+      ? '- Opening hook: NONE (do not generate an intro hook; dive straight into the topic in Scene 1).'
+      : openingMode === 'custom' && openingText
+        ? `- User-provided opening line (CUSTOM): ${openingText}`
+        : `- Opening hook (${openingMode}): Let Gemini AI write a natural opening line in ${languageLabel} matching mode "${openingMode}".`
+    }
+${closingMode === 'none'
+      ? '- Closing line (CTA): NONE (do not generate a CTA or sign-off; end directly on the final point).'
+      : closingMode === 'custom' && closingText
+        ? `- User-provided closing line (CUSTOM): ${closingText}`
+        : `- Closing line (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
+    }
 - Target Duration Seconds: ${planConfig.targetDurationSeconds}
 - Ending Buffer Seconds: ${endingBufferSeconds}
 - Pacing: ${pacing}
@@ -739,9 +774,21 @@ ${providedCta ? `- User-provided closing line: ${providedCta}` : '- Closing line
       const finalDur = rawDur <= remaining ? Number(rawDur.toFixed(2)) : remaining;
       const startSeconds = Number(cursorSec.toFixed(2));
       const endSeconds = Number((startSeconds + finalDur).toFixed(2));
-      const resolvedRole =
+      const isFirstScene = i === 0;
+      const isLastScene = i === structuredScript.scenes.length - 1;
+
+      let resolvedRole =
         scene.role ||
-        (i === 0 ? 'hook' : i === structuredScript.scenes.length - 1 ? 'cta' : 'body');
+        (isFirstScene ? 'hook' : isLastScene ? 'cta' : 'body');
+
+      if (openingMode === 'none' && resolvedRole === 'hook') {
+        resolvedRole = 'body';
+      }
+
+      if (closingMode === 'none' && resolvedRole === 'cta') {
+        resolvedRole = 'body';
+      }
+
       const resolvedMediaType = resolveSceneMediaType(
         mediaModeCfg || {},
         resolvedRole,
@@ -755,12 +802,12 @@ ${providedCta ? `- User-provided closing line: ${providedCta}` : '- Closing line
         ? rawSpokenCandidate
           ? alignSpokenToVoiceover(cleanVoiceoverText, rawSpokenCandidate)
           : buildFallbackSpokenText({
-              cleanText: cleanVoiceoverText,
-              role: resolvedRole,
-              presetKey,
-              voiceDirection: normalizedDirection,
-              supportsTags: true
-            })
+            cleanText: cleanVoiceoverText,
+            role: resolvedRole,
+            presetKey,
+            voiceDirection: normalizedDirection,
+            supportsTags: true
+          })
         : stripAudioTags(rawSpokenCandidate || cleanVoiceoverText);
 
       const canEnableSfx = sfxDirective.enabled && activeSfxCount < maxSfx;
@@ -858,9 +905,9 @@ async function generateDialogueScript(rawPayload) {
     Array.isArray(userInputs.speakers) && userInputs.speakers.length >= 2
       ? userInputs.speakers
       : [
-          { name: 'Elena', speakerKey: 'speaker_a', voiceId: 'elena' },
-          { name: 'Mateo', speakerKey: 'speaker_b', voiceId: 'mateo' }
-        ];
+        { name: 'Elena', speakerKey: 'speaker_a', voiceId: 'elena' },
+        { name: 'Mateo', speakerKey: 'speaker_b', voiceId: 'mateo' }
+      ];
 
   const turnCount =
     typeof userInputs.turnCount === 'number' && userInputs.turnCount > 0
@@ -946,17 +993,17 @@ Language: ${languageLabel}`;
   const parsed = JSON.parse(response.text);
   const turns = Array.isArray(parsed.turns)
     ? parsed.turns.map((turn, index) => {
-        const matchedSpeaker = speakers[index % speakers.length] || {};
-        return {
-          turnNumber: Number(turn.turnNumber) || index + 1,
-          speaker: turn.speaker || matchedSpeaker.name || `Speaker ${index + 1}`,
-          speakerKey: turn.speakerKey || matchedSpeaker.speakerKey || `speaker_${index + 1}`,
-          voiceId: turn.voiceId || matchedSpeaker.voiceId || String(turn.speaker || '').toLowerCase(),
-          line: String(turn.line || '').trim(),
-          suggestedDurationSeconds: Number(turn.suggestedDurationSeconds) || 4,
-          voiceDirection: normalizeVoiceDirection(turn.voiceDirection, 'conversation_turn')
-        };
-      })
+      const matchedSpeaker = speakers[index % speakers.length] || {};
+      return {
+        turnNumber: Number(turn.turnNumber) || index + 1,
+        speaker: turn.speaker || matchedSpeaker.name || `Speaker ${index + 1}`,
+        speakerKey: turn.speakerKey || matchedSpeaker.speakerKey || `speaker_${index + 1}`,
+        voiceId: turn.voiceId || matchedSpeaker.voiceId || String(turn.speaker || '').toLowerCase(),
+        line: String(turn.line || '').trim(),
+        suggestedDurationSeconds: Number(turn.suggestedDurationSeconds) || 4,
+        voiceDirection: normalizeVoiceDirection(turn.voiceDirection, 'conversation_turn')
+      };
+    })
     : [];
 
   const dialogue = {

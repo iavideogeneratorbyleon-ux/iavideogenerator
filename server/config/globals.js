@@ -372,7 +372,6 @@ const TONE_ALIASES = {
   professional: 'direct',
   casual: 'storytelling'
 };
-
 // Merged 10 preset categories and sub-preset variants aligned with base presets
 const PRESET_CATEGORIES = {
   cinematographic: {
@@ -516,6 +515,8 @@ const PRESET_CATEGORIES = {
   }
 };
 
+// Variantes alineadas con estilos visuales soportados en Studio Lite:
+// 'minimalist_flat' | 'cartoon_2d' | 'realistic'
 const PRESET_VARIANTS = {
   // 1. Cinematographic
   cinematic_documentary: {
@@ -523,7 +524,7 @@ const PRESET_VARIANTS = {
     label: 'Cinematic Documentary',
     category: 'cinematographic',
     basePreset: 'documentary',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'documentary_glide'
   },
   epic_cinematic: {
@@ -531,7 +532,7 @@ const PRESET_VARIANTS = {
     label: 'Epic Cinematic',
     category: 'cinematographic',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'epic_sweep'
   },
   film_noir: {
@@ -539,7 +540,7 @@ const PRESET_VARIANTS = {
     label: 'Film Noir',
     category: 'cinematographic',
     basePreset: 'dark_mystery',
-    visualStyle: 'retro_vintage',
+    visualStyle: 'realistic',
     motion: 'noir_drift'
   },
   golden_hour: {
@@ -555,7 +556,7 @@ const PRESET_VARIANTS = {
     label: 'Dramatic Storytelling',
     category: 'cinematographic',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'dramatic_push'
   },
 
@@ -573,7 +574,7 @@ const PRESET_VARIANTS = {
     label: 'Science Explained',
     category: 'educational_and_explanatory',
     basePreset: 'educational',
-    visualStyle: '3d_render',
+    visualStyle: 'minimalist_flat',
     motion: 'science_reveal'
   },
   history_explained: {
@@ -581,7 +582,7 @@ const PRESET_VARIANTS = {
     label: 'History Explained',
     category: 'educational_and_explanatory',
     basePreset: 'documentary',
-    visualStyle: 'retro_vintage',
+    visualStyle: 'realistic',
     motion: 'history_pan'
   },
   animated_infographic: {
@@ -607,7 +608,7 @@ const PRESET_VARIANTS = {
     label: 'Epic Story',
     category: 'storytelling_and_narrative',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'epic_sweep'
   },
   fantasy_adventure: {
@@ -615,7 +616,7 @@ const PRESET_VARIANTS = {
     label: 'Fantasy Adventure',
     category: 'storytelling_and_narrative',
     basePreset: 'cinematic',
-    visualStyle: 'surreal_editorial',
+    visualStyle: 'cartoon_2d',
     motion: 'adventure_drift'
   },
   emotional_story: {
@@ -623,7 +624,7 @@ const PRESET_VARIANTS = {
     label: 'Emotional Story',
     category: 'storytelling_and_narrative',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'emotional_push'
   },
   mystery: {
@@ -631,7 +632,7 @@ const PRESET_VARIANTS = {
     label: 'Mystery',
     category: 'storytelling_and_narrative',
     basePreset: 'dark_mystery',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'noir_drift'
   },
   historical_story: {
@@ -639,7 +640,7 @@ const PRESET_VARIANTS = {
     label: 'Historical Story',
     category: 'storytelling_and_narrative',
     basePreset: 'documentary',
-    visualStyle: 'retro_vintage',
+    visualStyle: 'realistic',
     motion: 'history_pan'
   },
 
@@ -649,7 +650,7 @@ const PRESET_VARIANTS = {
     label: 'Anime Cinematic',
     category: 'animation_and_entertainment',
     basePreset: 'cinematic',
-    visualStyle: 'anime',
+    visualStyle: 'cartoon_2d',
     motion: 'anime_glide'
   },
   '3d_animated_story': {
@@ -657,7 +658,7 @@ const PRESET_VARIANTS = {
     label: '3D Animated Story',
     category: 'animation_and_entertainment',
     basePreset: 'educational',
-    visualStyle: '3d_render',
+    visualStyle: 'cartoon_2d',
     motion: '3d_orbit'
   },
   cartoon_comedy: {
@@ -665,7 +666,7 @@ const PRESET_VARIANTS = {
     label: 'Cartoon Comedy',
     category: 'animation_and_entertainment',
     basePreset: 'mr_beast',
-    visualStyle: 'comic',
+    visualStyle: 'cartoon_2d',
     motion: 'comedy_pop'
   },
   manga_action: {
@@ -673,7 +674,7 @@ const PRESET_VARIANTS = {
     label: 'Manga Action',
     category: 'animation_and_entertainment',
     basePreset: 'mr_beast',
-    visualStyle: 'comic',
+    visualStyle: 'cartoon_2d',
     motion: 'action_punch'
   },
   claymation_story: {
@@ -681,7 +682,7 @@ const PRESET_VARIANTS = {
     label: 'Claymation Story',
     category: 'animation_and_entertainment',
     basePreset: 'minimalist',
-    visualStyle: '3d_render',
+    visualStyle: 'cartoon_2d',
     motion: 'clay_wobble'
   },
 
@@ -691,7 +692,7 @@ const PRESET_VARIANTS = {
     label: 'Product Showcase',
     category: 'marketing_and_product',
     basePreset: 'luxury_brand',
-    visualStyle: '3d_render',
+    visualStyle: 'realistic',
     motion: 'showcase_arc'
   },
   luxury_commercial: {
@@ -699,7 +700,7 @@ const PRESET_VARIANTS = {
     label: 'Luxury Commercial',
     category: 'marketing_and_product',
     basePreset: 'luxury_brand',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'luxury_silk'
   },
   brand_promotion: {
@@ -715,7 +716,7 @@ const PRESET_VARIANTS = {
     label: 'Product Explainer',
     category: 'marketing_and_product',
     basePreset: 'tech_modern',
-    visualStyle: '3d_render',
+    visualStyle: 'minimalist_flat',
     motion: 'explainer_pull'
   },
   lifestyle_advertisement: {
@@ -727,7 +728,15 @@ const PRESET_VARIANTS = {
     motion: 'lifestyle_drift'
   },
 
-  // 6. Social & Viral
+  // 6. Social & Viral (incluye 'tiktok_viral' para mantener consistencia con PRESET_CATEGORIES)
+  tiktok_viral: {
+    key: 'tiktok_viral',
+    label: 'TikTok Viral',
+    category: 'social_and_viral',
+    basePreset: 'tiktok_viral',
+    visualStyle: 'cartoon_2d',
+    motion: 'viral_snap'
+  },
   instagram_reels: {
     key: 'instagram_reels',
     label: 'Instagram Reels',
@@ -757,7 +766,7 @@ const PRESET_VARIANTS = {
     label: 'Trending Edit',
     category: 'social_and_viral',
     basePreset: 'tiktok_viral',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'viral_snap'
   },
 
@@ -767,7 +776,7 @@ const PRESET_VARIANTS = {
     label: 'Motivational Speech',
     category: 'motivational_and_inspirational',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'ascend_push'
   },
   success_mindset: {
@@ -791,7 +800,7 @@ const PRESET_VARIANTS = {
     label: 'Inspirational Journey',
     category: 'motivational_and_inspirational',
     basePreset: 'cinematic',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'epic_sweep'
   },
 
@@ -801,7 +810,7 @@ const PRESET_VARIANTS = {
     label: 'Futuristic Technology',
     category: 'technology_and_futuristic',
     basePreset: 'tech_modern',
-    visualStyle: '3d_render',
+    visualStyle: 'minimalist_flat',
     motion: 'tech_scan'
   },
   cyberpunk: {
@@ -809,7 +818,7 @@ const PRESET_VARIANTS = {
     label: 'Cyberpunk',
     category: 'technology_and_futuristic',
     basePreset: 'tech_modern',
-    visualStyle: 'surreal_editorial',
+    visualStyle: 'cartoon_2d',
     motion: 'cyber_pan'
   },
   ai_and_innovation: {
@@ -817,7 +826,7 @@ const PRESET_VARIANTS = {
     label: 'AI & Innovation',
     category: 'technology_and_futuristic',
     basePreset: 'tech_modern',
-    visualStyle: '3d_render',
+    visualStyle: 'minimalist_flat',
     motion: 'tech_scan'
   },
   sci_fi_documentary: {
@@ -825,7 +834,7 @@ const PRESET_VARIANTS = {
     label: 'Sci-Fi Documentary',
     category: 'technology_and_futuristic',
     basePreset: 'documentary',
-    visualStyle: 'cinematic_film',
+    visualStyle: 'realistic',
     motion: 'scifi_drift'
   },
   digital_world: {
@@ -833,7 +842,7 @@ const PRESET_VARIANTS = {
     label: 'Digital World',
     category: 'technology_and_futuristic',
     basePreset: 'tech_modern',
-    visualStyle: '3d_render',
+    visualStyle: 'minimalist_flat',
     motion: '3d_orbit'
   },
 
@@ -921,6 +930,77 @@ const PRESET_VARIANTS = {
     motion: 'brand_glide'
   }
 };
+
+const ALL_PRESET_CATEGORY_KEYS = Object.keys(PRESET_CATEGORIES);
+const ALL_PRESET_VARIANT_KEYS = Object.keys(PRESET_VARIANTS);
+
+const DEFAULT_VARIANT_BY_CATEGORY = {
+  cinematographic: 'cinematic_documentary',
+  educational_and_explanatory: 'educational_explainer',
+  storytelling_and_narrative: 'epic_story',
+  animation_and_entertainment: 'anime_cinematic',
+  marketing_and_product: 'product_showcase',
+  social_and_viral: 'tiktok_viral',
+  motivational_and_inspirational: 'motivational_speech',
+  technology_and_futuristic: 'futuristic_technology',
+  travel_and_nature: 'nature_documentary',
+  corporate_and_business: 'corporate_presentation'
+};
+
+const PLAN_PRESET_POLICIES = {
+  free_trial: {
+    planKey: 'free_trial',
+    allowAllCategories: false,
+    allowAllVariants: false,
+    allowedCategories: [
+      'educational_and_explanatory',
+      'travel_and_nature',
+      'corporate_and_business'
+    ],
+    allowedVariants: [
+      'educational_explainer',
+      'nature_documentary',
+      'corporate_presentation'
+    ],
+    defaultCategory: 'educational_and_explanatory',
+    defaultVariantByCategory: {
+      educational_and_explanatory: 'educational_explainer',
+      travel_and_nature: 'nature_documentary',
+      corporate_and_business: 'corporate_presentation'
+    }
+  },
+
+  pay_per_video: {
+    planKey: 'pay_per_video',
+    allowAllCategories: true,
+    allowAllVariants: true,
+    allowedCategories: ALL_PRESET_CATEGORY_KEYS,
+    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    defaultCategory: 'educational_and_explanatory',
+    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+  },
+
+  pro: {
+    planKey: 'pro',
+    allowAllCategories: true,
+    allowAllVariants: true,
+    allowedCategories: ALL_PRESET_CATEGORY_KEYS,
+    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    defaultCategory: 'educational_and_explanatory',
+    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+  },
+
+  unlimited: {
+    planKey: 'unlimited',
+    allowAllCategories: true,
+    allowAllVariants: true,
+    allowedCategories: ALL_PRESET_CATEGORY_KEYS,
+    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    defaultCategory: 'educational_and_explanatory',
+    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+  }
+};
+
 
 const PRESET_ALIASES = {
   tiktok: 'tiktok_viral',
@@ -1375,6 +1455,7 @@ module.exports = {
   VISUAL_STYLES,
   VOICE_PRESET_OVERRIDES,
   SAFETY_LIMITS,
+  PLAN_PRESET_POLICIES,
   getStudioLiteVoices,
   resolveAiModelId,
   resolveVoiceModelId,

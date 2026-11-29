@@ -1,6 +1,7 @@
 // server/config/params/pipelineRegistry.js
 const { GLOBALS } = require('../globals');
 const { clampNumber, normalizeKey } = require('../../utils/sharedHelpers');
+const { buildJobSettings } = require('./buildJobSettings');
 
 const ALLOWED_ASPECT_RATIOS = ['16:9', '9:16', '1:1'];
 const ALLOWED_RESOLUTIONS = ['720p', '1080p', '4k'];
@@ -565,5 +566,6 @@ module.exports = {
   DEFAULT_VISUAL_STYLES,
   resolveSceneMediaType,
   resolvePipelineParameters,
-  buildNormalizedPipelinePayload
+  buildNormalizedPipelinePayload,
+  buildJobSettings
 };

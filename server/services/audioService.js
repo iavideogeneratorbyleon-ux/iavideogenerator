@@ -1098,6 +1098,23 @@ async function generateAllScenesAudio(rawPayload) {
   const masterPayload = ensurePayloadResolvedParams(
     rawPayload?.payload || rawPayload?.data || rawPayload
   );
+  const settings = masterPayload?.settings || rawPayload?.settings || {};
+
+  const voiceId =
+    settings.voiceId ||
+    masterPayload?.voiceId ||
+    rawPayload?.voiceId ||
+    null;
+
+  const language =
+    settings.language ||
+    masterPayload?.language ||
+    rawPayload?.language ||
+    masterPayload?.resolvedParams?.voiceAndScript?.language ||
+    masterPayload?.meta?.language ||
+    masterPayload?.userInputs?.language ||
+    'en';
+
   const resolvedParams = masterPayload.resolvedParams;
   const resolvedVoiceAndScript = resolvedParams?.voiceAndScript || {};
   const resolvedVoiceObj = resolvedVoiceAndScript.voice || null;

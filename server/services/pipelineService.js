@@ -12,6 +12,8 @@ const musicService = require('./musicService');
 const { renderFinalVideo } = require('./renderService');
 const { initJobUsage, recordStepUsage, getJobUsage, buildApiUsageBreakdown } = require('./usageCostService');
 const Video = require('../models/Video');
+const { buildJobSettings } = require('../config/params/buildJobSettings');
+
 
 const ALLOWED_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
 
@@ -59,7 +61,12 @@ function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
       ...(base.meta || {})
     },
     userInputs: {
-      ...(base.userInputs || {})
+      ...(base.userInputs || {}),
+      ...(base.contentPurpose !== undefined ? { contentPurpose: base.contentPurpose } : {}),
+      ...(base.openingMode !== undefined ? { openingMode: base.openingMode } : {}),
+      ...(base.closingMode !== undefined ? { closingMode: base.closingMode } : {}),
+      ...(base.introHookText !== undefined ? { introHookText: base.introHookText } : {}),
+      ...(base.outroText !== undefined ? { outroText: base.outroText } : {})
     },
     videoConfig: {
       ...(base.videoConfig || {})
@@ -216,7 +223,6 @@ async function runCompletePipeline(masterPayload = {}) {
       userPlan: normalizedPlan
     });
 
-  // services/pipelineService.js
   const resolvedMotionModelId = String(
     resolveAiModelId('motion', {
       explicitModelId:
@@ -268,17 +274,44 @@ async function runCompletePipeline(masterPayload = {}) {
     product: normalizedProduct
   });
 
+  const {
+    settings: jobSettings,
+    capabilities: jobCapabilities,
+    diagnostics: jobDiagnostics
+  } = buildJobSettings(rawInput, planPolicy);
+
+  currentPayload = {
+    ...currentPayload,
+    settings: jobSettings,
+    capabilities: jobCapabilities,
+    mode: jobSettings.mode,
+    rawContent: jobSettings.rawContent,
+    language: jobSettings.language,
+    narration: jobSettings.narration,
+    targetDurationSeconds: jobSettings.durationSeconds
+  };
+
   console.log(
     `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
   );
 
-  // 1. Paso de IA: Generar guion estructurado con Gemini (voiceoverText limpio + spokenText con tags + mediaType + sfxCue)
+  // 1. Paso de IA: Generar guion estructurado con Gemini
   console.log(`1️⃣ Ejecutando Gemini (Generación de guion)...`);
   const llmStart = Date.now();
   currentPayload = ensureResolvedParams(
     await generateStructuredScript(currentPayload),
     adminOverrides
   );
+
+  currentPayload = {
+    ...currentPayload,
+    settings: jobSettings,
+    capabilities: jobCapabilities,
+    narration: jobSettings.narration,
+    voiceId: jobSettings.voiceId || currentPayload.voiceId,
+    language: jobSettings.language || currentPayload.language
+  };
+
   const generatedScenes =
     currentPayload?.llmDirective?.structuredScript?.scenes || [];
   const activeSfxCount = generatedScenes.filter(
@@ -302,10 +335,98 @@ async function runCompletePipeline(masterPayload = {}) {
     latencyMs: Date.now() - llmStart
   });
 
+  currentPayload = {
+    ...currentPayload,
+    settings: jobSettings,
+    voiceId: jobSettings.voiceId || currentPayload.voiceId,
+    language: jobSettings.language || currentPayload.language
+  };
+
+  function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrides = {}) {
+    const basePrev = prevPayload && typeof prevPayload === 'object' ? prevPayload : {};
+    const rawStep =
+      stepResult?.payload && typeof stepResult.payload === 'object'
+        ? { ...stepResult, ...stepResult.payload }
+        : stepResult && typeof stepResult === 'object'
+          ? stepResult
+          : {};
+
+    const rawScenes =
+      rawStep?.llmDirective?.structuredScript?.scenes ||
+      rawStep?.structuredScript?.scenes ||
+      (Array.isArray(rawStep?.scenes) ? rawStep.scenes : null) ||
+      basePrev?.llmDirective?.structuredScript?.scenes ||
+      basePrev?.scenes ||
+      [];
+
+    const rawImagesList =
+      rawStep?.visual?.images ||
+      rawStep?.visual?.scenes ||
+      rawStep?.images ||
+      [];
+
+    const normalizedScenes = rawScenes.map((sc, idx) => {
+      const matchedImg =
+        rawImagesList.find((img) => img?.sceneNumber === sc?.sceneNumber) ||
+        rawImagesList[idx] ||
+        null;
+
+      const resolvedImageUrl =
+        sc?.visual?.imageUrl ||
+        sc?.visual?.url ||
+        sc?.imageUrl ||
+        matchedImg?.imageUrl ||
+        matchedImg?.url ||
+        null;
+
+      return {
+        ...sc,
+        ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
+        visual: {
+          ...(sc?.visual || {}),
+          ...(resolvedImageUrl
+            ? {
+              imageUrl: sc?.visual?.imageUrl || resolvedImageUrl,
+              url: sc?.visual?.url || resolvedImageUrl
+            }
+            : {})
+        }
+      };
+    });
+
+    const baseScript =
+      rawStep?.llmDirective?.structuredScript ||
+      rawStep?.structuredScript ||
+      basePrev?.llmDirective?.structuredScript ||
+      basePrev?.structuredScript ||
+      null;
+
+    const merged = {
+      ...basePrev,
+      ...rawStep,
+      settings: basePrev.settings || rawStep.settings,
+      ...(baseScript
+        ? {
+          llmDirective: {
+            ...(basePrev.llmDirective || {}),
+            ...(rawStep.llmDirective || {}),
+            structuredScript: {
+              ...baseScript,
+              scenes: normalizedScenes
+            }
+          }
+        }
+        : {})
+    };
+
+    return ensureResolvedParams(merged, adminOverrides);
+  }
+
   // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs (preservando etiquetas en spokenText)
   console.log(`2️⃣ Ejecutando ElevenLabs (Síntesis de voz)...`);
   const audioStart = Date.now();
-  currentPayload = ensureResolvedParams(
+  currentPayload = mergePipelineStepResult(
+    currentPayload,
     await generateAllScenesAudio(currentPayload),
     adminOverrides
   );
@@ -327,13 +448,22 @@ async function runCompletePipeline(masterPayload = {}) {
     latencyMs: Date.now() - audioStart
   });
 
-  // 3. Paso de Visuales: Renderizar imágenes por escena y clips de movimiento (motion_image)
+  currentPayload = {
+    ...currentPayload,
+    settings: jobSettings,
+    aspectRatio: jobSettings.aspectRatio,
+    visualStyle: jobSettings.visualStyle,
+    mediaMode: jobSettings.mediaMode
+  };
+
   console.log(`3️⃣ Ejecutando Gemini (Generación de visuales y movimiento)...`);
   const visualStart = Date.now();
-  currentPayload = ensureResolvedParams(
+  currentPayload = mergePipelineStepResult(
+    currentPayload,
     await generateAllScenesVisuals(currentPayload),
     adminOverrides
   );
+
   const visualScenes =
     currentPayload?.llmDirective?.structuredScript?.scenes ||
     currentPayload?.scenes ||
@@ -362,7 +492,7 @@ async function runCompletePipeline(masterPayload = {}) {
     });
   }
 
-  
+
 
   // 3.5 Paso opcional de Generación de Video Base (si existe servicio de video y aún no hay video.videoUrl)
   currentPayload = syncVideoUrlIntoPayload(currentPayload, null, adminOverrides);
@@ -495,38 +625,320 @@ async function runCompletePipeline(masterPayload = {}) {
       latencyMs: Date.now() - musicPostStart
     });
   }
+  function buildCanonicalJobDocument({
+    jobId,
+    rawInput = {},
+    currentPayload = {},
+    jobSettings = {},
+    jobCapabilities = {},
+    jobDiagnostics = {},
+    normalizedPlan = 'free_trial',
+    normalizedProduct = 'studio_lite',
+    resolvedAspectRatio = '9:16',
+    defaultVoiceModelId = null,
+    resolvedMotionModelId = '',
+    renderResult = {},
+    jobUsage = null,
+    usageCostByApi = null
+  }) {
+    const resolvedUserId =
+      currentPayload?.userId ??
+      currentPayload?.meta?.userId ??
+      rawInput?.userId ??
+      rawInput?.meta?.userId ??
+      null;
 
-    // Paso de Persistencia Final: Guardar proyecto completo en MongoDB Atlas
-    console.log(`💾 Guardando proyecto finalizado en MongoDB Atlas...`);
-    const jobUsage = getJobUsage(jobId);
-    const usageCostByApi = jobUsage ? buildApiUsageBreakdown(jobUsage) : null;
-    const finalAspectRatio = normalizeAspectRatio(
-      currentPayload?.resolvedParams?.format?.aspectRatio ||
-      currentPayload?.videoConfig?.aspectRatio ||
-      currentPayload?.aspectRatio ||
-      resolvedAspectRatio
+    const resolvedEmail =
+      currentPayload?.email ||
+      currentPayload?.meta?.email ||
+      rawInput?.email ||
+      rawInput?.meta?.email ||
+      null;
+
+    const resolvedTitle =
+      currentPayload?.llmDirective?.structuredScript?.title ||
+      currentPayload?.structuredScript?.title ||
+      currentPayload?.title ||
+      jobSettings?.title ||
+      rawInput?.userInputs?.title ||
+      rawInput?.title ||
+      'Studio Lite Video';
+
+    const scenes =
+      currentPayload?.llmDirective?.structuredScript?.scenes ||
+      currentPayload?.scenes ||
+      [];
+
+    const scriptProvider = currentPayload?.llmDirective?.provider || 'google-gemini';
+    const scriptModel = currentPayload?.llmDirective?.model || 'gemini-3.8-flash';
+
+    const voiceProvider = 'elevenlabs';
+    const voiceModel =
+      currentPayload?.voice?.modelId ||
+      currentPayload?.llmDirective?.voiceModelId ||
+      defaultVoiceModelId ||
+      'eleven_v3';
+
+    const imageProvider = 'google-gemini';
+    const imageModel =
+      currentPayload?.visual?.provider || 'gemini-2.5-flash-image';
+
+    const motionModel =
+      currentPayload?.visual?.motionModel || resolvedMotionModelId || null;
+    const motionProvider = currentPayload?.visual?.motionMockUsed
+      ? 'mock-motion-cache'
+      : 'google-gemini';
+
+    const musicTrackKey = currentPayload?.music?.trackKey || null;
+    const musicApplied = Boolean(
+      currentPayload?.music?.applied ?? renderResult?.musicApplied
     );
-    const persistenceDoc = sanitizeVideoPersistencePayload({
-      ...currentPayload,
-      aspectRatio: finalAspectRatio,
-      ...(jobUsage ? { usage: jobUsage } : {}),
-      ...(usageCostByApi ? { usageCostByApi } : {}),
-      status: 'completed',
-      videoUrl: renderResult.videoUrl,
-      createdAt: new Date()
+
+    const renderProvider = 'ffmpeg';
+    const renderModel =
+      renderResult?.resolution ||
+      currentPayload?.video?.resolution ||
+      jobSettings?.resolution ||
+      '720p';
+
+    const sceneAssets = scenes.map((sc) => {
+      const audioAsset = sc?.audio
+        ? {
+          ...sc.audio,
+          provider: sc.audio.provider || voiceProvider,
+          model: sc.audio.model || sc.audio.modelIdUsed || voiceModel
+        }
+        : null;
+
+      const imageAsset = sc?.visual
+        ? {
+          ...sc.visual,
+          provider: sc.visual.provider || imageProvider,
+          model: sc.visual.model || sc.visual.provider || imageModel
+        }
+        : null;
+
+      const clipAsset = sc?.video
+        ? {
+          ...sc.video,
+          provider: sc.video.provider || motionProvider,
+          model: sc.video.model || motionModel
+        }
+        : null;
+
+      return {
+        sceneNumber: sc.sceneNumber,
+        role: sc.role || 'body',
+        mediaType: sc.mediaType || 'static_image',
+        audio: audioAsset,
+        image: imageAsset,
+        clip: clipAsset
+      };
     });
 
-    const savedProject = await Video.findOneAndUpdate(
-      { jobId },
-      persistenceDoc,
-      { upsert: true, returnDocument: 'after' }
-    );
+    const mergedAudioAsset = currentPayload?.voice?.mergedAudio
+      ? {
+        ...currentPayload.voice.mergedAudio,
+        provider: voiceProvider,
+        model: voiceModel
+      }
+      : null;
 
-    console.log(
-      `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
-    );
-    return savedProject;
-  
+    const musicAsset = currentPayload?.music
+      ? {
+        ...currentPayload.music,
+        provider: musicApplied ? 'ffmpeg-music' : 'catalog',
+        model: musicTrackKey
+      }
+      : null;
+
+    const finalVideoUrl =
+      renderResult?.videoUrl ||
+      currentPayload?.video?.videoUrl ||
+      null;
+
+    const finalVideoFileName =
+      renderResult?.videoFileName ||
+      currentPayload?.video?.fileName ||
+      null;
+
+    const totalCostUsd =
+      Number(
+        usageCostByApi?.totalEstimatedCostUsd ??
+        usageCostByApi?.totalCostUsd ??
+        jobUsage?.totalEstimatedCostUsd ??
+        jobUsage?.totalCostUsd ??
+        0
+      ) || 0;
+
+    const nowIso = new Date().toISOString();
+
+    return {
+      ...(resolvedUserId ? { userId: resolvedUserId } : {}),
+      ...(resolvedEmail ? { email: String(resolvedEmail).trim().toLowerCase() } : {}),
+      title: resolvedTitle,
+      jobId,
+      status: 'completed',
+      aspectRatio: resolvedAspectRatio,
+      videoUrl: finalVideoUrl,
+      createdAt: new Date(),
+
+
+      job: {
+        id: jobId,
+        status: 'completed',
+        product: normalizedProduct,
+        plan: normalizedPlan,
+        createdAt: nowIso,
+        completedAt: nowIso
+      },
+
+      versioning: {
+        schemaVersion: '12-block-v1',
+        pipelineVersion: currentPayload?.versioning?.pipelineVersion || '2026.11',
+        presetCategory: jobSettings?.presetCategory || 'educational_and_explanatory',
+        preset: jobSettings?.presetKey || jobSettings?.preset || currentPayload?.meta?.preset || 'default',
+        presetVariant:
+          jobSettings?.presetVariant ??
+          renderResult?.presetVariant ??
+          currentPayload?.video?.presetVariant ??
+          null
+      },
+
+      input: {
+        mode: jobSettings?.mode || 'idea',
+        rawContent: jobSettings?.rawContent || '',
+        language: jobSettings?.language || 'en',
+        narration: jobSettings?.narration || null,
+        userId:
+          currentPayload?.meta?.userId ||
+          currentPayload?.userId ||
+          rawInput?.userId ||
+          null,
+        email:
+          currentPayload?.email ||
+          currentPayload?.meta?.email ||
+          rawInput?.email ||
+          null
+      },
+
+
+      settings: {
+        ...jobSettings,
+        aspectRatio: resolvedAspectRatio
+      },
+
+      capabilities: jobCapabilities || {},
+
+      runtime: {
+        renderEngine: renderProvider,
+        renderProfile: renderModel,
+        durationSeconds:
+          currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ||
+          jobSettings?.durationSeconds ||
+          null,
+        scenesCount: scenes.length
+      },
+
+      metrics: {
+        scenesCount: scenes.length,
+        motionClipsGenerated: Number(currentPayload?.visual?.motionClipsGenerated || 0),
+        musicApplied,
+        usage: jobUsage || null
+      },
+
+      costs: {
+        currency: 'USD',
+        totalEstimatedCostUsd: Number(totalCostUsd.toFixed(6)),
+        ffmpegIncluded: false,
+        breakdownByApi: usageCostByApi || null
+      },
+
+      assets: {
+        script: {
+          provider: scriptProvider,
+          model: scriptModel,
+          title: currentPayload?.llmDirective?.structuredScript?.title || null,
+          scenesCount: scenes.length
+        },
+        audio: {
+          provider: voiceProvider,
+          model: voiceModel,
+          merged: mergedAudioAsset
+        },
+        visuals: {
+          provider: imageProvider,
+          model: imageModel,
+          motionProvider,
+          motionModel
+        },
+        music: musicAsset,
+        scenes: sceneAssets
+      },
+
+      output: {
+        videoUrl: finalVideoUrl,
+        fileName: finalVideoFileName,
+        width: jobSettings?.width || currentPayload?.video?.width || null,
+        height: jobSettings?.height || currentPayload?.video?.height || null,
+        fps: jobSettings?.fps || currentPayload?.video?.fps || 30,
+        aspectRatio: resolvedAspectRatio,
+        subtitlesEnabled: Boolean(jobSettings?.subtitles?.enabled ?? renderResult?.subtitlesEnabled),
+        watermarkEnabled: Boolean(jobSettings?.watermark?.enabled ?? renderResult?.watermark)
+      },
+
+      audit: {
+        persistedAt: nowIso,
+        planPolicyApplied: normalizedPlan,
+        productApplied: normalizedProduct
+      },
+
+      diagnostics: jobDiagnostics || {}
+    };
+  }
+
+  // Paso de Persistencia Final: Guardar proyecto completo en MongoDB Atlas (12 bloques canónicos)
+  console.log(`💾 Guardando proyecto finalizado en MongoDB Atlas...`);
+  const jobUsage = getJobUsage(jobId);
+  const usageCostByApi = jobUsage ? buildApiUsageBreakdown(jobUsage) : null;
+  const finalAspectRatio = normalizeAspectRatio(
+    currentPayload?.settings?.aspectRatio ||
+    currentPayload?.resolvedParams?.format?.aspectRatio ||
+    currentPayload?.videoConfig?.aspectRatio ||
+    currentPayload?.aspectRatio ||
+    resolvedAspectRatio
+  );
+
+  const persistenceDoc = sanitizeVideoPersistencePayload(
+    buildCanonicalJobDocument({
+      jobId,
+      rawInput,
+      currentPayload,
+      jobSettings,
+      jobCapabilities,
+      jobDiagnostics,
+      normalizedPlan,
+      normalizedProduct,
+      resolvedAspectRatio: finalAspectRatio,
+      defaultVoiceModelId,
+      resolvedMotionModelId,
+      renderResult,
+      jobUsage,
+      usageCostByApi
+    })
+  );
+
+  const savedProject = await Video.findOneAndUpdate(
+    { jobId },
+    persistenceDoc,
+    { upsert: true, returnDocument: 'after' }
+  );
+
+  console.log(
+    `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
+  );
+  return savedProject;
+
 }
 
 module.exports = {

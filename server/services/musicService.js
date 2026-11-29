@@ -78,6 +78,12 @@ function getMediaDuration(filePath) {
 }
 
 function resolveMusicConfig(masterPayload = {}) {
+  const settings =
+    masterPayload?.settings && typeof masterPayload.settings === 'object'
+      ? masterPayload.settings
+      : {};
+  const settingsMusic =
+    settings.music && typeof settings.music === 'object' ? settings.music : {};
   const resolvedParams = masterPayload?.resolvedParams || {};
   const resolvedAudioMix = resolvedParams?.voiceAndScript?.audioMix || {};
 
@@ -99,10 +105,27 @@ function resolveMusicConfig(masterPayload = {}) {
     masterPayload?.user?.id ||
     'anonymous';
 
-  const musicConfig = masterPayload?.musicConfig || masterPayload?.music || {};
+  const musicConfig = {
+    ...(masterPayload?.musicConfig || masterPayload?.music || {}),
+    ...(typeof settingsMusic.enabled === 'boolean'
+      ? { enabled: settingsMusic.enabled }
+      : {}),
+    ...(settingsMusic.trackKey ? { track: settingsMusic.trackKey } : {}),
+    ...(typeof settingsMusic.duckingEnabled === 'boolean'
+      ? { ducking: settingsMusic.duckingEnabled }
+      : {}),
+    ...(typeof settingsMusic.volume === 'number'
+      ? { volume: settingsMusic.volume }
+      : {})
+  };
 
   const enabled =
-    typeof musicConfig.enabled === 'boolean' ? musicConfig.enabled : true;
+    typeof settingsMusic.enabled === 'boolean'
+      ? settingsMusic.enabled
+      : typeof musicConfig.enabled === 'boolean'
+        ? musicConfig.enabled
+        : true;
+  typeof musicConfig.enabled === 'boolean' ? musicConfig.enabled : true;
 
   const rawPreset =
     resolvedParams?.preset?.key ||
@@ -135,23 +158,24 @@ function resolveMusicConfig(masterPayload = {}) {
 
   const tone = String(
     resolvedParams?.voiceAndScript?.script?.tone ||
-      masterPayload?.userInputs?.tone ||
-      ''
+    masterPayload?.userInputs?.tone ||
+    ''
   );
   const mood = String(
     musicConfig.mood ||
-      masterPayload?.musicDirection?.mood ||
-      masterPayload?.script?.musicDirection?.mood ||
-      ''
+    masterPayload?.musicDirection?.mood ||
+    masterPayload?.script?.musicDirection?.mood ||
+    ''
   );
   const deferredTrack =
     masterPayload?.music?.deferredUntilRender &&
-    masterPayload?.music?.preset === preset &&
-    masterPayload?.music?.userId === userId
+      masterPayload?.music?.preset === preset &&
+      masterPayload?.music?.userId === userId
       ? masterPayload.music.trackKey
       : null;
 
   const explicitTrack =
+    settingsMusic.trackKey ||
     musicConfig.track ||
     masterPayload?.musicDirection?.recommendedTrackKey ||
     deferredTrack ||
@@ -183,11 +207,13 @@ function resolveMusicConfig(masterPayload = {}) {
       : clampNumber(defaultVolumeCandidate, 0.05, 0.6, 2);
 
   const duckingEnabled =
-    typeof musicConfig.ducking === 'boolean'
-      ? musicConfig.ducking
-      : typeof resolvedAudioMix.duckingEnabled === 'boolean'
-        ? resolvedAudioMix.duckingEnabled
-        : true;
+    typeof settingsMusic.duckingEnabled === 'boolean'
+      ? settingsMusic.duckingEnabled
+      : typeof musicConfig.ducking === 'boolean'
+        ? musicConfig.ducking
+        : typeof resolvedAudioMix.duckingEnabled === 'boolean'
+          ? resolvedAudioMix.duckingEnabled
+          : true;
 
   const fadeOutSeconds =
     typeof musicConfig.fadeOutSeconds === 'number'

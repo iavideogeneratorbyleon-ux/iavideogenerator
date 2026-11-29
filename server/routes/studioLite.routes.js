@@ -18,9 +18,10 @@ router.post('/generate-video', async (req, res) => {
     const userInputs = {
       ...(body.userInputs || {}),
       mode: body.userInputs?.mode || body.mode || 'idea',
-      rawContent: body.userInputs?.rawContent ?? body.rawContent ?? '',
+      rawContent: body.userInputs?.rawContent ?? body.settings?.rawContent ?? body.rawContent ?? '',
       tone:
         body.userInputs?.tone ||
+        body.settings?.tone ||
         body.voiceConfig?.tone ||
         body.voice?.tone ||
         body.tone ||
@@ -29,6 +30,7 @@ router.post('/generate-video', async (req, res) => {
       cta: body.userInputs?.cta ?? body.cta ?? '',
       aspectRatio:
         body.userInputs?.aspectRatio ||
+        body.settings?.aspectRatio ||
         body.visualConfig?.aspectRatio ||
         body.visual?.aspectRatio ||
         body.video?.aspectRatio ||
@@ -37,6 +39,7 @@ router.post('/generate-video', async (req, res) => {
       preset:
         body.userInputs?.preset ||
         body.videoConfig?.preset ||
+        body.meta?.preset ||
         body.preset ||
         body.video?.preset ||
         'default',
@@ -63,8 +66,9 @@ router.post('/generate-video', async (req, res) => {
         language:
           body.meta?.language ||
           body.userInputs?.language ||
+          body.settings?.language ||
           body.llmDirective?.language ||
-          'en',
+          'es',
         targetDurationSeconds:
           body.meta?.targetDurationSeconds ??
           body.targetDurationSeconds ??
@@ -74,7 +78,10 @@ router.post('/generate-video', async (req, res) => {
       videoConfig: {
         ...(body.videoConfig || {}),
         preset: userInputs.preset,
-        resolution: body.videoConfig?.resolution || body.video?.resolution,
+        resolution:
+          body.videoConfig?.resolution ||
+          body.settings?.resolution ||
+          body.video?.resolution,
         subtitles: {
           ...(typeof body.videoConfig?.subtitles === 'object'
             ? body.videoConfig.subtitles
@@ -112,16 +119,26 @@ router.post('/generate-video', async (req, res) => {
     }
 
     const result = await runCompletePipeline(masterPayload);
-    const usageSummary = getJobUsage(jobId) || result?.usage || null;
+    const usageSummary =
+      result?.metrics?.usage ||
+      getJobUsage(jobId) ||
+      result?.usage ||
+      null;
     const usageCostByApi =
+      result?.costs?.breakdownByApi ||
       result?.usageCostByApi ||
       (usageSummary ? buildApiUsageBreakdown(usageSummary) : null);
 
-
+    const musicAsset = result?.assets?.music || result?.music || {};
     const finalVideoFileName =
-      result?.video?.fileName || `${jobId}_final_with_music.mp4`;
+      result?.output?.fileName ||
+      result?.video?.fileName ||
+      `${jobId}_final_with_music.mp4`;
     const finalVideoUrl =
-      result?.video?.videoUrl || `/videos/${finalVideoFileName}`;
+      result?.output?.videoUrl ||
+      result?.videoUrl ||
+      result?.video?.videoUrl ||
+      `/videos/${finalVideoFileName}`;
 
     return res.status(200).json({
       success: true,
@@ -129,15 +146,16 @@ router.post('/generate-video', async (req, res) => {
       product: 'studio_lite',
       videoFileName: finalVideoFileName,
       videoUrl: finalVideoUrl,
-      musicApplied: Boolean(result?.music?.applied),
-      trackKey: result?.music?.trackKey || null,
-      duckingEnabled: Boolean(result?.music?.duckingEnabled),
+      musicApplied: Boolean(musicAsset.applied ?? result?.metrics?.musicApplied),
+      trackKey: musicAsset.trackKey || null,
+      duckingEnabled: Boolean(
+        musicAsset.duckingEnabled ?? result?.settings?.music?.duckingEnabled
+      ),
       resolvedParams: result?.resolvedParams || null,
       usageSummary,
       usageCostByApi,
       payload: result
     });
-
   } catch (error) {
     console.error(`❌ Error en /api/studio-lite/generate-video (${jobId}):`, error);
     return res.status(500).json({

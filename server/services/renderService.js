@@ -329,7 +329,7 @@ function renderSubtitleWithCanvas({
 
     const bottomRatio = isPaidStyled
       ? (aspectRatio === '9:16' ? paidStyle.bottomRatio9x16 : paidStyle.bottomRatioDefault) ||
-        (aspectRatio === '9:16' ? 0.84 : 0.88)
+      (aspectRatio === '9:16' ? 0.84 : 0.88)
       : aspectRatio === '9:16'
         ? 0.84
         : 0.88;
@@ -647,7 +647,7 @@ function renderSubtitleSegmentPng({
 
   const bottomRatio = isPaidStyled
     ? (aspectRatio === '9:16' ? paidStyle.bottomRatio9x16 : paidStyle.bottomRatioDefault) ||
-      (aspectRatio === '9:16' ? 0.84 : 0.88)
+    (aspectRatio === '9:16' ? 0.84 : 0.88)
     : aspectRatio === '9:16'
       ? 0.84
       : 0.88;
@@ -688,6 +688,19 @@ function getAudioDuration(filePath) {
 
 function resolveRenderConfig(masterPayload = {}) {
   const payloadWithParams = ensurePayloadResolvedParams(masterPayload);
+  const settings =
+    payloadWithParams.settings && typeof payloadWithParams.settings === 'object'
+      ? payloadWithParams.settings
+      : {};
+  const settingsSubtitles =
+    settings.subtitles && typeof settings.subtitles === 'object'
+      ? settings.subtitles
+      : {};
+  const settingsWatermark =
+    settings.watermark && typeof settings.watermark === 'object'
+      ? settings.watermark
+      : {};
+
   const resolvedParams = payloadWithParams.resolvedParams || {};
   const resolvedFormat = resolvedParams.format || {};
   const resolvedVisualFormat = resolvedParams.visualFormat || {};
@@ -754,27 +767,29 @@ function resolveRenderConfig(masterPayload = {}) {
 
   const normalizedVisualStyleKey = rawVisualStyleCandidate
     ? normalizePresetToken(
-        typeof rawVisualStyleCandidate === 'object'
-          ? rawVisualStyleCandidate.key || rawVisualStyleCandidate.id || ''
-          : rawVisualStyleCandidate
-      )
+      typeof rawVisualStyleCandidate === 'object'
+        ? rawVisualStyleCandidate.key || rawVisualStyleCandidate.id || ''
+        : rawVisualStyleCandidate
+    )
     : null;
 
   const visualStyleConfig =
     (normalizedVisualStyleKey && VISUAL_STYLES[normalizedVisualStyleKey]) || null;
 
   const subtitlesEnabled =
-    typeof resolvedSubtitles.enabled === 'boolean'
-      ? resolvedSubtitles.enabled
-      : typeof payloadWithParams?.videoConfig?.subtitles?.enabled === 'boolean'
-        ? payloadWithParams.videoConfig.subtitles.enabled
-        : typeof payloadWithParams?.videoConfig?.subtitles === 'boolean'
-          ? payloadWithParams.videoConfig.subtitles
-          : typeof payloadWithParams?.config?.subtitles === 'boolean'
-            ? payloadWithParams.config.subtitles
-            : typeof payloadWithParams?.userInputs?.subtitles === 'boolean'
-              ? payloadWithParams.userInputs.subtitles
-              : true;
+    typeof settingsSubtitles.enabled === 'boolean'
+      ? settingsSubtitles.enabled
+      : typeof resolvedSubtitles.enabled === 'boolean'
+        ? resolvedSubtitles.enabled
+        : typeof payloadWithParams?.videoConfig?.subtitles?.enabled === 'boolean'
+          ? payloadWithParams.videoConfig.subtitles.enabled
+          : typeof payloadWithParams?.videoConfig?.subtitles === 'boolean'
+            ? payloadWithParams.videoConfig.subtitles
+            : typeof payloadWithParams?.config?.subtitles === 'boolean'
+              ? payloadWithParams.config.subtitles
+              : typeof payloadWithParams?.userInputs?.subtitles === 'boolean'
+                ? payloadWithParams.userInputs.subtitles
+                : true;
 
   const resolvedSubtitlePack = resolveSubtitleStyle({
     preset: presetConfig.key,
@@ -814,11 +829,31 @@ function resolveRenderConfig(masterPayload = {}) {
   };
 
   const watermark =
-    typeof payloadWithParams?.videoConfig?.watermark === 'boolean'
+    typeof settingsWatermark.enabled === 'boolean'
       ? isFreePlan || !planPolicy.allowCustomOverrides
         ? true
-        : payloadWithParams.videoConfig.watermark
-      : isFreePlan;
+        : settingsWatermark.enabled
+      : typeof payloadWithParams?.videoConfig?.watermark === 'boolean'
+        ? isFreePlan || !planPolicy.allowCustomOverrides
+          ? true
+          : payloadWithParams.videoConfig.watermark
+        : isFreePlan;
+
+  const resolvedWidth =
+    Number(settings.width) > 0
+      ? Number(settings.width)
+      : resolvedFormat.width || null;
+
+  const resolvedHeight =
+    Number(settings.height) > 0
+      ? Number(settings.height)
+      : resolvedFormat.height || null;
+
+  const resolvedFps =
+    Number(settings.fps) > 0
+      ? Number(settings.fps)
+      : Number(resolvedFormat.fps) || 30;
+
 
   const rawEndingBuffer =
     typeof resolvedVoiceAndScript?.script?.endingBufferSeconds === 'number'
@@ -826,7 +861,7 @@ function resolveRenderConfig(masterPayload = {}) {
       : typeof payloadWithParams?.orchestration?.endingBufferSeconds === 'number'
         ? payloadWithParams.orchestration.endingBufferSeconds
         : payloadWithParams?.llmDirective?.structuredScript?.endingBufferSeconds ??
-          GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
+        GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
 
   const minBuffer = GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min ?? 1;
   const maxBuffer = GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max ?? 4;
@@ -874,6 +909,14 @@ function resolveRenderConfig(masterPayload = {}) {
       styleKey: mergedSubtitlesParams.styleKey,
       variantKey: mergedSubtitlesParams.variantKey,
       resolvedParams: mergedSubtitlesParams
+    },
+    width: resolvedWidth,
+    height: resolvedHeight,
+    fps: resolvedFps,
+    watermarkConfig: {
+      enabled: watermark,
+      text: settingsWatermark.text || 'Power by Cempa.ai',
+      position: settingsWatermark.position || 'top_right'
     },
     sfxDirective: resolvedVoiceAndScript?.sfxDirective || { enabled: false },
     endingBufferSeconds
@@ -1235,20 +1278,20 @@ async function renderSceneClip({
   const baseVideoFilter = usesPreRenderedClip
     ? `fps=${renderConfig.fps},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}${renderConfig.presetConfig?.eqFilter ? `,${renderConfig.presetConfig.eqFilter}` : ''}`
     : buildBaseVideoFilter({
-        width,
-        height,
-        duration,
-        fps: renderConfig.fps,
-        presetConfig: renderConfig.presetConfig,
-        presetKey: renderConfig.presetKey || renderConfig.preset,
-        variant: renderConfig.presetVariant || null,
-        sceneIndex,
-        safeZones: renderConfig.safeZones,
-        applyCameraMotion: shouldApplyCameraMotion,
-        globalStartSec,
-        globalEndSec,
-        totalVideoDuration
-      });
+      width,
+      height,
+      duration,
+      fps: renderConfig.fps,
+      presetConfig: renderConfig.presetConfig,
+      presetKey: renderConfig.presetKey || renderConfig.preset,
+      variant: renderConfig.presetVariant || null,
+      sceneIndex,
+      safeZones: renderConfig.safeZones,
+      applyCameraMotion: shouldApplyCameraMotion,
+      globalStartSec,
+      globalEndSec,
+      totalVideoDuration
+    });
 
   const overlayAssets = [];
 
@@ -1271,12 +1314,12 @@ async function renderSceneClip({
   const activeSegments =
     renderConfig.subtitles.enabled && subtitleText
       ? resolveSceneSubtitleSegments({
-          subtitleSegments,
-          words: subtitleWords,
-          text: subtitleText,
-          duration,
-          subtitleParams: renderConfig.subtitles.resolvedParams
-        })
+        subtitleSegments,
+        words: subtitleWords,
+        text: subtitleText,
+        duration,
+        subtitleParams: renderConfig.subtitles.resolvedParams
+      })
       : [];
 
   activeSegments.forEach((seg, idx) => {
@@ -1409,13 +1452,35 @@ async function renderFinalVideo(rawPayload) {
   for (let i = 0; i < scenes.length; i++) {
     const scene = scenes[i];
     const isLastScene = i === scenes.length - 1;
-    const relImage = scene?.visual?.imageUrl || scene?.imageUrl;
-    const relAudio = scene?.audio?.audioUrl || scene?.audioUrl;
-    const relClip = scene?.video?.clipUrl || scene?.video?.videoUrl || scene?.clipUrl || null;
+    const relImage =
+      scene?.visual?.imageUrl ||
+      scene?.visual?.url ||
+      scene?.visual?.fileUrl ||
+      scene?.imageUrl ||
+      null;
+    const relAudio =
+      scene?.audio?.audioUrl ||
+      scene?.audio?.url ||
+      scene?.audio?.fileUrl ||
+      scene?.audioUrl ||
+      null;
+    const relClip =
+      scene?.video?.clipUrl ||
+      scene?.video?.videoUrl ||
+      scene?.video?.url ||
+      scene?.clipUrl ||
+      null;
 
     if (!relImage || !relAudio) {
+      console.error('🔍 [Debug Escena Render]', {
+        sceneNumber: scene?.sceneNumber,
+        relImage,
+        relAudio,
+        visual: scene?.visual,
+        audio: scene?.audio
+      });
       throw new Error(
-        `Faltan visual.imageUrl o audio.audioUrl en la escena ${scene.sceneNumber}.`
+        `Faltan visual.imageUrl o audio.audioUrl en la escena ${scene?.sceneNumber}.`
       );
     }
 
