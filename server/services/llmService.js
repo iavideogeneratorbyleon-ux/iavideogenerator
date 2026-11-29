@@ -1,3 +1,4 @@
+// server/services/llmService.js
 require('dotenv').config();
 const {
   GLOBALS,
@@ -11,6 +12,21 @@ const {
 } = require('../config/params/pipelineRegistry');
 
 const { clampNumber, normalizeKey } = require('../utils/sharedHelpers');
+
+const LLM_DEFAULTS = {
+  defaultPlanKey: GLOBALS?.LLM_DEFAULTS?.defaultPlanKey || 'free_trial',
+  defaultLanguage: GLOBALS?.LLM_DEFAULTS?.defaultLanguage || 'en',
+  defaultTone: GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging',
+  defaultPacing: GLOBALS?.LLM_DEFAULTS?.defaultPacing || 'balanced',
+  defaultPresetKey: GLOBALS?.LLM_DEFAULTS?.defaultPresetKey || 'default',
+  defaultMediaMode:
+    GLOBALS?.PLAN_POLICIES?.free_trial?.defaultMediaMode || 'static_only',
+  defaultAspectRatio:
+    GLOBALS?.PLAN_POLICIES?.free_trial?.defaultAspectRatio || '9:16',
+  defaultTitle: GLOBALS?.LLM_DEFAULTS?.defaultTitle || 'Studio Lite Video',
+  defaultDialogueTitle: GLOBALS?.LLM_DEFAULTS?.defaultDialogueTitle || 'Dialogue',
+  provider: GLOBALS?.AI_MODELS?.llm?.provider || 'google-gemini'
+};
 
 let aiClient = null;
 let SchemaType = null;
@@ -32,21 +48,29 @@ function resolveRequestedLanguage(masterPayload = {}, resolvedParams = {}) {
     meta.language ||
     videoConfig.language ||
     masterPayload.language ||
-    'en';
+    LLM_DEFAULTS.defaultLanguage;
 
-  const normalized = String(candidate || 'en').trim().toLowerCase();
-  return normalized.startsWith('es') || normalized.startsWith('spanish') || normalized.startsWith('español')
+  const normalized = String(candidate || LLM_DEFAULTS.defaultLanguage)
+    .trim()
+    .toLowerCase();
+  return normalized.startsWith('es') ||
+    normalized.startsWith('spanish') ||
+    normalized.startsWith('español')
     ? 'es'
     : 'en';
 }
 
-function resolveVoiceFromCatalog(meta = {}, userInputs = {}, resolvedVoice = null) {
+function resolveVoiceFromCatalog(
+  meta = {},
+  userInputs = {},
+  resolvedVoice = null
+) {
   if (resolvedVoice && resolvedVoice.id) {
     return {
       voiceSlot: resolvedVoice.key || null,
       voiceName: resolvedVoice.voiceName || resolvedVoice.key || null,
       voiceId: resolvedVoice.id,
-      language: resolvedVoice.language || 'en',
+      language: resolvedVoice.language || LLM_DEFAULTS.defaultLanguage,
       profile: resolvedVoice.profile || 'flexible_dynamic',
       tier: resolvedVoice.tier || 'free'
     };
@@ -58,7 +82,9 @@ function resolveVoiceFromCatalog(meta = {}, userInputs = {}, resolvedVoice = nul
   ).trim();
   const requestedVoiceName = String(
     meta.voiceName || userInputs.voiceName || ''
-  ).trim().toLowerCase();
+  )
+    .trim()
+    .toLowerCase();
   const requestedVoiceId = String(
     meta.voiceId || userInputs.voiceId || ''
   ).trim();
@@ -68,7 +94,8 @@ function resolveVoiceFromCatalog(meta = {}, userInputs = {}, resolvedVoice = nul
     const matchBySlot =
       requestedVoice &&
       (slotKey.toLowerCase() === requestedVoice.toLowerCase() ||
-        String(entry.name || '').toLowerCase() === requestedVoice.toLowerCase() ||
+        String(entry.name || '').toLowerCase() ===
+          requestedVoice.toLowerCase() ||
         String(entry.id || '').toLowerCase() === requestedVoice.toLowerCase());
     const matchByName =
       requestedVoiceName &&
@@ -82,7 +109,7 @@ function resolveVoiceFromCatalog(meta = {}, userInputs = {}, resolvedVoice = nul
         voiceSlot: entry.name || slotKey,
         voiceName: entry.voiceName || entry.name || slotKey,
         voiceId: entry.id || '',
-        language: entry.language || 'en',
+        language: entry.language || LLM_DEFAULTS.defaultLanguage,
         profile: entry.profile || 'flexible_dynamic',
         tier: entry.tier || 'free'
       };
@@ -93,9 +120,10 @@ function resolveVoiceFromCatalog(meta = {}, userInputs = {}, resolvedVoice = nul
 }
 
 function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
+  const defaultPlanKey = LLM_DEFAULTS.defaultPlanKey;
   const policies = GLOBALS.PLAN_POLICIES || {};
-  const fallbackPolicy = policies.free_trial || {
-    key: 'free_trial',
+  const fallbackPolicy = policies[defaultPlanKey] || {
+    key: defaultPlanKey,
     allowedDurationsSec: [30],
     maxDurationSeconds: 30,
     defaultDurationSeconds: 30,
@@ -103,7 +131,12 @@ function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
     allowCustomScript: false
   };
 
-  const normalizedPlanKey = normalizeKey(userPlan, {}, policies, 'free_trial');
+  const normalizedPlanKey = normalizeKey(
+    userPlan,
+    {},
+    policies,
+    defaultPlanKey
+  );
   const rule = policies[normalizedPlanKey] || fallbackPolicy;
   const allowedDurations =
     Array.isArray(rule.allowedDurationsSec) && rule.allowedDurationsSec.length > 0
@@ -113,7 +146,11 @@ function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
   const defaultDur = rule.defaultDurationSeconds || allowedDurations[0] || 30;
 
   let targetDurationSeconds = resolvedScript?.durationSeconds || defaultDur;
-  if (!resolvedScript?.durationSeconds && typeof requestedDuration === 'number' && requestedDuration > 0) {
+  if (
+    !resolvedScript?.durationSeconds &&
+    typeof requestedDuration === 'number' &&
+    requestedDuration > 0
+  ) {
     if (allowedDurations.includes(requestedDuration)) {
       targetDurationSeconds = requestedDuration;
     } else {
@@ -140,11 +177,15 @@ function normalizePresetKey(rawPreset) {
     rawPreset,
     GLOBALS.PRESET_ALIASES || {},
     GLOBALS.BASE_PRESET_MODIFIERS || {},
-    'default'
+    LLM_DEFAULTS.defaultPresetKey
   );
 }
 
-function resolveVisualStyle(meta = {}, userInputs = {}, resolvedVisualFormat = null) {
+function resolveVisualStyle(
+  meta = {},
+  userInputs = {},
+  resolvedVisualFormat = null
+) {
   if (resolvedVisualFormat?.style) {
     return resolvedVisualFormat.style;
   }
@@ -180,7 +221,12 @@ function normalizeVoiceDirection(rawDirection, fallbackIntent = 'steady_delivery
 }
 
 function normalizeSfxCue(rawCue, sfxDirective = {}, allowActive = false) {
-  if (!allowActive || !sfxDirective?.enabled || !rawCue || typeof rawCue !== 'object') {
+  if (
+    !allowActive ||
+    !sfxDirective?.enabled ||
+    !rawCue ||
+    typeof rawCue !== 'object'
+  ) {
     return {
       enabled: false,
       category: 'none',
@@ -190,17 +236,27 @@ function normalizeSfxCue(rawCue, sfxDirective = {}, allowActive = false) {
     };
   }
 
-  const allowedCats = Array.isArray(sfxDirective.preferredCategories) && sfxDirective.preferredCategories.length
-    ? sfxDirective.preferredCategories
-    : ['whoosh', 'ambient'];
-  const rawCat = String(rawCue.category || rawCue.type || '').trim().toLowerCase();
-  const category = allowedCats.includes(rawCat) ? rawCat : allowedCats[0] || 'whoosh';
+  const allowedCats =
+    Array.isArray(sfxDirective.preferredCategories) &&
+    sfxDirective.preferredCategories.length
+      ? sfxDirective.preferredCategories
+      : ['whoosh', 'ambient'];
+  const rawCat = String(rawCue.category || rawCue.type || '')
+    .trim()
+    .toLowerCase();
+  const category = allowedCats.includes(rawCat)
+    ? rawCat
+    : allowedCats[0] || 'whoosh';
 
-  const allowedTimings = Array.isArray(sfxDirective.allowedTimings) && sfxDirective.allowedTimings.length
-    ? sfxDirective.allowedTimings
-    : ['on_enter', 'mid_scene', 'on_beat'];
+  const allowedTimings =
+    Array.isArray(sfxDirective.allowedTimings) &&
+    sfxDirective.allowedTimings.length
+      ? sfxDirective.allowedTimings
+      : ['on_enter', 'mid_scene', 'on_beat'];
   const rawTiming = String(rawCue.timing || 'on_enter').trim().toLowerCase();
-  const timing = allowedTimings.includes(rawTiming) ? rawTiming : 'on_enter';
+  const timing = allowedTimings.includes(rawTiming)
+    ? rawTiming
+    : 'on_enter';
 
   const gain = clampNumber(
     rawCue.gain ?? rawCue.volume ?? sfxDirective.defaultGain,
@@ -262,16 +318,22 @@ function alignSpokenToVoiceover(voiceoverText = '', spokenText = '') {
     return String(spokenText).replace(/\s+/g, ' ').trim();
   }
 
-  const leadingMatch = String(spokenText || '').match(/^(?:\s*\[[^\]]*\]\s*)+/);
-  const leadingTags = leadingMatch ? leadingMatch[0].match(/\[[^\]]*\]/g) || [] : [];
+  const leadingMatch = String(spokenText || '').match(
+    /^(?:\s*\[[^\]]*\]\s*)+/
+  );
+  const leadingTags = leadingMatch
+    ? leadingMatch[0].match(/\[[^\]]*\]/g) || []
+    : [];
 
-  return leadingTags.length ? `${leadingTags.join(' ')} ${baseText}` : baseText;
+  return leadingTags.length
+    ? `${leadingTags.join(' ')} ${baseText}`
+    : baseText;
 }
 
 function buildFallbackSpokenText({
   cleanText,
   role = 'body',
-  presetKey = 'default',
+  presetKey = LLM_DEFAULTS.defaultPresetKey,
   voiceDirection = {},
   supportsTags = true
 }) {
@@ -284,7 +346,8 @@ function buildFallbackSpokenText({
 
   const presetTags =
     (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS[presetKey]) ||
-    (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS.default) ||
+    (GLOBALS.PRESET_VOICE_TAGS &&
+      GLOBALS.PRESET_VOICE_TAGS[LLM_DEFAULTS.defaultPresetKey]) ||
     {};
 
   const roleKey = role === 'hook' || role === 'cta' ? role : 'body';
@@ -315,7 +378,9 @@ function buildFallbackSpokenText({
 function extractUsageMetrics(usageMetadata = {}) {
   const inputTokens = Number(usageMetadata?.promptTokenCount || 0);
   const outputTokens = Number(usageMetadata?.candidatesTokenCount || 0);
-  const totalTokens = Number(usageMetadata?.totalTokenCount || inputTokens + outputTokens);
+  const totalTokens = Number(
+    usageMetadata?.totalTokenCount || inputTokens + outputTokens
+  );
   return {
     inputTokens,
     outputTokens,
@@ -331,7 +396,9 @@ function attachVisualConsistency(
     return structuredScript;
   }
 
-  const characterBible = String(structuredScript.characterAndStyleBible || '').trim();
+  const characterBible = String(
+    structuredScript.characterAndStyleBible || ''
+  ).trim();
 
   const styleParts = Array.from(
     new Set(
@@ -340,7 +407,12 @@ function attachVisualConsistency(
         visualStyle?.lightingAndTexture,
         format?.promptFraming
       ]
-        .map((part) => String(part || '').replace(/\s+/g, ' ').replace(/\.{2,}/g, '.').trim())
+        .map((part) =>
+          String(part || '')
+            .replace(/\s+/g, ' ')
+            .replace(/\.{2,}/g, '.')
+            .trim()
+        )
         .filter(Boolean)
     )
   );
@@ -356,37 +428,39 @@ function attachVisualConsistency(
 
   const scenes = Array.isArray(structuredScript.scenes)
     ? structuredScript.scenes.map((scene) => {
-      const sceneSpecText = String(scene.characterSpec || '').trim();
-      const sceneVisual = String(scene.visualPrompt || '').trim();
-      const resolvedMediaType = resolveSceneMediaType(
-        mediaMode || {},
-        scene.role || 'body',
-        scene.mediaType || null
-      );
+        const sceneSpecText = String(scene.characterSpec || '').trim();
+        const sceneVisual = String(scene.visualPrompt || '').trim();
+        const resolvedMediaType = resolveSceneMediaType(
+          mediaMode || {},
+          scene.role || 'body',
+          scene.mediaType || null
+        );
 
-      const promptSegments = Array.from(
-        new Set(
-          [
-            characterBible ? `Character bible: ${characterBible}` : '',
-            sceneSpecText ? `Scene character & outfit: ${sceneSpecText}` : '',
-            sceneVisual,
-            styleAnchor ? `Style & framing: ${styleAnchor}` : ''
-          ]
-            .map((s) => s.trim())
-            .filter(Boolean)
-        )
-      );
+        const promptSegments = Array.from(
+          new Set(
+            [
+              characterBible ? `Character bible: ${characterBible}` : '',
+              sceneSpecText
+                ? `Scene character & outfit: ${sceneSpecText}`
+                : '',
+              sceneVisual,
+              styleAnchor ? `Style & framing: ${styleAnchor}` : ''
+            ]
+              .map((s) => s.trim())
+              .filter(Boolean)
+          )
+        );
 
-      const imagePrompt = promptSegments.join(' | ');
+        const imagePrompt = promptSegments.join(' | ');
 
-      return {
-        ...scene,
-        characterSpec: sceneSpecText,
-        imageDescription: String(scene.imageDescription || '').trim(),
-        mediaType: resolvedMediaType,
-        imagePrompt
-      };
-    })
+        return {
+          ...scene,
+          characterSpec: sceneSpecText,
+          imageDescription: String(scene.imageDescription || '').trim(),
+          mediaType: resolvedMediaType,
+          imagePrompt
+        };
+      })
     : [];
 
   return {
@@ -398,7 +472,10 @@ function attachVisualConsistency(
 }
 
 async function generateStructuredScript(rawPayload) {
-  const masterPayload = rawPayload?.payload || rawPayload?.data || rawPayload || {};
+  const defaultPlanKey = LLM_DEFAULTS.defaultPlanKey;
+  const llmProvider = LLM_DEFAULTS.provider;
+  const masterPayload =
+    rawPayload?.payload || rawPayload?.data || rawPayload || {};
   const { meta = {}, userInputs = {}, orchestration = {} } = masterPayload;
   const resolvedParams =
     masterPayload.resolvedParams || resolvePipelineParameters(masterPayload);
@@ -409,15 +486,33 @@ async function generateStructuredScript(rawPayload) {
       ? userInputs.sceneSpecs
       : null;
 
-  const rawPlan = resolvedParams.meta?.userPlan || meta.userPlan || 'free_trial';
-  const userPlan = normalizeKey(rawPlan, {}, GLOBALS.PLAN_POLICIES, 'free_trial');
+  const rawPlan =
+    resolvedParams.meta?.userPlan || meta.userPlan || defaultPlanKey;
+  const userPlan = normalizeKey(
+    rawPlan,
+    {},
+    GLOBALS.PLAN_POLICIES,
+    defaultPlanKey
+  );
   const presetKey =
     resolvedParams.preset?.key ||
-    normalizePresetKey(meta.preset || userInputs.preset || 'default');
+    normalizePresetKey(
+      meta.preset || userInputs.preset || LLM_DEFAULTS.defaultPresetKey
+    );
   const presetVariant = resolvedParams.preset?.activeVariant || null;
 
   const scriptModelId = resolveAiModelId('llm', {
-    explicitModelId: meta.scriptModelId || meta.llmModelId || userInputs.scriptModelId,
+    explicitModelId:
+      meta.scriptModelId || meta.llmModelId || userInputs.scriptModelId,
+    preset: presetKey,
+    userPlan
+  });
+
+  const dialogueModelId = resolveAiModelId('llm', {
+    explicitModelId:
+      meta.dialogueModelId ||
+      userInputs.dialogueModelId ||
+      scriptModelId,
     preset: presetKey,
     userPlan
   });
@@ -435,33 +530,36 @@ async function generateStructuredScript(rawPayload) {
       : 'idea';
 
   const targetLanguage = resolveRequestedLanguage(masterPayload, resolvedParams);
-  const languageLabel = targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
+  const languageLabel =
+    targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
   const languageDirectiveText =
     targetLanguage === 'es'
       ? 'Write 100% of all spoken/editorial narration in natural, idiomatic Spanish ("es"). Do NOT write narration in English.'
       : 'Write 100% of all spoken/editorial narration in natural, idiomatic English ("en").';
 
   const endingBufferSeconds =
-    typeof resolvedParams.voiceAndScript?.script?.endingBufferSeconds === 'number'
+    typeof resolvedParams.voiceAndScript?.script?.endingBufferSeconds ===
+    'number'
       ? resolvedParams.voiceAndScript.script.endingBufferSeconds
       : typeof orchestration.endingBufferSeconds === 'number'
         ? clampNumber(
-          orchestration.endingBufferSeconds,
-          GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min,
-          GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max,
-          2
-        )
+            orchestration.endingBufferSeconds,
+            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min,
+            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max,
+            2
+          )
         : GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
 
   const pacing =
     resolvedParams.voiceAndScript?.script?.pacing ||
     orchestration.pacing ||
-    'balanced';
+    LLM_DEFAULTS.defaultPacing;
   const scriptTone =
     resolvedParams.voiceAndScript?.script?.tone ||
     userInputs.tone ||
-    'engaging';
-  const maxTotalWords = resolvedParams.voiceAndScript?.script?.maxTotalWords || null;
+    LLM_DEFAULTS.defaultTone;
+  const maxTotalWords =
+    resolvedParams.voiceAndScript?.script?.maxTotalWords || null;
 
   const formatCfg = resolvedParams.format || null;
   const visualFormatCfg = resolvedParams.visualFormat || null;
@@ -492,7 +590,8 @@ async function generateStructuredScript(rawPayload) {
   const presetTagGuide =
     resolvedParams.voiceAndScript?.voice?.tags ||
     (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS[presetKey]) ||
-    (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS.default) ||
+    (GLOBALS.PRESET_VOICE_TAGS &&
+      GLOBALS.PRESET_VOICE_TAGS[LLM_DEFAULTS.defaultPresetKey]) ||
     {};
 
   const resolvedVoice = resolveVoiceFromCatalog(
@@ -502,29 +601,28 @@ async function generateStructuredScript(rawPayload) {
   );
   const voiceConfig = resolvedVoice
     ? {
-      ...resolvedVoice,
-      preset: presetKey,
-      modelId: resolvedVoiceModelId,
-      supportsAudioTags: supportsTags
-    }
+        ...resolvedVoice,
+        preset: presetKey,
+        modelId: resolvedVoiceModelId,
+        supportsAudioTags: supportsTags
+      }
     : {
-      voiceSlot: meta.voice || null,
-      voiceName: meta.voiceName || null,
-      voiceId: null,
-      language: targetLanguage,
-      profile: 'flexible_dynamic',
-      tier: 'free',
-      preset: presetKey,
-      modelId: resolvedVoiceModelId,
-      supportsAudioTags: supportsTags
-    };
+        voiceSlot: meta.voice || null,
+        voiceName: meta.voiceName || null,
+        voiceId: null,
+        language: targetLanguage,
+        profile: 'flexible_dynamic',
+        tier: 'free',
+        preset: presetKey,
+        modelId: resolvedVoiceModelId,
+        supportsAudioTags: supportsTags
+      };
 
   if (!userInputs.rawContent || !String(userInputs.rawContent).trim()) {
-    throw new Error('Field "userInputs.rawContent" is required to generate the script.');
+    throw new Error(
+      'Field "userInputs.rawContent" is required to generate the script.'
+    );
   }
-
-  const providedHook = userInputs.hook ? String(userInputs.hook).trim() : '';
-  const providedCta = userInputs.cta ? String(userInputs.cta).trim() : '';
 
   const narrationCfg =
     masterPayload?.settings?.narration ||
@@ -544,51 +642,54 @@ async function generateStructuredScript(rawPayload) {
       ? String(narrationCfg?.closing?.text || userInputs.cta || '').trim()
       : '';
 
-
   const systemInstruction = `You are an expert short-form video director for Cempai.ai.
 MANDATORY RULES:
-1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''
-    }
+1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''}
 2. Divide the video into ${planConfig.sceneRange} scenes with "${pacing}" pacing and tone: "${scriptTone}".
 3. OPENING & CLOSING STRUCTURE:
-   - ${openingMode === 'none'
-      ? 'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".'
-      : openingMode === 'custom' && openingText
-        ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening text ("${openingText}") without altering its meaning.`
-        : `OPENING (${openingMode.toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`
-    }
-   - ${closingMode === 'none'
-      ? 'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".'
-      : closingMode === 'custom' && closingText
-        ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing text ("${closingText}") without altering its meaning.`
-        : `CLOSING (${closingMode.toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`
-    }
+   - ${
+     openingMode === 'none'
+       ? 'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".'
+       : openingMode === 'custom' && openingText
+         ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening text ("${openingText}") without altering its meaning.`
+         : `OPENING (${openingMode.toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`
+   }
+   - ${
+     closingMode === 'none'
+       ? 'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".'
+       : closingMode === 'custom' && closingText
+         ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing text ("${closingText}") without altering its meaning.`
+         : `CLOSING (${closingMode.toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`
+   }
    - Tag every middle scene with "role": "body".
 4. FORMAT, VISUAL & CHARACTER CONSISTENCY:
-   - Target aspect ratio: ${formatCfg?.aspectRatio || '9:16'}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''
-    }
-   - Visual media mode: "${mediaModeCfg?.key || 'static_only'}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear motion/action/camera movement in "visualPrompt"; when "static_image", focus on a strong composition ready for subtle camera motion.
-   - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${visualStyle
-      ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${visualStyle.allowTextInImage === false
-        ? ' Avoid text, watermarks, or random letters inside the visual scene.'
-        : ''
-      }`
-      : ''
-    }
+   - Target aspect ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''}
+   - Visual media mode: "${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear motion/action/camera movement in "visualPrompt"; when "static_image", focus on a strong composition ready for subtle camera motion.
+   - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${
+     visualStyle
+       ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${
+           visualStyle.allowTextInImage === false
+             ? ' Avoid text, watermarks, or random letters inside the visual scene.'
+             : ''
+         }`
+       : ''
+   }
    - If "Scene Specs" are provided in the user prompt, follow their scene count, sequence, and outfit/setting assignments faithfully.
    - Include in EVERY scene an "imageDescription" written naturally in ${languageLabel} describing clearly and intuitively how the generated image for that scene looks according to the script and visual action.
    - In EVERY "visualPrompt", include a VERBATIM, UNABBREVIATED character & outfit block (matching the character's core traits and that scene's exact clothing) BEFORE describing only that scene's specific pose, action, camera framing, and lighting. Never paraphrase, shorten, or drop facial/body/outfit details across scenes.
 5. SOUND EFFECTS (SFX CUES):
-   - ${sfxDirective.enabled
-      ? `SFX is ENABLED (up to ${sfxDirective.maxCuesPerVideo} cues across the video). For key moments, include an "sfxCue" object with "enabled": true, "category" (one of: ${(sfxDirective.preferredCategories || []).join(', ')}), "prompt" (concise sound effect description in English), "timing" (one of: ${(sfxDirective.allowedTimings || []).join(', ')}), and "gain" (around ${sfxDirective.defaultGain}). Set "enabled": false on non-accent scenes.`
-      : `SFX is DISABLED for this configuration. Set "sfxCue" with "enabled": false, "category": "none", "prompt": "", "timing": "on_enter", and "gain": 0 on every scene.`
-    }
+   - ${
+     sfxDirective.enabled
+       ? `SFX is ENABLED (up to ${sfxDirective.maxCuesPerVideo} cues across the video). For key moments, include an "sfxCue" object with "enabled": true, "category" (one of: ${(sfxDirective.preferredCategories || []).join(', ')}), "prompt" (concise sound effect description in English), "timing" (one of: ${(sfxDirective.allowedTimings || []).join(', ')}), and "gain" (around ${sfxDirective.defaultGain}). Set "enabled": false on non-accent scenes.`
+       : `SFX is DISABLED for this configuration. Set "sfxCue" with "enabled": false, "category": "none", "prompt": "", "timing": "on_enter", and "gain": 0 on every scene.`
+   }
 6. CLEAN SUBTITLE TEXT VS. TAGGED SPOKEN TEXT (ELEVEN V4):
    - "voiceoverText" MUST be CLEAN plain text WITHOUT any bracketed audio tags like [whisper], [pause], or [emphasis] so subtitles stay clean and readable.
-   - "spokenText" is for voice synthesis (${resolvedVoiceModelId}). ${supportsTags
-      ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Keep tags natural and concise so they never sound robotic or get read as raw words.`
-      : 'Keep "spokenText" clean without bracketed tags.'
-    }
+   - "spokenText" is for voice synthesis (${resolvedVoiceModelId}). ${
+     supportsTags
+       ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Keep tags natural and concise so they never sound robotic or get read as raw words.`
+       : 'Keep "spokenText" clean without bracketed tags.'
+   }
    - CRITICAL NARRATION & SUBTITLE SYNCHRONIZATION RULES (STRICT):
      * "spokenText" MUST contain the EXACT SAME WORDS in the EXACT SAME ORDER as "voiceoverText".
      * NEVER paraphrase, summarize, shorten, expand, replace synonyms, change numbers/units, or alter wording between "voiceoverText" and "spokenText".
@@ -601,10 +702,11 @@ MANDATORY RULES:
      * "pauseBeforeMs": recommended lead-in pause in milliseconds (0 to 1500).
      * "pauseAfterMs": recommended trailing pause in milliseconds (0 to 1500).
      * "energyShift": one of "steady", "slight_up", or "slight_down".
-8. ${effectiveMode === 'custom_script'
-      ? 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
-      : 'IDEA MODE: Craft a cohesive, engaging script organically from the user’s idea, letting Gemini AI author the opening hook and closing lines naturally.'
-    }
+8. ${
+     effectiveMode === 'custom_script'
+       ? 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
+       : 'IDEA MODE: Craft a cohesive, engaging script organically from the user’s idea, letting Gemini AI author the opening hook and closing lines naturally.'
+   }
 9. LANGUAGE RULES:
    - ${languageDirectiveText}
    - Spoken/editorial fields ("title", "hook.text", "cta.text", and every scene's "voiceoverText", "spokenText", and "imageDescription") MUST be written naturally in ${languageLabel}.
@@ -617,8 +719,8 @@ Generate the structured video script using these inputs:
 - Mode: ${effectiveMode}
 - Tone: ${scriptTone}
 - Preset Style: ${presetKey}${presetVariant ? ` (Variant: ${presetVariant})` : ''}
-- Aspect Ratio: ${formatCfg?.aspectRatio || '9:16'}
-- Visual Media Mode: ${mediaModeCfg?.key || 'static_only'}
+- Aspect Ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}
+- Visual Media Mode: ${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}
 - Visual Style Override: ${visualStyle ? visualStyle.key : 'preset_default'}
 - SFX Enabled: ${sfxDirective.enabled} (Max Cues: ${sfxDirective.maxCuesPerVideo})
 - Voice Model ID: ${resolvedVoiceModelId}
@@ -627,18 +729,20 @@ Generate the structured video script using these inputs:
 - Voice Profile: ${voiceConfig.profile || 'flexible_dynamic'}
 - Base Idea / Script: ${userInputs.rawContent}
 ${sceneSpecs ? `- Scene Specs (follow exact outfit & scene progression): ${JSON.stringify(sceneSpecs)}` : ''}
-${openingMode === 'none'
-      ? '- Opening hook: NONE (do not generate an intro hook; dive straight into the topic in Scene 1).'
-      : openingMode === 'custom' && openingText
-        ? `- User-provided opening line (CUSTOM): ${openingText}`
-        : `- Opening hook (${openingMode}): Let Gemini AI write a natural opening line in ${languageLabel} matching mode "${openingMode}".`
-    }
-${closingMode === 'none'
-      ? '- Closing line (CTA): NONE (do not generate a CTA or sign-off; end directly on the final point).'
-      : closingMode === 'custom' && closingText
-        ? `- User-provided closing line (CUSTOM): ${closingText}`
-        : `- Closing line (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
-    }
+${
+  openingMode === 'none'
+    ? '- Opening hook: NONE (do not generate an intro hook; dive straight into the topic in Scene 1).'
+    : openingMode === 'custom' && openingText
+      ? `- User-provided opening line (CUSTOM): ${openingText}`
+      : `- Opening hook (${openingMode}): Let Gemini AI write a natural opening line in ${languageLabel} matching mode "${openingMode}".`
+}
+${
+  closingMode === 'none'
+    ? '- Closing line (CTA): NONE (do not generate a CTA or sign-off; end directly on the final point).'
+    : closingMode === 'custom' && closingText
+      ? `- User-provided closing line (CUSTOM): ${closingText}`
+      : `- Closing line (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
+}
 - Target Duration Seconds: ${planConfig.targetDurationSeconds}
 - Ending Buffer Seconds: ${endingBufferSeconds}
 - Pacing: ${pacing}
@@ -646,11 +750,11 @@ ${closingMode === 'none'
 
   try {
     console.log(
-      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Ratio: [${formatCfg?.aspectRatio || '9:16'}] | MediaMode: [${mediaModeCfg?.key || 'static_only'}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s`
+      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Ratio: [${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}] | MediaMode: [${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s`
     );
 
     const response = await aiClient.models.generateContent({
-      model: scriptModelId || 'gemini-3.8-flash',
+      model: dialogueModelId,
       contents: userPrompt,
       config: {
         systemInstruction,
@@ -702,7 +806,13 @@ ${closingMode === 'none'
                       timing: { type: Type.STRING },
                       gain: { type: Type.NUMBER }
                     },
-                    required: ['enabled', 'category', 'prompt', 'timing', 'gain']
+                    required: [
+                      'enabled',
+                      'category',
+                      'prompt',
+                      'timing',
+                      'gain'
+                    ]
                   },
                   voiceDirection: {
                     type: Type.OBJECT,
@@ -771,7 +881,8 @@ ${closingMode === 'none'
 
       if (remaining <= 0.5) break;
 
-      const finalDur = rawDur <= remaining ? Number(rawDur.toFixed(2)) : remaining;
+      const finalDur =
+        rawDur <= remaining ? Number(rawDur.toFixed(2)) : remaining;
       const startSeconds = Number(cursorSec.toFixed(2));
       const endSeconds = Number((startSeconds + finalDur).toFixed(2));
       const isFirstScene = i === 0;
@@ -795,29 +906,40 @@ ${closingMode === 'none'
         scene.mediaType || null
       );
 
-      const cleanVoiceoverText = stripAudioTags(scene.voiceoverText || scene.spokenText || '');
-      const normalizedDirection = normalizeVoiceDirection(scene.voiceDirection, resolvedRole);
+      const cleanVoiceoverText = stripAudioTags(
+        scene.voiceoverText || scene.spokenText || ''
+      );
+      const normalizedDirection = normalizeVoiceDirection(
+        scene.voiceDirection,
+        resolvedRole
+      );
       const rawSpokenCandidate = String(scene.spokenText || '').trim();
       const finalSpokenText = supportsTags
         ? rawSpokenCandidate
           ? alignSpokenToVoiceover(cleanVoiceoverText, rawSpokenCandidate)
           : buildFallbackSpokenText({
-            cleanText: cleanVoiceoverText,
-            role: resolvedRole,
-            presetKey,
-            voiceDirection: normalizedDirection,
-            supportsTags: true
-          })
+              cleanText: cleanVoiceoverText,
+              role: resolvedRole,
+              presetKey,
+              voiceDirection: normalizedDirection,
+              supportsTags: true
+            })
         : stripAudioTags(rawSpokenCandidate || cleanVoiceoverText);
 
       const canEnableSfx = sfxDirective.enabled && activeSfxCount < maxSfx;
-      const normalizedSfxCue = normalizeSfxCue(scene.sfxCue, sfxDirective, canEnableSfx);
+      const normalizedSfxCue = normalizeSfxCue(
+        scene.sfxCue,
+        sfxDirective,
+        canEnableSfx
+      );
       if (normalizedSfxCue.enabled) {
         activeSfxCount += 1;
       }
 
       const matchedSpec = Array.isArray(sceneSpecs)
-        ? sceneSpecs.find((sp) => Number(sp?.sceneNumber) === i + 1) || sceneSpecs[i] || null
+        ? sceneSpecs.find((sp) => Number(sp?.sceneNumber) === i + 1) ||
+          sceneSpecs[i] ||
+          null
         : null;
 
       const sceneCharacterSpec = String(
@@ -826,7 +948,10 @@ ${closingMode === 'none'
 
       const rawVisualPrompt = String(scene.visualPrompt || '').trim();
       const finalVisualPrompt =
-        sceneCharacterSpec && !rawVisualPrompt.toLowerCase().includes(sceneCharacterSpec.toLowerCase().slice(0, 24))
+        sceneCharacterSpec &&
+        !rawVisualPrompt
+          .toLowerCase()
+          .includes(sceneCharacterSpec.toLowerCase().slice(0, 24))
           ? `${sceneCharacterSpec}. ${rawVisualPrompt}`.trim()
           : rawVisualPrompt;
 
@@ -849,11 +974,11 @@ ${closingMode === 'none'
         voiceDirection: normalizedDirection
       });
 
-
       cursorSec = endSeconds;
     }
 
-    structuredScript.title = String(structuredScript.title || '').trim() || 'Studio Lite Video';
+    structuredScript.title =
+      String(structuredScript.title || '').trim() || LLM_DEFAULTS.defaultTitle;
     structuredScript.scenes = validatedScenes;
     structuredScript.totalDurationSeconds = Number(cursorSec.toFixed(2));
     structuredScript.endingBufferSeconds = endingBufferSeconds;
@@ -869,15 +994,15 @@ ${closingMode === 'none'
       title: enrichedScript.title,
       llmDirective: {
         ...(masterPayload.llmDirective || {}),
-        provider: 'google-gemini',
-        model: scriptModelId || 'gemini-3.8-flash',
+        provider: llmProvider,
+        model: scriptModelId,
         language: targetLanguage,
         planApplied: userPlan,
         effectiveMode,
         preset: presetKey,
         presetVariant,
-        aspectRatio: formatCfg?.aspectRatio || '9:16',
-        mediaMode: mediaModeCfg?.key || 'static_only',
+        aspectRatio: formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio,
+        mediaMode: mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode,
         visualStyle: visualStyle?.key || null,
         sfxEnabled: sfxDirective.enabled,
         voiceModelId: resolvedVoiceModelId,
@@ -893,21 +1018,49 @@ ${closingMode === 'none'
 }
 
 async function generateDialogueScript(rawPayload) {
-  const { aiClient, Type } = await getGeminiClient();
-
-  const masterPayload = rawPayload?.payload || rawPayload?.data || rawPayload;
+  const defaultPlanKey = LLM_DEFAULTS.defaultPlanKey;
+  const masterPayload =
+    rawPayload?.payload || rawPayload?.data || rawPayload || {};
   const { meta = {}, userInputs = {} } = masterPayload;
+  const resolvedParams =
+    masterPayload.resolvedParams || resolvePipelineParameters(masterPayload);
 
-  const targetLanguage = resolveRequestedLanguage(masterPayload, {});
-  const languageLabel = targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
+  const rawPlan =
+    resolvedParams.meta?.userPlan || meta.userPlan || defaultPlanKey;
+  const userPlan = normalizeKey(
+    rawPlan,
+    {},
+    GLOBALS.PLAN_POLICIES,
+    defaultPlanKey
+  );
+  const presetKey =
+    resolvedParams.preset?.key ||
+    normalizePresetKey(
+      meta.preset || userInputs.preset || LLM_DEFAULTS.defaultPresetKey
+    );
+  const dialogueModelId = resolveAiModelId('llm', {
+    explicitModelId:
+      meta.dialogueModelId ||
+      userInputs.dialogueModelId ||
+      meta.scriptModelId ||
+      meta.llmModelId ||
+      userInputs.scriptModelId,
+    preset: presetKey,
+    userPlan
+  });
+
+  const { aiClient, Type } = await getGeminiClient();
+  const targetLanguage = resolveRequestedLanguage(masterPayload, resolvedParams);
+  const languageLabel =
+    targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
 
   const speakers =
     Array.isArray(userInputs.speakers) && userInputs.speakers.length >= 2
       ? userInputs.speakers
       : [
-        { name: 'Elena', speakerKey: 'speaker_a', voiceId: 'elena' },
-        { name: 'Mateo', speakerKey: 'speaker_b', voiceId: 'mateo' }
-      ];
+          { name: 'Elena', speakerKey: 'speaker_a', voiceId: 'elena' },
+          { name: 'Mateo', speakerKey: 'speaker_b', voiceId: 'mateo' }
+        ];
 
   const turnCount =
     typeof userInputs.turnCount === 'number' && userInputs.turnCount > 0
@@ -933,7 +1086,7 @@ Tone: ${userInputs.tone || 'natural, conversational'}
 Language: ${languageLabel}`;
 
   const response = await aiClient.models.generateContent({
-    model: 'gemini-3.8-flash',
+    model: dialogueModelId,
     contents: userPrompt,
     config: {
       systemInstruction,
@@ -993,21 +1146,31 @@ Language: ${languageLabel}`;
   const parsed = JSON.parse(response.text);
   const turns = Array.isArray(parsed.turns)
     ? parsed.turns.map((turn, index) => {
-      const matchedSpeaker = speakers[index % speakers.length] || {};
-      return {
-        turnNumber: Number(turn.turnNumber) || index + 1,
-        speaker: turn.speaker || matchedSpeaker.name || `Speaker ${index + 1}`,
-        speakerKey: turn.speakerKey || matchedSpeaker.speakerKey || `speaker_${index + 1}`,
-        voiceId: turn.voiceId || matchedSpeaker.voiceId || String(turn.speaker || '').toLowerCase(),
-        line: String(turn.line || '').trim(),
-        suggestedDurationSeconds: Number(turn.suggestedDurationSeconds) || 4,
-        voiceDirection: normalizeVoiceDirection(turn.voiceDirection, 'conversation_turn')
-      };
-    })
+        const matchedSpeaker = speakers[index % speakers.length] || {};
+        return {
+          turnNumber: Number(turn.turnNumber) || index + 1,
+          speaker:
+            turn.speaker || matchedSpeaker.name || `Speaker ${index + 1}`,
+          speakerKey:
+            turn.speakerKey ||
+            matchedSpeaker.speakerKey ||
+            `speaker_${index + 1}`,
+          voiceId:
+            turn.voiceId ||
+            matchedSpeaker.voiceId ||
+            String(turn.speaker || '').toLowerCase(),
+          line: String(turn.line || '').trim(),
+          suggestedDurationSeconds: Number(turn.suggestedDurationSeconds) || 4,
+          voiceDirection: normalizeVoiceDirection(
+            turn.voiceDirection,
+            'conversation_turn'
+          )
+        };
+      })
     : [];
 
   const dialogue = {
-    title: parsed.title || 'Dialogue',
+    title: parsed.title || LLM_DEFAULTS.defaultDialogueTitle,
     setting: parsed.setting || '',
     turns
   };
@@ -1018,8 +1181,8 @@ Language: ${languageLabel}`;
     dialogue,
     llmDirective: {
       ...(masterPayload.llmDirective || {}),
-      provider: 'google-gemini',
-      model: 'gemini-3.8-flash',
+      provider: LLM_DEFAULTS.provider,
+      model: dialogueModelId,
       language: targetLanguage,
       usageMetadata: usageMetrics,
       dialogue

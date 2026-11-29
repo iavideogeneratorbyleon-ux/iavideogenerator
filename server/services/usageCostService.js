@@ -1,69 +1,131 @@
-//server/services/usageCostService
-const { GLOBALS } = require('../config/globals');
+// server/services/usageCostService.js
+require('dotenv').config();
+const { GLOBALS, PLAN_POLICIES, PRODUCTS } = require('../config/globals');
 const { clampNumber, normalizeKey, buildUsageRecord } = require('../utils/sharedHelpers');
 
 const usageRecords = new Map();
 
-// Tarifas estimadas de referencia (ajustables por .env, adminOverrides/resolvedParams o costo reportado)
+const DEFAULT_PLAN_KEY =
+  (PLAN_POLICIES && Object.keys(PLAN_POLICIES)[0]) || 'free_trial';
+const DEFAULT_PRODUCT_KEY =
+  (PRODUCTS && Object.keys(PRODUCTS)[0]) || 'studio_lite';
+
+const USAGE_COST_DEFAULTS = GLOBALS?.USAGE_COST_DEFAULTS || {
+  currency: 'USD',
+  minRate: 0,
+  maxRate: 100,
+  maxTotalCost: 1000000,
+  defaultClipDurationSeconds: 5,
+  rates: {
+    llmPer1kTokens: 0.002,
+    ttsPer1kChars: 0.015,
+    imagePerUnit: 0.02,
+    videoClipPerSecond: 0.08,
+    renderPerSecond: 0.001,
+    musicMixPerJob: 0.002,
+    sfxPerCue: 0.0015
+  }
+};
+
+const BASE_RATES = USAGE_COST_DEFAULTS.rates || {};
+const MIN_RATE = USAGE_COST_DEFAULTS.minRate ?? 0;
+const MAX_RATE = USAGE_COST_DEFAULTS.maxRate ?? 100;
+
+// Tarifas estimadas de referencia (ajustables por .env, overrides o costo reportado)
 const DEFAULT_RATES = {
-  llmPer1kTokens: clampNumber(process.env.COST_LLM_PER_1K_TOKENS, 0, 100, 0.002),
-  ttsPer1kChars: clampNumber(process.env.COST_TTS_PER_1K_CHARS, 0, 100, 0.015),
-  imagePerUnit: clampNumber(process.env.COST_IMAGE_PER_UNIT, 0, 100, 0.02),
-  videoClipPerSecond: clampNumber(process.env.COST_VIDEO_CLIP_PER_SEC, 0, 100, 0.08),
-  renderPerSecond: clampNumber(process.env.COST_RENDER_PER_SEC, 0, 100, 0.001),
-  musicMixPerJob: clampNumber(process.env.COST_MUSIC_MIX_PER_JOB, 0, 100, 0.002),
-  sfxPerCue: clampNumber(process.env.COST_SFX_PER_CUE, 0, 100, 0.0015)
+  llmPer1kTokens: clampNumber(
+    process.env.COST_LLM_PER_1K_TOKENS,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.llmPer1kTokens ?? 0.002
+  ),
+  ttsPer1kChars: clampNumber(
+    process.env.COST_TTS_PER_1K_CHARS,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.ttsPer1kChars ?? 0.015
+  ),
+  imagePerUnit: clampNumber(
+    process.env.COST_IMAGE_PER_UNIT,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.imagePerUnit ?? 0.02
+  ),
+  videoClipPerSecond: clampNumber(
+    process.env.COST_VIDEO_CLIP_PER_SEC,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.videoClipPerSecond ?? 0.08
+  ),
+  renderPerSecond: clampNumber(
+    process.env.COST_RENDER_PER_SEC,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.renderPerSecond ?? 0.001
+  ),
+  musicMixPerJob: clampNumber(
+    process.env.COST_MUSIC_MIX_PER_JOB,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.musicMixPerJob ?? 0.002
+  ),
+  sfxPerCue: clampNumber(
+    process.env.COST_SFX_PER_CUE,
+    MIN_RATE,
+    MAX_RATE,
+    BASE_RATES.sfxPerCue ?? 0.0015
+  )
 };
 
 function roundCost(value) {
-  const num = clampNumber(value, 0, 1000000, 0);
+  const maxTotal = USAGE_COST_DEFAULTS.maxTotalCost ?? 1000000;
+  const num = clampNumber(value, 0, maxTotal, 0);
   return Math.round(num * 1e6) / 1e6;
 }
-
 
 function resolveEffectiveRates(overrides = {}) {
   const src = overrides && typeof overrides === 'object' ? overrides : {};
   return {
     llmPer1kTokens: clampNumber(
       src.llmPer1kTokens ?? DEFAULT_RATES.llmPer1kTokens,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.llmPer1kTokens
     ),
     ttsPer1kChars: clampNumber(
       src.ttsPer1kChars ?? DEFAULT_RATES.ttsPer1kChars,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.ttsPer1kChars
     ),
     imagePerUnit: clampNumber(
       src.imagePerUnit ?? DEFAULT_RATES.imagePerUnit,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.imagePerUnit
     ),
     videoClipPerSecond: clampNumber(
       src.videoClipPerSecond ?? DEFAULT_RATES.videoClipPerSecond,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.videoClipPerSecond
     ),
     renderPerSecond: clampNumber(
       src.renderPerSecond ?? DEFAULT_RATES.renderPerSecond,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.renderPerSecond
     ),
     musicMixPerJob: clampNumber(
       src.musicMixPerJob ?? DEFAULT_RATES.musicMixPerJob,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.musicMixPerJob
     ),
     sfxPerCue: clampNumber(
       src.sfxPerCue ?? DEFAULT_RATES.sfxPerCue,
-      0,
-      100,
+      MIN_RATE,
+      MAX_RATE,
       DEFAULT_RATES.sfxPerCue
     )
   };
@@ -73,16 +135,17 @@ function initJobUsage(jobId, meta = {}) {
   const normalizedPlan = normalizeKey(
     meta.userPlan,
     {},
-    GLOBALS.PLAN_POLICIES,
-    'free_trial'
+    PLAN_POLICIES || GLOBALS?.PLAN_POLICIES || {},
+    DEFAULT_PLAN_KEY
   );
   const normalizedProduct = normalizeKey(
     meta.product,
     {},
-    GLOBALS.PRODUCTS,
-    'studio_lite'
+    PRODUCTS || GLOBALS?.PRODUCTS || {},
+    DEFAULT_PRODUCT_KEY
   );
 
+  const nowIso = new Date().toISOString();
   const record = {
     jobId,
     userId: meta.userId || null,
@@ -90,8 +153,8 @@ function initJobUsage(jobId, meta = {}) {
     product: normalizedProduct,
     preset: meta.preset || null,
     mediaMode: meta.mediaMode || null,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
     steps: {},
     totals: {
       llmTokens: 0,
@@ -169,13 +232,17 @@ function recordStepUsage(jobId, stepName, rawUsage = {}, meta = {}) {
   const audioSeconds = Number(rawUsage.audioSeconds || 0);
   const latencyMs = Number(rawUsage.latencyMs || 0);
 
+  const fallbackClipSecs =
+    USAGE_COST_DEFAULTS.defaultClipDurationSeconds ?? 5;
+
   const calculatedEstimate =
     (llmTokens / 1000) * rates.llmPer1kTokens +
     (ttsCharacters / 1000) * rates.ttsPer1kChars +
     imagesGenerated * rates.imagePerUnit +
     (videoClipsGenerated > 0
-      ? (clipDurationSeconds > 0 ? clipDurationSeconds : videoClipsGenerated * 5) *
-        rates.videoClipPerSecond
+      ? (clipDurationSeconds > 0
+          ? clipDurationSeconds
+          : videoClipsGenerated * fallbackClipSecs) * rates.videoClipPerSecond
       : 0) +
     renderDurationSeconds * rates.renderPerSecond +
     (rawUsage.musicMixed ? rates.musicMixPerJob : 0) +
@@ -262,8 +329,8 @@ function listAllUsage() {
   const byPlan = {};
 
   for (const job of jobs) {
-    const prodKey = job.product || 'studio_lite';
-    const planKey = job.userPlan || 'free_trial';
+    const prodKey = job.product || DEFAULT_PRODUCT_KEY;
+    const planKey = job.userPlan || DEFAULT_PLAN_KEY;
     const cost = Number(job.totals?.finalCostUsd || 0);
 
     if (!byProduct[prodKey]) {
@@ -292,7 +359,11 @@ function listAllUsage() {
 
 function getStepCostUsd(step) {
   if (!step || typeof step !== 'object') return 0;
-  if (typeof step.reportedCostUsd === 'number' && !Number.isNaN(step.reportedCostUsd) && step.reportedCostUsd > 0) {
+  if (
+    typeof step.reportedCostUsd === 'number' &&
+    !Number.isNaN(step.reportedCostUsd) &&
+    step.reportedCostUsd > 0
+  ) {
     return roundCost(step.reportedCostUsd);
   }
   return roundCost(step.estimatedCostUsd || 0);
@@ -325,7 +396,7 @@ function buildApiUsageBreakdown(jobUsageOrId) {
   const sttSeconds = Number(sttStep?.metrics?.audioSeconds || 0);
 
   return {
-    currency: 'USD',
+    currency: USAGE_COST_DEFAULTS.currency || 'USD',
     ffmpegIncluded: false,
     byApi: {
       llm: {

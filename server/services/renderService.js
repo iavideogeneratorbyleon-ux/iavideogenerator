@@ -7,6 +7,7 @@ const ffmpegPath = require('ffmpeg-static');
 const ffprobePath = require('ffprobe-static').path;
 const {
   GLOBALS,
+  PLAN_POLICIES,
   VISUAL_STYLES,
   normalizePresetToken,
   getPresetVariant,
@@ -37,6 +38,32 @@ const SFX_LIBRARY_DIR = path.join(PUBLIC_DIR, 'sfx');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
 
+const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
+const RENDER_DEFAULTS = GLOBALS?.RENDER_DEFAULTS || {
+  defaultAspectRatio: DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16',
+  defaultResolutionFree: '720p',
+  defaultResolutionPaid: '1080p',
+  defaultFps: 30,
+  defaultAudioDurationSeconds: 5,
+  audioBitrate: '192k',
+  defaultSfxVolume: 0.25,
+  minSfxVolume: 0.02,
+  maxSfxVolume: 1.0,
+  defaultSfxOffsetSeconds: 0,
+  maxSubtitleWordsPerCue: 4,
+  maxSubtitlePauseSeconds: 0.35,
+  maxSubtitleLines: 3,
+  maxSubtitleWordsPerLine: 6,
+  safeZones: {
+    topMarginRatio: 0.08,
+    bottomMarginRatio: 0.12
+  },
+  watermark: {
+    text: 'Power by Cempa.ai',
+    position: 'top_right'
+  }
+};
+
 function resolveSceneMediaTypeSafe(
   mediaModeConfig = {},
   sceneRole = 'body',
@@ -45,7 +72,10 @@ function resolveSceneMediaTypeSafe(
   const modeKey =
     typeof mediaModeConfig === 'string'
       ? mediaModeConfig
-      : mediaModeConfig?.key || mediaModeConfig?.mode || 'static_only';
+      : mediaModeConfig?.key ||
+        mediaModeConfig?.mode ||
+        DEFAULT_PLAN_POLICY.defaultMediaMode ||
+        'static_only';
 
   if (modeKey === 'static_only') {
     return 'static_image';
@@ -227,7 +257,7 @@ function rgbaArrayToCss([r = 255, g = 255, b = 255, a = 255] = []) {
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
 }
 
-function wrapCanvasLines(ctx, text, maxWidthPx, maxLines = 3) {
+function wrapCanvasLines(ctx, text, maxWidthPx, maxLines = RENDER_DEFAULTS.maxSubtitleLines) {
   const words = sanitizeSubtitleRenderText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
 
@@ -293,7 +323,9 @@ function renderSubtitleWithCanvas({
 
     const isPaidStyled = subtitleMode === 'preset_styled';
     const paidStyle = resolveEffectiveSubtitleStyle({ presetConfig, subtitleParams });
-    const maxLines = Number(subtitleParams?.sync?.maxLines || subtitleParams?.sync?.maxLinesPerCue) || 3;
+    const maxLines =
+      Number(subtitleParams?.sync?.maxLines || subtitleParams?.sync?.maxLinesPerCue) ||
+      RENDER_DEFAULTS.maxSubtitleLines;
 
     const baseFontSize =
       aspectRatio === '9:16'
@@ -500,7 +532,7 @@ function normalizeGlyphChar(ch) {
   return BITMAP_5X7[folded] ? folded : '?';
 }
 
-function wrapBitmapLines(text, maxCharsPerLine, maxLines = 3) {
+function wrapBitmapLines(text, maxCharsPerLine, maxLines = RENDER_DEFAULTS.maxSubtitleLines) {
   const words = sanitizeSubtitleRenderText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
 
@@ -615,7 +647,9 @@ function renderSubtitleSegmentPng({
 
   const isPaidStyled = subtitleMode === 'preset_styled';
   const paidStyle = resolveEffectiveSubtitleStyle({ presetConfig, subtitleParams });
-  const maxLines = Number(subtitleParams?.sync?.maxLines || subtitleParams?.sync?.maxLinesPerCue) || 3;
+  const maxLines =
+    Number(subtitleParams?.sync?.maxLines || subtitleParams?.sync?.maxLinesPerCue) ||
+    RENDER_DEFAULTS.maxSubtitleLines;
 
   const baseScale = aspectRatio === '9:16' ? Math.max(3, Math.round(width / 160)) : Math.max(3, Math.round(height / 180));
   const scale = isPaidStyled
@@ -674,14 +708,14 @@ function renderSubtitleSegmentPng({
 }
 
 function normalizePresetKey(rawPreset) {
-  return normalizeKey(rawPreset, GLOBALS.PRESET_ALIASES, PRESET_CONFIGS, 'default');
+  return normalizeKey(rawPreset, GLOBALS.PRESET_ALIASES || {}, PRESET_CONFIGS, 'default');
 }
 
 function getAudioDuration(filePath) {
   return new Promise((resolve, reject) => {
     ffmpeg.ffprobe(filePath, (err, metadata) => {
       if (err) return reject(err);
-      resolve(Number(metadata?.format?.duration) || 5);
+      resolve(Number(metadata?.format?.duration) || RENDER_DEFAULTS.defaultAudioDurationSeconds);
     });
   });
 }
@@ -712,7 +746,7 @@ function resolveRenderConfig(masterPayload = {}) {
     payloadWithParams?.meta?.userPlan ||
     payloadWithParams?.orchestration?.planApplied ||
     'free_trial';
-  const userPlan = normalizeKey(rawPlan, {}, GLOBALS.PLAN_POLICIES, 'free_trial');
+  const userPlan = normalizeKey(rawPlan, {}, PLAN_POLICIES || {}, 'free_trial');
   const planPolicy = resolvePlanPolicy(userPlan);
   const isFreePlan = userPlan === 'free_trial';
 
@@ -720,13 +754,15 @@ function resolveRenderConfig(masterPayload = {}) {
     resolvedFormat.resolution ||
     payloadWithParams?.videoConfig?.resolution ||
     payloadWithParams?.userInputs?.resolution ||
-    (isFreePlan ? '720p' : '1080p');
+    (isFreePlan
+      ? RENDER_DEFAULTS.defaultResolutionFree
+      : RENDER_DEFAULTS.defaultResolutionPaid);
 
   const resolution = isFreePlan
-    ? '720p'
-    : requestedResolution === '720p'
-      ? '720p'
-      : '1080p';
+    ? RENDER_DEFAULTS.defaultResolutionFree
+    : requestedResolution === RENDER_DEFAULTS.defaultResolutionFree
+      ? RENDER_DEFAULTS.defaultResolutionFree
+      : RENDER_DEFAULTS.defaultResolutionPaid;
 
   const aspectRatio =
     resolvedFormat.aspectRatio ||
@@ -734,7 +770,7 @@ function resolveRenderConfig(masterPayload = {}) {
     payloadWithParams?.userInputs?.aspectRatio ||
     payloadWithParams?.visualConfig?.aspectRatio ||
     payloadWithParams?.config?.aspectRatio ||
-    '9:16';
+    RENDER_DEFAULTS.defaultAspectRatio;
 
   const rawPresetCandidate =
     resolvedParams?.presetVariant ||
@@ -852,8 +888,12 @@ function resolveRenderConfig(masterPayload = {}) {
   const resolvedFps =
     Number(settings.fps) > 0
       ? Number(settings.fps)
-      : Number(resolvedFormat.fps) || 30;
+      : Number(resolvedFormat.fps) || RENDER_DEFAULTS.defaultFps;
 
+  const bufferLimits = GLOBALS?.SAFETY_LIMITS?.endingBufferSeconds || {};
+  const minBuffer = bufferLimits.min ?? 1;
+  const maxBuffer = bufferLimits.max ?? 4;
+  const defaultBuffer = bufferLimits.defaultValue ?? 1.5;
 
   const rawEndingBuffer =
     typeof resolvedVoiceAndScript?.script?.endingBufferSeconds === 'number'
@@ -861,11 +901,7 @@ function resolveRenderConfig(masterPayload = {}) {
       : typeof payloadWithParams?.orchestration?.endingBufferSeconds === 'number'
         ? payloadWithParams.orchestration.endingBufferSeconds
         : payloadWithParams?.llmDirective?.structuredScript?.endingBufferSeconds ??
-        GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
-
-  const minBuffer = GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min ?? 1;
-  const maxBuffer = GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max ?? 4;
-  const defaultBuffer = GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue ?? 1.5;
+        defaultBuffer;
 
   const endingBufferSeconds = clampNumber(
     Math.max(Number(rawEndingBuffer) || defaultBuffer, minBuffer),
@@ -879,13 +915,7 @@ function resolveRenderConfig(masterPayload = {}) {
     isFreePlan,
     resolution,
     aspectRatio,
-    width: resolvedFormat.width || null,
-    height: resolvedFormat.height || null,
-    safeZones: resolvedFormat.safeZones || {
-      topMarginRatio: 0.08,
-      bottomMarginRatio: 0.12
-    },
-    fps: Number(resolvedFormat.fps) || 30,
+    safeZones: resolvedFormat.safeZones || RENDER_DEFAULTS.safeZones,
     preset: presetConfig.key,
     presetKey: presetConfig.key,
     presetLabel: variantMeta?.label || presetConfig.label,
@@ -899,6 +929,7 @@ function resolveRenderConfig(masterPayload = {}) {
         payloadWithParams?.videoConfig?.mediaMode ||
         payloadWithParams?.userInputs?.mediaMode ||
         payloadWithParams?.meta?.mediaMode ||
+        DEFAULT_PLAN_POLICY.defaultMediaMode ||
         'static_only'
     },
     watermark,
@@ -915,15 +946,19 @@ function resolveRenderConfig(masterPayload = {}) {
     fps: resolvedFps,
     watermarkConfig: {
       enabled: watermark,
-      text: settingsWatermark.text || 'Power by Cempa.ai',
-      position: settingsWatermark.position || 'top_right'
+      text: settingsWatermark.text || RENDER_DEFAULTS.watermark.text,
+      position: settingsWatermark.position || RENDER_DEFAULTS.watermark.position
     },
     sfxDirective: resolvedVoiceAndScript?.sfxDirective || { enabled: false },
     endingBufferSeconds
   };
 }
 
-function getTargetDimensions(aspectRatio = '9:16', resolution = '1080p', explicitDims = null) {
+function getTargetDimensions(
+  aspectRatio = RENDER_DEFAULTS.defaultAspectRatio,
+  resolution = RENDER_DEFAULTS.defaultResolutionPaid,
+  explicitDims = null
+) {
   if (
     explicitDims &&
     Number.isFinite(Number(explicitDims.width)) &&
@@ -934,7 +969,7 @@ function getTargetDimensions(aspectRatio = '9:16', resolution = '1080p', explici
     return { width: Number(explicitDims.width), height: Number(explicitDims.height) };
   }
 
-  const is720 = resolution === '720p';
+  const is720 = resolution === RENDER_DEFAULTS.defaultResolutionFree;
 
   switch (aspectRatio) {
     case '16:9':
@@ -947,7 +982,7 @@ function getTargetDimensions(aspectRatio = '9:16', resolution = '1080p', explici
   }
 }
 
-function splitSubtitleChunks(text = '', maxWords = 6) {
+function splitSubtitleChunks(text = '', maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerLine) {
   const words = sanitizeSubtitleRenderText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
 
@@ -958,7 +993,7 @@ function splitSubtitleChunks(text = '', maxWords = 6) {
   return chunks;
 }
 
-function buildTimedChunks({ text, duration, maxWords = 6 }) {
+function buildTimedChunks({ text, duration, maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerLine }) {
   const chunks = splitSubtitleChunks(text, maxWords);
   if (!chunks.length) return [];
 
@@ -988,7 +1023,14 @@ function buildTimedChunks({ text, duration, maxWords = 6 }) {
   });
 }
 
-function buildSyncedWordBlocks(words = [], duration = 5, { maxWords = 4, maxPauseSec = 0.35 } = {}) {
+function buildSyncedWordBlocks(
+  words = [],
+  duration = RENDER_DEFAULTS.defaultAudioDurationSeconds,
+  {
+    maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerCue,
+    maxPauseSec = RENDER_DEFAULTS.maxSubtitlePauseSeconds
+  } = {}
+) {
   if (!Array.isArray(words) || !words.length) return [];
 
   const normalizedWords = words
@@ -1068,8 +1110,11 @@ function resolveSceneSubtitleSegments({
   subtitleParams = null
 }) {
   const syncCfg = subtitleParams?.sync || {};
-  const maxWords = Number(syncCfg.maxWordsPerCue || syncCfg.maxWordsPerSegment) || 4;
-  const maxPauseSec = Number(syncCfg.maxPauseSeconds) || 0.35;
+  const maxWords =
+    Number(syncCfg.maxWordsPerCue || syncCfg.maxWordsPerSegment) ||
+    RENDER_DEFAULTS.maxSubtitleWordsPerCue;
+  const maxPauseSec =
+    Number(syncCfg.maxPauseSeconds) || RENDER_DEFAULTS.maxSubtitlePauseSeconds;
 
   if (Array.isArray(words) && words.length > 0) {
     return buildSyncedWordBlocks(words, duration, {
@@ -1089,7 +1134,9 @@ function resolveSceneSubtitleSegments({
   return buildTimedChunks({
     text,
     duration,
-    maxWords: Number(subtitleParams?.style?.maxWordsPerLine) || 6
+    maxWords:
+      Number(subtitleParams?.style?.maxWordsPerLine) ||
+      RENDER_DEFAULTS.maxSubtitleWordsPerLine
   });
 }
 
@@ -1107,12 +1154,17 @@ function resolveSceneSfxFile(sfxCue, sfxDirective = {}) {
   for (const fullPath of candidatePaths) {
     if (fs.existsSync(fullPath)) {
       const volume = clampNumber(
-        Number(sfxCue.volume ?? sfxDirective.defaultVolume ?? 0.25),
-        0.02,
-        1.0,
+        Number(
+          sfxCue.volume ?? sfxDirective.defaultVolume ?? RENDER_DEFAULTS.defaultSfxVolume
+        ),
+        RENDER_DEFAULTS.minSfxVolume,
+        RENDER_DEFAULTS.maxSfxVolume,
         2
       );
-      const offsetSec = Math.max(0, Number(sfxCue.offsetSeconds ?? 0) || 0);
+      const offsetSec = Math.max(
+        0,
+        Number(sfxCue.offsetSeconds ?? RENDER_DEFAULTS.defaultSfxOffsetSeconds) || 0
+      );
       return { path: fullPath, volume, offsetSec };
     }
   }
@@ -1158,7 +1210,7 @@ function runFfmpegClip({
     const outputOptions = [
       '-c:v libx264',
       '-c:a aac',
-      '-b:a 192k',
+      `-b:a ${RENDER_DEFAULTS.audioBitrate}`,
       '-pix_fmt yuv420p',
       `-r ${fps}`,
       `-t ${duration}`
@@ -1261,7 +1313,7 @@ async function renderSceneClip({
     renderConfig.resolution,
     { width: renderConfig.width, height: renderConfig.height }
   );
-  const is720 = renderConfig.resolution === '720p';
+  const is720 = renderConfig.resolution === RENDER_DEFAULTS.defaultResolutionFree;
 
   const usesPreRenderedClip = Boolean(videoClipPath && fs.existsSync(videoClipPath));
   const zoomRule = renderConfig.mediaMode?.applyCameraZoomInRender ?? 'by_scene_type';

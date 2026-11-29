@@ -1,5 +1,19 @@
 // server/config/params/formatParams.js
-const FORMAT_CATALOG = {
+const { GLOBALS, RENDER_DEFAULTS, PLAN_POLICIES } = require('../globals');
+
+const FORMAT_DEFAULTS = {
+  defaultAspectRatio:
+    GLOBALS?.FORMAT_DEFAULTS?.defaultAspectRatio ||
+    RENDER_DEFAULTS?.defaultAspectRatio ||
+    PLAN_POLICIES?.free_trial?.defaultAspectRatio ||
+    '16:9',
+  defaultResolution:
+    GLOBALS?.FORMAT_DEFAULTS?.defaultResolution ||
+    RENDER_DEFAULTS?.defaultResolution ||
+    '720p'
+};
+
+const BASE_FORMAT_CATALOG = {
   '16:9': {
     key: '16:9',
     label: 'Landscape (16:9)',
@@ -56,23 +70,90 @@ const FORMAT_CATALOG = {
   }
 };
 
-function resolveFormatParams({ aspectRatio = '16:9', resolution = '720p', overrides = {} } = {}) {
-  const ratioKey = Object.prototype.hasOwnProperty.call(FORMAT_CATALOG, aspectRatio)
-    ? aspectRatio
-    : '16:9';
+function mergeFormatCatalog(baseCatalog, globalCatalog) {
+  if (!globalCatalog || typeof globalCatalog !== 'object') {
+    return baseCatalog;
+  }
+
+  const merged = { ...baseCatalog };
+  for (const [ratioKey, entry] of Object.entries(globalCatalog)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const current = merged[ratioKey] || {};
+    merged[ratioKey] = {
+      ...current,
+      ...entry,
+      resolutions: {
+        ...(current.resolutions || {}),
+        ...(entry.resolutions || {})
+      },
+      safeZones: {
+        ...(current.safeZones || {}),
+        ...(entry.safeZones || {})
+      }
+    };
+  }
+  return merged;
+}
+
+const FORMAT_CATALOG = mergeFormatCatalog(
+  BASE_FORMAT_CATALOG,
+  GLOBALS?.FORMAT_CATALOG
+);
+
+function resolveFormatParams({
+  aspectRatio = FORMAT_DEFAULTS.defaultAspectRatio,
+  resolution = FORMAT_DEFAULTS.defaultResolution,
+  overrides = {}
+} = {}) {
+  const fallbackRatio = Object.prototype.hasOwnProperty.call(
+    FORMAT_CATALOG,
+    FORMAT_DEFAULTS.defaultAspectRatio
+  )
+    ? FORMAT_DEFAULTS.defaultAspectRatio
+    : Object.keys(FORMAT_CATALOG)[0] || '16:9';
+
+  const ratioKey =
+    typeof aspectRatio === 'string' &&
+    Object.prototype.hasOwnProperty.call(FORMAT_CATALOG, aspectRatio)
+      ? aspectRatio
+      : fallbackRatio;
+
   const base = FORMAT_CATALOG[ratioKey];
-  const resKey = Object.prototype.hasOwnProperty.call(base.resolutions, resolution)
-    ? resolution
-    : base.defaultResolution;
-  const dims = base.resolutions[resKey];
+  const resolutions = base.resolutions || {};
+  const fallbackRes =
+    base.defaultResolution &&
+    Object.prototype.hasOwnProperty.call(resolutions, base.defaultResolution)
+      ? base.defaultResolution
+      : Object.keys(resolutions)[0] || FORMAT_DEFAULTS.defaultResolution;
+
+  const resKey =
+    typeof resolution === 'string' &&
+    Object.prototype.hasOwnProperty.call(resolutions, resolution)
+      ? resolution
+      : fallbackRes;
+
+  const dims = resolutions[resKey] || { width: 1280, height: 720 };
+  const ratioOverride =
+    overrides &&
+    typeof overrides === 'object' &&
+    overrides[ratioKey] &&
+    typeof overrides[ratioKey] === 'object'
+      ? overrides[ratioKey]
+      : overrides && typeof overrides === 'object'
+        ? overrides
+        : {};
 
   return {
     ...base,
-    ...(overrides[ratioKey] || {}),
+    ...ratioOverride,
+    safeZones: {
+      ...(base.safeZones || {}),
+      ...(ratioOverride.safeZones || {})
+    },
     aspectRatio: ratioKey,
     resolution: resKey,
-    width: dims.width,
-    height: dims.height
+    width: ratioOverride.width ?? dims.width,
+    height: ratioOverride.height ?? dims.height
   };
 }
 

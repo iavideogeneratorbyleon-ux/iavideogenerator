@@ -1,30 +1,100 @@
 // server/utils/sharedHelpers.js
 const { GLOBALS } = require('../config/globals');
 
-function clampNumber(value, min, max, fallbackOrDecimals = 2) {
+const SHARED_HELPER_DEFAULTS = {
+  defaultDecimals: GLOBALS?.SHARED_HELPER_DEFAULTS?.defaultDecimals ?? 2,
+  maxDecimals: GLOBALS?.SHARED_HELPER_DEFAULTS?.maxDecimals ?? 6,
+  defaultKeyFallback: GLOBALS?.SHARED_HELPER_DEFAULTS?.defaultKeyFallback || 'default',
+  defaultPlanKey:
+    GLOBALS?.SHARED_HELPER_DEFAULTS?.defaultPlanKey ||
+    (GLOBALS?.PLAN_POLICIES && Object.keys(GLOBALS.PLAN_POLICIES)[0]) ||
+    'free_trial',
+  defaultOperationLabel:
+    GLOBALS?.SHARED_HELPER_DEFAULTS?.defaultOperationLabel || 'external_call',
+  retry: {
+    maxRetries:
+      GLOBALS?.RETRY_DEFAULTS?.maxRetries ??
+      GLOBALS?.SHARED_HELPER_DEFAULTS?.retry?.maxRetries ??
+      3,
+    baseDelayMs:
+      GLOBALS?.RETRY_DEFAULTS?.baseDelayMs ??
+      GLOBALS?.SHARED_HELPER_DEFAULTS?.retry?.baseDelayMs ??
+      800,
+    timeoutMs:
+      GLOBALS?.RETRY_DEFAULTS?.timeoutMs ??
+      GLOBALS?.SHARED_HELPER_DEFAULTS?.retry?.timeoutMs ??
+      30000,
+    backoffMultiplier:
+      GLOBALS?.RETRY_DEFAULTS?.backoffMultiplier ??
+      GLOBALS?.SHARED_HELPER_DEFAULTS?.retry?.backoffMultiplier ??
+      2
+  }
+};
+
+const DEFAULT_TEXT_REPLACEMENTS = [
+  { pattern: /\s+/g, replacement: ' ' },
+  { pattern: /\b(\d+)\s*min\b/gi, replacement: '$1 minutes' },
+  { pattern: /\b(\d+)\s*mins\b/gi, replacement: '$1 minutes' },
+  { pattern: /\b(\d+)\s*hrs?\b/gi, replacement: '$1 hours' },
+  { pattern: /&/g, replacement: ' and ' },
+  { pattern: /%/g, replacement: ' percent' },
+  { pattern: /\$(\d+)/g, replacement: '$1 dollars' }
+];
+
+const TEXT_REPLACEMENT_RULES =
+  Array.isArray(GLOBALS?.TEXT_SANITIZATION_RULES) &&
+  GLOBALS.TEXT_SANITIZATION_RULES.length > 0
+    ? GLOBALS.TEXT_SANITIZATION_RULES
+    : DEFAULT_TEXT_REPLACEMENTS;
+
+function clampNumber(
+  value,
+  min,
+  max,
+  fallbackOrDecimals = SHARED_HELPER_DEFAULTS.defaultDecimals
+) {
+  const maxDecimals = SHARED_HELPER_DEFAULTS.maxDecimals;
+  const resolveDecimals = (candidate) =>
+    typeof candidate === 'number' &&
+    Number.isInteger(candidate) &&
+    candidate >= 0 &&
+    candidate <= maxDecimals
+      ? candidate
+      : SHARED_HELPER_DEFAULTS.defaultDecimals;
+
   const num = Number(value);
   if (Number.isNaN(num) || !Number.isFinite(num)) {
     const fallbackNum = Number(fallbackOrDecimals);
     if (!Number.isNaN(fallbackNum) && Number.isFinite(fallbackNum)) {
-      return Number(Math.min(max, Math.max(min, fallbackNum)).toFixed(2));
+      return Number(
+        Math.min(max, Math.max(min, fallbackNum)).toFixed(
+          SHARED_HELPER_DEFAULTS.defaultDecimals
+        )
+      );
     }
     return min;
   }
-  const decimals =
-    typeof fallbackOrDecimals === 'number' && Number.isInteger(fallbackOrDecimals) && fallbackOrDecimals >= 0 && fallbackOrDecimals <= 6
-      ? fallbackOrDecimals
-      : 2;
+
+  const decimals = resolveDecimals(fallbackOrDecimals);
   return Number(Math.min(max, Math.max(min, num)).toFixed(decimals));
 }
 
-function normalizeKey(rawValue, aliases = {}, catalog = {}, fallback = 'default') {
+function normalizeKey(
+  rawValue,
+  aliases = {},
+  catalog = {},
+  fallback = SHARED_HELPER_DEFAULTS.defaultKeyFallback
+) {
   if (!rawValue || typeof rawValue !== 'string') {
     return fallback;
   }
 
   const cleaned = rawValue.trim().toLowerCase().replace(/\s+/g, '_');
   const aliased =
-    aliases[cleaned] || aliases[cleaned.replace(/_/g, '-')] || aliases[cleaned.replace(/-/g, '_')] || cleaned;
+    aliases[cleaned] ||
+    aliases[cleaned.replace(/_/g, '-')] ||
+    aliases[cleaned.replace(/-/g, '_')] ||
+    cleaned;
 
   if (catalog && Object.prototype.hasOwnProperty.call(catalog, aliased)) {
     return aliased;
@@ -36,20 +106,19 @@ function normalizeKey(rawValue, aliases = {}, catalog = {}, fallback = 'default'
 function sanitizePlainText(text = '') {
   if (!text || typeof text !== 'string') return '';
 
-  return text
-    .replace(/\s+/g, ' ')
-    .replace(/\b(\d+)\s*min\b/gi, '$1 minutes')
-    .replace(/\b(\d+)\s*mins\b/gi, '$1 minutes')
-    .replace(/\b(\d+)\s*hrs?\b/gi, '$1 hours')
-    .replace(/&/g, ' and ')
-    .replace(/%/g, ' percent')
-    .replace(/\$(\d+)/g, '$1 dollars')
-    .trim();
+  const formatted = TEXT_REPLACEMENT_RULES.reduce((acc, rule) => {
+    if (!rule?.pattern || typeof rule.replacement !== 'string') return acc;
+    return acc.replace(rule.pattern, rule.replacement);
+  }, text);
+
+  return formatted.trim();
 }
 
-function resolvePlanPolicy(userPlan = 'free_trial') {
-  const key = normalizeKey(userPlan, {}, GLOBALS.PLAN_POLICIES, 'free_trial');
-  return GLOBALS.PLAN_POLICIES[key] || GLOBALS.PLAN_POLICIES.free_trial;
+function resolvePlanPolicy(userPlan = SHARED_HELPER_DEFAULTS.defaultPlanKey) {
+  const policies = GLOBALS?.PLAN_POLICIES || {};
+  const defaultPlan = SHARED_HELPER_DEFAULTS.defaultPlanKey;
+  const key = normalizeKey(userPlan, {}, policies, defaultPlan);
+  return policies[key] || policies[defaultPlan] || {};
 }
 
 function buildUsageRecord({
@@ -80,14 +149,15 @@ function buildUsageRecord({
 async function retryWithBackoff(
   fn,
   {
-    maxRetries = 3,
-    baseDelayMs = 800,
-    timeoutMs = 30000,
-    label = 'external_call'
+    maxRetries = SHARED_HELPER_DEFAULTS.retry.maxRetries,
+    baseDelayMs = SHARED_HELPER_DEFAULTS.retry.baseDelayMs,
+    timeoutMs = SHARED_HELPER_DEFAULTS.retry.timeoutMs,
+    label = SHARED_HELPER_DEFAULTS.defaultOperationLabel
   } = {}
 ) {
   const startAll = Date.now();
   let lastError = null;
+  const backoffMultiplier = SHARED_HELPER_DEFAULTS.retry.backoffMultiplier;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
@@ -108,7 +178,7 @@ async function retryWithBackoff(
       const elapsed = Date.now() - attemptStart;
 
       if (attempt < maxRetries) {
-        const waitMs = baseDelayMs * Math.pow(2, attempt - 1);
+        const waitMs = baseDelayMs * Math.pow(backoffMultiplier, attempt - 1);
         console.warn(
           `⚠️ [${label}] Intento ${attempt}/${maxRetries} fallido tras ${elapsed}ms (${error.message}). Reintentando en ${waitMs}ms...`
         );

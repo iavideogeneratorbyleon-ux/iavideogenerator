@@ -3,7 +3,12 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { GoogleGenAI } = require('@google/genai');
-const { GLOBALS, resolveAiModelId } = require('../config/globals');
+const {
+  GLOBALS,
+  PLAN_POLICIES,
+  VISUAL_STYLES,
+  resolveAiModelId
+} = require('../config/globals');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { normalizeKey, retryWithBackoff } = require('../utils/sharedHelpers');
 const { generateMotionBatch } = require('./motionService');
@@ -11,11 +16,22 @@ const { generateMotionBatch } = require('./motionService');
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const IMAGE_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'images');
 const VIDEO_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'videos');
-const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
+
+const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
+const DEFAULT_IMAGE_MODEL =
+  GLOBALS?.AI_MODELS?.image?.defaultModelId ||
+  process.env.GEMINI_IMAGE_MODEL ||
+  'gemini-2.5-flash-image';
 const DEFAULT_MOTION_MODEL =
   GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
   '';
+const DEFAULT_ASPECT_RATIO = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16';
+const DEFAULT_MEDIA_MODE = DEFAULT_PLAN_POLICY.defaultMediaMode || 'static_only';
+const DEFAULT_VISUAL_STYLE =
+  (Array.isArray(DEFAULT_PLAN_POLICY.allowedVisualStyles) &&
+    DEFAULT_PLAN_POLICY.allowedVisualStyles[0]) ||
+  'minimalist_flat';
 
 [IMAGE_OUTPUT_DIR, VIDEO_OUTPUT_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
@@ -24,7 +40,14 @@ const DEFAULT_MOTION_MODEL =
 });
 
 const PRESETS_ALLOWING_IMAGE_TEXT = new Set(['mr_beast']);
-const ALLOWED_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
+const ALLOWED_ASPECT_RATIOS = new Set(
+  Array.from(
+    new Set([
+      ...(DEFAULT_PLAN_POLICY.allowedAspectRatios || ['9:16']),
+      ...Object.values(PLAN_POLICIES || {}).flatMap((p) => p.allowedAspectRatios || [])
+    ])
+  )
+);
 
 function resolveMimeType(filePath) {
   const ext = path.extname(filePath || '').toLowerCase();
@@ -38,21 +61,17 @@ function resolveMaxMotionImagesPerVideo(userPlan = 'free_trial', overrides = {})
     return pipelineRegistry.resolveMaxMotionImagesPerVideo(userPlan, overrides);
   }
 
-  const planKey = String(userPlan || 'free_trial').trim().toLowerCase();
+  const planKey = normalizeKey(userPlan, {}, PLAN_POLICIES || {}, 'free_trial');
   if (overrides && typeof overrides[planKey] === 'number') {
     return overrides[planKey];
   }
 
-  const defaultLimitsByPlan = {
-    free_trial: 0,
-    pay_per_video: 2,
-    pro: 4,
-    unlimited: Infinity
-  };
+  const policyLimit = PLAN_POLICIES?.[planKey]?.maxMotionImagesPerVideo;
+  if (typeof policyLimit === 'number' || policyLimit === Infinity) {
+    return policyLimit;
+  }
 
-  return Object.prototype.hasOwnProperty.call(defaultLimitsByPlan, planKey)
-    ? defaultLimitsByPlan[planKey]
-    : 0;
+  return DEFAULT_PLAN_POLICY.maxMotionImagesPerVideo ?? 0;
 }
 
 function resolveParametersSafe(payload = {}, adminOverrides = {}) {
@@ -62,11 +81,15 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   return {};
 }
 
-function resolveSceneMediaTypeSafe(mediaModeConfig = {}, sceneRole = 'body', explicitSceneMedia = null) {
+function resolveSceneMediaTypeSafe(
+  mediaModeConfig = {},
+  sceneRole = 'body',
+  explicitSceneMedia = null
+) {
   const modeKey =
     typeof mediaModeConfig === 'string'
       ? mediaModeConfig
-      : mediaModeConfig?.key || mediaModeConfig?.mode || 'static_only';
+      : mediaModeConfig?.key || mediaModeConfig?.mode || DEFAULT_MEDIA_MODE;
 
   if (modeKey === 'static_only') {
     return 'static_image';
@@ -101,7 +124,7 @@ function resolveSceneMediaTypeSafe(mediaModeConfig = {}, sceneRole = 'body', exp
 
 function applyPlanMotionBudgetSafe(
   scenes = [],
-  { userPlan = 'free_trial', mediaModeKey = 'static_only', maxMotionByPlanOverrides = {} } = {}
+  { userPlan = 'free_trial', mediaModeKey = DEFAULT_MEDIA_MODE, maxMotionByPlanOverrides = {} } = {}
 ) {
   if (typeof pipelineRegistry?.applyPlanMotionBudget === 'function') {
     try {
@@ -111,7 +134,7 @@ function applyPlanMotionBudgetSafe(
         maxMotionByPlanOverrides
       });
     } catch (_) {
-      // Si falla internamente por dependencia circular, aplicamos la misma lógica local
+      // Fallback local si ocurre dependencia circular
     }
   }
 
@@ -179,21 +202,32 @@ function ensurePayloadResolvedParams(payload = {}) {
   return { ...base, resolvedParams };
 }
 
-function normalizeAspectRatio(rawRatio, fallback = '9:16') {
+function normalizeAspectRatio(rawRatio, fallback = DEFAULT_ASPECT_RATIO) {
   const candidate = String(rawRatio || '').trim();
   if (ALLOWED_ASPECT_RATIOS.has(candidate)) {
     return candidate;
   }
-  return ALLOWED_ASPECT_RATIOS.has(fallback) ? fallback : '9:16';
+  return ALLOWED_ASPECT_RATIOS.has(fallback) ? fallback : DEFAULT_ASPECT_RATIO;
 }
 
 function normalizePresetForVisual(rawPreset) {
   return normalizeKey(
     rawPreset,
-    GLOBALS.PRESET_ALIASES,
-    GLOBALS.BASE_PRESET_MODIFIERS,
+    GLOBALS.PRESET_ALIASES || {},
+    GLOBALS.BASE_PRESET_MODIFIERS || {},
     'default'
   );
+}
+
+function getStyleEntry(styleKey, resolvedStyle = null) {
+  const styles = VISUAL_STYLES || GLOBALS.VISUAL_STYLES || {};
+  const normalizedKey = String(styleKey || resolvedStyle?.key || DEFAULT_VISUAL_STYLE).trim();
+  const fromGlobals = styles[normalizedKey] || styles[DEFAULT_VISUAL_STYLE] || {};
+  return {
+    ...(typeof resolvedStyle === 'object' && resolvedStyle ? resolvedStyle : {}),
+    ...fromGlobals,
+    key: fromGlobals.key || resolvedStyle?.key || normalizedKey
+  };
 }
 
 function resolveJobId(masterPayload, scenes) {
@@ -219,17 +253,21 @@ function buildSceneImagePrompt(
     resolvedStyle = null,
     resolvedFormat = null,
     mediaType = 'static_image',
-    compactRetry = true
+    compactRetry = false
   } = {}
 ) {
+  const styleEntry = getStyleEntry(presetKey, resolvedStyle);
+  const effectiveStyleAnchor =
+    styleAnchor || styleEntry.styleAnchor || styleEntry.promptAnchor || '';
+  const effectiveNegativeGuard =
+    negativeStyleGuard || styleEntry.negativeStyleGuard || '';
 
   const stylePrefix = [
-    styleAnchor || resolvedStyle?.promptAnchor,
-    resolvedStyle?.lightingAndTexture
+    effectiveStyleAnchor || styleEntry.promptAnchor,
+    styleEntry.lightingAndTexture
   ]
     .filter(Boolean)
     .join('. ');
-
 
   const bibleSummary = String(structuredScript?.characterAndStyleBible || '').trim();
   const sceneCharSpec = String(scene?.characterSpec || '').trim();
@@ -239,7 +277,7 @@ function buildSceneImagePrompt(
 
   if (compactRetry) {
     return [
-      styleModifier || stylePrefix || 'Stylized 3D animated studio feature look',
+      styleModifier || stylePrefix,
       bibleSummary ? `Identity: ${bibleSummary}` : '',
       sceneCharSpec ? `Outfit & hair: ${sceneCharSpec}` : '',
       sceneAction || `Scene ${scene?.sceneNumber || ''}`,
@@ -264,7 +302,9 @@ function buildSceneImagePrompt(
   }
 
   if (sceneAction) {
-    parts.push(`Scene ${scene?.sceneNumber || ''} (${scene?.role || 'body'}) action: ${sceneAction}`);
+    parts.push(
+      `Scene ${scene?.sceneNumber || ''} (${scene?.role || 'body'}) action: ${sceneAction}`
+    );
   }
 
   if (styleModifier) {
@@ -287,8 +327,8 @@ function buildSceneImagePrompt(
 
   const normalizedPreset = normalizePresetForVisual(presetKey);
   const allowsText =
-    typeof resolvedStyle?.allowTextInImage === 'boolean'
-      ? resolvedStyle.allowTextInImage || PRESETS_ALLOWING_IMAGE_TEXT.has(normalizedPreset)
+    typeof styleEntry.allowTextInImage === 'boolean'
+      ? styleEntry.allowTextInImage || PRESETS_ALLOWING_IMAGE_TEXT.has(normalizedPreset)
       : PRESETS_ALLOWING_IMAGE_TEXT.has(normalizedPreset);
 
   if (!allowsText) {
@@ -297,9 +337,8 @@ function buildSceneImagePrompt(
     );
   }
 
-  const avoidStyles = structuredScript?.styleGuide?.avoidStyles;
   const combinedAvoid = [
-    negativeStyleGuard,
+    effectiveNegativeGuard,
     structuredScript?.styleGuide?.avoidStyles
   ]
     .filter(Boolean)
@@ -309,13 +348,8 @@ function buildSceneImagePrompt(
     parts.push(`Strictly avoid: ${combinedAvoid}`);
   }
 
-  if (avoidStyles) {
-    parts.push(`Strictly avoid: ${avoidStyles}`);
-  }
-
   return parts.filter(Boolean).join('. ');
 }
-
 
 function buildMotionPromptFromScene(scene = {}, structuredScript = {}, options = {}) {
   const explicitMotion = String(scene?.motionPrompt || '').trim();
@@ -330,6 +364,64 @@ function buildMotionPromptFromScene(scene = {}, structuredScript = {}, options =
     options?.styleAnchor || structuredScript?.styleGuide?.styleAnchor || ''
   ).trim();
   const negativeStyleGuard = String(options?.negativeStyleGuard || '').trim();
+  const BLOCKED_NAME_PATTERNS = [
+    /\b(?:ana|anne)\s+frank\b/gi,
+    /\b(?:otto|margot|edith)\s+frank\b/gi,
+    /\bhitler\b/gi,
+    /\b(?:ana|anne|otto|margot|edith)\b/gi
+  ];
+
+  function sanitizeMotionSubjectText(rawText = '') {
+    if (!rawText || typeof rawText !== 'string') return '';
+
+    let cleaned = rawText;
+
+    for (const pattern of BLOCKED_NAME_PATTERNS) {
+      cleaned = cleaned.replace(pattern, 'the person');
+    }
+
+    // Evita construcciones posesivas o referencias directas que activan filtros de identidad
+    cleaned = cleaned
+      .replace(/\b(?:the person's|their)\s+(?:diary|journal)\b/gi, 'a handwritten notebook')
+      .replace(/\b(?:the person|they)\b/gi, 'a character in the scene')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    return cleaned;
+  }
+
+  function buildMotionPromptFromScene({
+    scene = {},
+    aspectRatio = '16:9',
+    visualStyle = 'comic'
+  }) {
+    const baseVisual =
+      scene.visualPrompt ||
+      scene.imagePrompt ||
+      scene.sceneDescription ||
+      scene.description ||
+      scene.voiceoverText ||
+      '';
+
+    const safeSceneAction = sanitizeMotionSubjectText(baseVisual);
+    const safeStyle = sanitizeMotionSubjectText(visualStyle || 'comic') || 'comic';
+
+    const cameraMotion =
+      scene.cameraMotion ||
+      scene.motionHint ||
+      'subtle slow camera push-in with gentle ambient depth and soft lighting shift';
+
+    const motionParts = [
+      `Animate this ${aspectRatio} still illustration in ${safeStyle} style.`,
+      safeSceneAction
+        ? `Scene action and environment: ${safeSceneAction}.`
+        : 'Scene action and environment: atmospheric interior setting with subtle natural movement.',
+      `Motion direction: ${cameraMotion}.`,
+      'Keep character appearance, proportions, and art style consistent with the reference image. No text overlays or watermarks.'
+    ];
+
+    return motionParts.join(' ').replace(/\s{2,}/g, ' ').trim();
+  }
 
   return [
     'Animate this exact reference image with smooth, natural motion inside the frame',
@@ -360,7 +452,7 @@ function inspectEmptyImageResponse(response) {
 async function generateSceneImage({
   prompt,
   fallbackPrompt = '',
-  aspectRatio = '9:16',
+  aspectRatio = DEFAULT_ASPECT_RATIO,
   jobId,
   sceneNumber,
   modelId = null,
@@ -382,7 +474,9 @@ async function generateSceneImage({
       const promptToUse = attempt > 1 && fallbackPrompt ? fallbackPrompt : prompt;
 
       if (attempt === 1) {
-        console.log(`   🎨 [${resolvedImageModel}] Generando escena ${sceneNumber} (${aspectRatio})...`);
+        console.log(
+          `   🎨 [${resolvedImageModel}] Generando escena ${sceneNumber} (${aspectRatio})...`
+        );
       } else {
         console.log(
           `   🔁 [${resolvedImageModel}] Reintento ${attempt}/${maxRetries} para escena ${sceneNumber} (${aspectRatio})${attempt > 1 && fallbackPrompt ? ' [prompt simplificado]' : ''}...`
@@ -399,9 +493,8 @@ async function generateSceneImage({
           }
         });
         contents.push({
-          text: `Reference character & visual anchor: preserve the exact same person's facial identity, age, build, and 3D render aesthetic, while applying this scene's exact clothing, hair state, props, and framing:\n${promptToUse}`
+          text: `Reference character & visual anchor: preserve the exact same person's facial identity, age, build, and visual style, while applying this scene's exact clothing, hair state, props, and framing:\n${promptToUse}`
         });
-
       } else {
         contents.push({ text: promptToUse });
       }
@@ -425,7 +518,9 @@ async function generateSceneImage({
         console.warn(
           `   🔎 [gemini_image_scene_${sceneNumber}] Sin imagen (finishReason=${diag.finishReason}${diag.blockReason ? `, blockReason=${diag.blockReason}` : ''}${diag.textSnippets ? `, texto="${diag.textSnippets}"` : ''})`
         );
-        throw new Error(`Gemini no devolvió datos de imagen para la escena ${sceneNumber}.`);
+        throw new Error(
+          `Gemini no devolvió datos de imagen para la escena ${sceneNumber}.`
+        );
       }
 
       const buffer = Buffer.from(imagePart.inlineData.data, 'base64');
@@ -478,31 +573,37 @@ async function generateAllScenesVisuals(rawPayload) {
     masterPayload?.userInputs?.aspectRatio ||
     masterPayload?.visualConfig?.aspectRatio ||
     masterPayload?.config?.aspectRatio ||
-    '9:16';
+    DEFAULT_ASPECT_RATIO;
 
-  const aspectRatio = normalizeAspectRatio(rawAspectRatio, '9:16');
+  const aspectRatio = normalizeAspectRatio(rawAspectRatio, DEFAULT_ASPECT_RATIO);
+
+  const visualStyleKey =
+    settings.visualStyle ||
+    resolvedStyle?.key ||
+    masterPayload?.visualStyle ||
+    DEFAULT_VISUAL_STYLE;
+  const styleEntry = getStyleEntry(visualStyleKey, resolvedStyle);
+  const visualStyle = styleEntry.key;
 
   const width =
     Number(settings.width) ||
+    Number(resolvedFormat?.width) ||
     (aspectRatio === '16:9' ? 1280 : aspectRatio === '1:1' ? 720 : 720);
 
   const height =
     Number(settings.height) ||
+    Number(resolvedFormat?.height) ||
     (aspectRatio === '16:9' ? 720 : aspectRatio === '1:1' ? 720 : 1280);
-
-  const visualStyle =
-    settings.visualStyle ||
-    resolvedStyle?.key ||
-    masterPayload?.visualStyle ||
-    'minimalist_flat';
 
   const styleAnchor =
     settings.styleAnchor ||
-    resolvedStyle?.promptAnchor ||
+    styleEntry.styleAnchor ||
+    styleEntry.promptAnchor ||
     '';
 
   const negativeStyleGuard =
     settings.negativeStyleGuard ||
+    styleEntry.negativeStyleGuard ||
     '';
 
   const mediaMode =
@@ -511,7 +612,7 @@ async function generateAllScenesVisuals(rawPayload) {
     masterPayload?.videoConfig?.mediaMode ||
     masterPayload?.userInputs?.mediaMode ||
     masterPayload?.meta?.mediaMode ||
-    'static_only';
+    DEFAULT_MEDIA_MODE;
 
   const effectiveMediaModeKey = mediaMode;
 
@@ -521,7 +622,9 @@ async function generateAllScenesVisuals(rawPayload) {
     (Array.isArray(masterPayload?.scenes) ? masterPayload : null);
 
   if (!structuredScript || !Array.isArray(structuredScript.scenes)) {
-    throw new Error('El payload no contiene llmDirective.structuredScript.scenes válido.');
+    throw new Error(
+      'El payload no contiene llmDirective.structuredScript.scenes válido.'
+    );
   }
 
   const jobId = resolveJobId(masterPayload, structuredScript.scenes);
@@ -549,7 +652,8 @@ async function generateAllScenesVisuals(rawPayload) {
   const fromGlobals = extractModelString(
     resolveAiModelId('image', {
       explicitModelId: explicitOverride || null,
-      preset: normalizedPreset
+      preset: normalizedPreset,
+      userPlan
     }),
     ''
   );
@@ -591,7 +695,7 @@ async function generateAllScenesVisuals(rawPayload) {
   });
 
   console.log(
-    `🚀 [Visuals] Generando ${budgetedScenes.length} imágenes con ${resolvedImageModel} (Aspect Ratio: ${aspectRatio} | Style: ${resolvedStyle?.key || 'default'} | MediaMode: ${effectiveMediaModeKey}) para Job: ${jobId}...`
+    `🚀 [Visuals] Generando ${budgetedScenes.length} imágenes con ${resolvedImageModel} (Aspect Ratio: ${aspectRatio} | Style: ${visualStyle} | MediaMode: ${effectiveMediaModeKey}) para Job: ${jobId}...`
   );
 
   const preparedVisualScenes = [];
@@ -610,9 +714,10 @@ async function generateAllScenesVisuals(rawPayload) {
       styleAnchor,
       negativeStyleGuard,
       presetKey: visualStyle || presetKey,
-      resolvedStyle,
+      resolvedStyle: styleEntry,
       resolvedFormat: { ...(resolvedFormat || {}), width, height, aspectRatio },
-      mediaType: resolvedMediaType
+      mediaType: resolvedMediaType,
+      compactRetry: false
     });
 
     const compactFallbackPrompt = buildSceneImagePrompt(scene, structuredScript, {
@@ -620,9 +725,10 @@ async function generateAllScenesVisuals(rawPayload) {
       styleAnchor,
       negativeStyleGuard,
       presetKey: visualStyle || presetKey,
-      resolvedStyle,
+      resolvedStyle: styleEntry,
       resolvedFormat: { ...(resolvedFormat || {}), width, height, aspectRatio },
-      mediaType: resolvedMediaType
+      mediaType: resolvedMediaType,
+      compactRetry: true
     });
 
     console.log(
@@ -703,7 +809,6 @@ async function generateAllScenesVisuals(rawPayload) {
       );
       const finalMediaType = hasValidMotionClip ? 'motion_image' : 'static_image';
 
-
       const videoMeta = motionClipResult
         ? {
           ...(scene.video || {}),
@@ -756,13 +861,13 @@ async function generateAllScenesVisuals(rawPayload) {
       ...(masterPayload.meta || {}),
       jobId,
       aspectRatio,
-      visualStyle: resolvedStyle?.key || masterPayload?.meta?.visualStyle || null,
+      visualStyle,
       mediaMode: effectiveMediaModeKey
     },
     videoConfig: {
       ...(masterPayload.videoConfig || {}),
       aspectRatio,
-      visualStyle: resolvedStyle?.key || masterPayload?.videoConfig?.visualStyle || null,
+      visualStyle,
       mediaMode: effectiveMediaModeKey
     },
     visual: {
@@ -771,10 +876,10 @@ async function generateAllScenesVisuals(rawPayload) {
       motionModel: resolvedMotionModel,
       jobId,
       aspectRatio,
-      visualStyle: resolvedStyle?.key || null,
+      visualStyle,
       mediaMode: effectiveMediaModeKey,
       styleModifier: styleModifier || null,
-      styleAnchor: structuredScript?.styleGuide?.styleAnchor || null,
+      styleAnchor: structuredScript?.styleGuide?.styleAnchor || styleAnchor || null,
       avoidStyles: structuredScript?.styleGuide?.avoidStyles || null,
       motionClipsGenerated: motionBatchReport?.succeeded || 0,
       motionMockUsed: Boolean(motionBatchReport?.isMock),

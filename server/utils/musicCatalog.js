@@ -1,13 +1,34 @@
 // server/utils/musicCatalog.js
+const {
+  GLOBALS,
+  BASE_PRESET_MODIFIERS,
+  resolveBasePresetKey
+} = require('../config/globals');
 
 // Historial en memoria por `${userId}:${preset}` para rotar sin repetir hasta agotar el pool
 const USER_PRESET_MUSIC_HISTORY = new Map();
 
+const MUSIC_CATALOG_DEFAULTS = {
+  defaultUserId: GLOBALS?.MUSIC_DEFAULTS?.defaultUserId || 'anonymous',
+  defaultPreset: GLOBALS?.MUSIC_DEFAULTS?.defaultPreset || 'default',
+  tracksPerPreset:
+    GLOBALS?.MUSIC_DEFAULTS?.tracksPerPreset ??
+    GLOBALS?.MUSIC_CATALOG_DEFAULTS?.tracksPerPreset ??
+    10,
+  defaultVolume:
+    GLOBALS?.MUSIC_DEFAULTS?.defaultVolume ??
+    GLOBALS?.MUSIC_CATALOG_DEFAULTS?.defaultVolume ??
+    0.2,
+  trackFilePrefix: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.trackFilePrefix || 'track_',
+  trackFileExtension: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.trackFileExtension || '.mp3',
+  fallbackTrackKey: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.fallbackTrackKey || 'default_01'
+};
+
 function buildPresetTracks({
   preset,
   folderName = preset,
-  count = 10,
-  defaultVolume = 0.20,
+  count = MUSIC_CATALOG_DEFAULTS.tracksPerPreset,
+  defaultVolume = MUSIC_CATALOG_DEFAULTS.defaultVolume,
   trackDefs = []
 }) {
   const catalogEntries = {};
@@ -17,11 +38,12 @@ function buildPresetTracks({
     const num = String(i).padStart(2, '0');
     const key = `${preset}_${num}`;
     const def = trackDefs[i - 1] || {};
+    const fileName = `${folderName}/${MUSIC_CATALOG_DEFAULTS.trackFilePrefix}${num}${MUSIC_CATALOG_DEFAULTS.trackFileExtension}`;
 
     catalogEntries[key] = {
       key,
       label: def.label || `${preset} Track ${num}`,
-      fileName: `${folderName}/track_${num}.mp3`,
+      fileName,
       defaultVolume:
         typeof def.defaultVolume === 'number' ? def.defaultVolume : defaultVolume,
       moods: Array.isArray(def.moods) && def.moods.length > 0 ? def.moods : [preset]
@@ -230,14 +252,52 @@ const MUSIC_CATALOG = PRESET_DEFINITIONS.reduce((acc, entry) => {
 
 const PRESET_MUSIC_POOLS = PRESET_DEFINITIONS.reduce((acc, entry) => {
   const sampleKey = entry.poolKeys[0];
-  const presetName = MUSIC_CATALOG[sampleKey]?.fileName?.split('/')[0] || 'default';
+  const presetName =
+    MUSIC_CATALOG[sampleKey]?.fileName?.split('/')[0] ||
+    MUSIC_CATALOG_DEFAULTS.defaultPreset;
   acc[presetName] = entry.poolKeys;
   return acc;
 }, {});
 
-// Aliases por si algún preset llega con otro nombre o hacia una carpeta existente
-if (!PRESET_MUSIC_POOLS.dark_mystery && PRESET_MUSIC_POOLS.cinematic) {
-  PRESET_MUSIC_POOLS.dark_mystery = PRESET_MUSIC_POOLS.cinematic;
+function getKnownPresetKeys() {
+  return [
+    ...Object.keys(GLOBALS?.PRESET_SUBTITLE_STYLES || {}),
+    ...Object.keys(GLOBALS?.SUBTITLE_STYLE_CATALOG || {}),
+    ...Object.keys(BASE_PRESET_MODIFIERS || {})
+  ];
+}
+
+function resolveCatalogPresetKey(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPreset) {
+  const candidate = String(rawPreset || MUSIC_CATALOG_DEFAULTS.defaultPreset)
+    .trim()
+    .toLowerCase();
+
+  if (PRESET_MUSIC_POOLS[candidate]) {
+    return candidate;
+  }
+
+  const aliasTarget = GLOBALS?.PRESET_ALIASES?.[candidate];
+  if (aliasTarget && PRESET_MUSIC_POOLS[aliasTarget]) {
+    return aliasTarget;
+  }
+
+  if (typeof resolveBasePresetKey === 'function') {
+    const baseKey = resolveBasePresetKey(candidate);
+    if (baseKey && PRESET_MUSIC_POOLS[baseKey]) {
+      return baseKey;
+    }
+    const baseAlias = baseKey && GLOBALS?.PRESET_ALIASES?.[baseKey];
+    if (baseAlias && PRESET_MUSIC_POOLS[baseAlias]) {
+      return baseAlias;
+    }
+  }
+
+  const knownKeys = getKnownPresetKeys();
+  if (knownKeys.includes(candidate) && PRESET_MUSIC_POOLS[candidate]) {
+    return candidate;
+  }
+
+  return MUSIC_CATALOG_DEFAULTS.defaultPreset;
 }
 
 function pickRandomItem(items) {
@@ -246,6 +306,7 @@ function pickRandomItem(items) {
 
 function getFallbackTrack() {
   return (
+    MUSIC_CATALOG[MUSIC_CATALOG_DEFAULTS.fallbackTrackKey] ||
     MUSIC_CATALOG.default_01 ||
     MUSIC_CATALOG.educational_01 ||
     Object.values(MUSIC_CATALOG)[0]
@@ -253,8 +314,8 @@ function getFallbackTrack() {
 }
 
 function selectTrackForUserAndPreset({
-  userId = 'anonymous',
-  preset = 'default',
+  userId = MUSIC_CATALOG_DEFAULTS.defaultUserId,
+  preset = MUSIC_CATALOG_DEFAULTS.defaultPreset,
   explicitTrack,
   mood = '',
   tone = ''
@@ -267,7 +328,11 @@ function selectTrackForUserAndPreset({
     };
   }
 
-  const poolKeys = PRESET_MUSIC_POOLS[preset] || PRESET_MUSIC_POOLS.default;
+  const resolvedPreset = resolveCatalogPresetKey(preset);
+  const poolKeys =
+    PRESET_MUSIC_POOLS[resolvedPreset] ||
+    PRESET_MUSIC_POOLS[MUSIC_CATALOG_DEFAULTS.defaultPreset] ||
+    [];
   let candidates = poolKeys.map((key) => MUSIC_CATALOG[key]).filter(Boolean);
 
   if (candidates.length === 0) {
@@ -282,7 +347,8 @@ function selectTrackForUserAndPreset({
     : [];
 
   const activePool = moodMatched.length > 0 ? moodMatched : candidates;
-  const historyKey = `${String(userId || 'anonymous')}:${preset}`;
+  const safeUserId = String(userId || MUSIC_CATALOG_DEFAULTS.defaultUserId);
+  const historyKey = `${safeUserId}:${resolvedPreset}`;
 
   let state = USER_PRESET_MUSIC_HISTORY.get(historyKey);
   if (!state) {
@@ -293,7 +359,7 @@ function selectTrackForUserAndPreset({
   let available = activePool.filter((item) => !state.usedKeys.has(item.key));
   let cycleReset = false;
 
-  // Al completar las pistas disponibles en el ciclo (p.ej. 10/10), resetea para iniciar un nuevo ciclo
+  // Al completar las pistas disponibles en el ciclo, resetea para iniciar un nuevo ciclo
   if (available.length === 0) {
     state.usedKeys.clear();
     cycleReset = true;

@@ -2,7 +2,14 @@
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
-const { GLOBALS, resolveAiModelId, resolveVoiceModelId } = require('../config/globals');
+const {
+  GLOBALS,
+  PLAN_POLICIES,
+  PLAN_PRESET_POLICIES,
+  NARRATION_DEFAULTS,
+  resolveAiModelId,
+  resolveVoiceModelId
+} = require('../config/globals');
 const { normalizeKey, resolvePlanPolicy } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { generateStructuredScript } = require('./llmService');
@@ -13,9 +20,29 @@ const { renderFinalVideo } = require('./renderService');
 const { initJobUsage, recordStepUsage, getJobUsage, buildApiUsageBreakdown } = require('./usageCostService');
 const Video = require('../models/Video');
 const { buildJobSettings } = require('../config/params/buildJobSettings');
+const { validateJobAgainstPlanPolicy } = require('../config/params/validateJobAgainstPlanPolicy');
 
+const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
+const DEFAULT_PRESET_POLICY = PLAN_PRESET_POLICIES?.free_trial || {};
+const DEFAULT_NARRATION = NARRATION_DEFAULTS || {
+  defaultContentPurpose: 'general_narration',
+  openingMaxSeconds: 4,
+  defaultTone: 'engaging',
+  defaultFps: 30,
+  watermark: {
+    text: 'Power by Cempa.ai',
+    position: 'top_right'
+  }
+};
 
-const ALLOWED_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
+const ALLOWED_ASPECT_RATIOS = new Set(
+  Array.from(
+    new Set([
+      ...(DEFAULT_PLAN_POLICY.allowedAspectRatios || ['9:16']),
+      ...Object.values(PLAN_POLICIES || {}).flatMap((p) => p.allowedAspectRatios || [])
+    ])
+  )
+);
 
 function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
@@ -24,6 +51,14 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   const meta = payload?.meta || {};
   const userInputs = payload?.userInputs || {};
   const videoConfig = payload?.videoConfig || {};
+  const defaultAspect = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16';
+  const defaultRes = DEFAULT_PLAN_POLICY.defaultResolution || '720p';
+  const defaultStyle =
+    (Array.isArray(DEFAULT_PLAN_POLICY.allowedVisualStyles) &&
+      DEFAULT_PLAN_POLICY.allowedVisualStyles[0]) ||
+    'minimalist_flat';
+  const defaultMedia = DEFAULT_PLAN_POLICY.defaultMediaMode || 'static_only';
+
   return {
     meta: {
       userPlan: meta.userPlan || 'free_trial',
@@ -31,15 +66,29 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
     },
     preset: {
       key: meta.preset || userInputs.preset || videoConfig.preset || 'default',
-      activeVariant: meta.presetVariant || userInputs.presetVariant || videoConfig.presetVariant || null
+      activeVariant:
+        meta.presetVariant || userInputs.presetVariant || videoConfig.presetVariant || null
     },
     format: {
-      aspectRatio: videoConfig.aspectRatio || userInputs.aspectRatio || meta.aspectRatio || '9:16',
-      resolution: videoConfig.resolution || userInputs.resolution || '1080p'
+      aspectRatio:
+        videoConfig.aspectRatio || userInputs.aspectRatio || meta.aspectRatio || defaultAspect,
+      resolution: videoConfig.resolution || userInputs.resolution || defaultRes
     },
     visualFormat: {
-      style: { key: videoConfig.visualStyle || userInputs.visualStyle || meta.visualStyle || 'realistic' },
-      mediaMode: { key: videoConfig.mediaMode || userInputs.mediaMode || meta.mediaMode || 'static_only' }
+      style: {
+        key:
+          videoConfig.visualStyle ||
+          userInputs.visualStyle ||
+          meta.visualStyle ||
+          defaultStyle
+      },
+      mediaMode: {
+        key:
+          videoConfig.mediaMode ||
+          userInputs.mediaMode ||
+          meta.mediaMode ||
+          defaultMedia
+      }
     },
     voiceAndScript: {}
   };
@@ -75,7 +124,7 @@ function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
   };
 }
 
-function normalizeAspectRatio(rawRatio, fallback = '9:16') {
+function normalizeAspectRatio(rawRatio, fallback = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16') {
   const candidate = String(rawRatio || '').trim();
   if (ALLOWED_ASPECT_RATIOS.has(candidate)) {
     return candidate;
@@ -179,6 +228,86 @@ function sanitizeVideoPersistencePayload(rawUpdate = {}) {
   return sanitized;
 }
 
+function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrides = {}) {
+  const basePrev = prevPayload && typeof prevPayload === 'object' ? prevPayload : {};
+  const rawStep =
+    stepResult?.payload && typeof stepResult.payload === 'object'
+      ? { ...stepResult, ...stepResult.payload }
+      : stepResult && typeof stepResult === 'object'
+        ? stepResult
+        : {};
+
+  const rawScenes =
+    rawStep?.llmDirective?.structuredScript?.scenes ||
+    rawStep?.structuredScript?.scenes ||
+    (Array.isArray(rawStep?.scenes) ? rawStep.scenes : null) ||
+    basePrev?.llmDirective?.structuredScript?.scenes ||
+    basePrev?.scenes ||
+    [];
+
+  const rawImagesList =
+    rawStep?.visual?.images ||
+    rawStep?.visual?.scenes ||
+    rawStep?.images ||
+    [];
+
+  const normalizedScenes = rawScenes.map((sc, idx) => {
+    const matchedImg =
+      rawImagesList.find((img) => img?.sceneNumber === sc?.sceneNumber) ||
+      rawImagesList[idx] ||
+      null;
+
+    const resolvedImageUrl =
+      sc?.visual?.imageUrl ||
+      sc?.visual?.url ||
+      sc?.imageUrl ||
+      matchedImg?.imageUrl ||
+      matchedImg?.url ||
+      null;
+
+    return {
+      ...sc,
+      ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
+      visual: {
+        ...(sc?.visual || {}),
+        ...(resolvedImageUrl
+          ? {
+            imageUrl: sc?.visual?.imageUrl || resolvedImageUrl,
+            url: sc?.visual?.url || resolvedImageUrl
+          }
+          : {})
+      }
+    };
+  });
+
+  const baseScript =
+    rawStep?.llmDirective?.structuredScript ||
+    rawStep?.structuredScript ||
+    basePrev?.llmDirective?.structuredScript ||
+    basePrev?.structuredScript ||
+    null;
+
+  const merged = {
+    ...basePrev,
+    ...rawStep,
+    settings: basePrev.settings || rawStep.settings,
+    ...(baseScript
+      ? {
+        llmDirective: {
+          ...(basePrev.llmDirective || {}),
+          ...(rawStep.llmDirective || {}),
+          structuredScript: {
+            ...baseScript,
+            scenes: normalizedScenes
+          }
+        }
+      }
+      : {})
+  };
+
+  return ensureResolvedParams(merged, adminOverrides);
+}
+
 async function runCompletePipeline(masterPayload = {}) {
   const rawInput =
     masterPayload && typeof masterPayload === 'object' ? masterPayload : {};
@@ -202,17 +331,39 @@ async function runCompletePipeline(masterPayload = {}) {
       GLOBALS.PRODUCTS,
       'studio_lite'
     );
-  const normalizedPreset = resolvedParams?.preset?.key || 'default';
-  const normalizedVisualStyle = resolvedParams?.visualFormat?.style?.key || 'realistic';
-  const normalizedMediaMode = resolvedParams?.visualFormat?.mediaMode?.key || 'static_only';
   const planPolicy = resolvePlanPolicy(normalizedPlan);
 
+  const {
+    settings: jobSettings,
+    capabilities: jobCapabilities,
+    diagnostics: jobDiagnostics
+  } = buildJobSettings(rawInput, planPolicy);
+
+  const normalizedPreset = jobSettings?.presetKey || resolvedParams?.preset?.key || 'default';
+  const normalizedVisualStyle =
+    jobSettings?.visualStyle || resolvedParams?.visualFormat?.style?.key || 'minimalist_flat';
+  const normalizedMediaMode =
+    jobSettings?.mediaMode || resolvedParams?.visualFormat?.mediaMode?.key || 'static_only';
+
   const resolvedAspectRatio = normalizeAspectRatio(
+    jobSettings?.aspectRatio ||
     resolvedParams?.format?.aspectRatio ||
     normalizedBase?.videoConfig?.aspectRatio ||
     planPolicy?.defaultAspectRatio ||
     '9:16'
   );
+
+  const resolvedLlmModelId = resolveAiModelId('llm', {
+    explicitModelId: normalizedBase?.llmConfig?.modelId || null,
+    preset: normalizedPreset,
+    userPlan: normalizedPlan
+  });
+
+  const resolvedImageModelId = resolveAiModelId('image', {
+    explicitModelId: normalizedBase?.visualConfig?.imageModelId || null,
+    preset: normalizedPreset,
+    userPlan: normalizedPlan
+  });
 
   const defaultVoiceModelId =
     resolvedParams?.voiceAndScript?.voice?.modelId ||
@@ -233,14 +384,10 @@ async function runCompletePipeline(masterPayload = {}) {
         null,
       preset: normalizedPreset,
       userPlan: normalizedPlan
-    }) ||
-    GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
-    process.env.GEMINI_MOTION_IMAGE_MODEL ||
-    ''
+    }) || ''
   )
     .trim()
     .replace(/^models\//, '');
-
 
   let currentPayload = {
     ...normalizedBase,
@@ -251,6 +398,8 @@ async function runCompletePipeline(masterPayload = {}) {
       userPlan: normalizedPlan,
       product: normalizedProduct,
       preset: normalizedPreset,
+      presetCategory: jobSettings.presetCategory,
+      presetVariant: jobSettings.presetVariant,
       visualStyle: normalizedVisualStyle,
       mediaMode: normalizedMediaMode,
       aspectRatio: resolvedAspectRatio
@@ -258,6 +407,8 @@ async function runCompletePipeline(masterPayload = {}) {
     videoConfig: {
       ...(normalizedBase.videoConfig || {}),
       aspectRatio: resolvedAspectRatio,
+      resolution: jobSettings.resolution,
+      fps: jobSettings.fps,
       visualStyle: normalizedVisualStyle,
       mediaMode: normalizedMediaMode
     },
@@ -265,23 +416,7 @@ async function runCompletePipeline(masterPayload = {}) {
       ...(normalizedBase.voiceConfig || {}),
       modelId: defaultVoiceModelId
     },
-    resolvedParams
-  };
-
-  initJobUsage(jobId, {
-    userId: currentPayload?.meta?.userId || currentPayload?.userId || null,
-    userPlan: normalizedPlan,
-    product: normalizedProduct
-  });
-
-  const {
-    settings: jobSettings,
-    capabilities: jobCapabilities,
-    diagnostics: jobDiagnostics
-  } = buildJobSettings(rawInput, planPolicy);
-
-  currentPayload = {
-    ...currentPayload,
+    resolvedParams,
     settings: jobSettings,
     capabilities: jobCapabilities,
     mode: jobSettings.mode,
@@ -290,6 +425,41 @@ async function runCompletePipeline(masterPayload = {}) {
     narration: jobSettings.narration,
     targetDurationSeconds: jobSettings.durationSeconds
   };
+
+  initJobUsage(jobId, {
+    userId: currentPayload?.meta?.userId || currentPayload?.userId || null,
+    userPlan: normalizedPlan,
+    product: normalizedProduct
+  });
+
+  const planGuard = validateJobAgainstPlanPolicy({
+    settings: jobSettings,
+    capabilities: jobCapabilities,
+    planPolicy,
+    rawInput
+  });
+
+  if (!planGuard.valid) {
+    const guardMessage = `[PlanGuard Blocked] Job ${jobId} violated plan "${planGuard.plan}" policy: ${planGuard.violations
+      .map((v) => `${v.field} (${v.reason})`)
+      .join('; ')}`;
+
+    jobDiagnostics.errors = [
+      ...(Array.isArray(jobDiagnostics.errors) ? jobDiagnostics.errors : []),
+      ...planGuard.violations.map((v) => v.reason)
+    ];
+
+    console.error(`🛑 ${guardMessage}`);
+
+    const err = new Error(guardMessage);
+    err.code = 'PLAN_POLICY_VIOLATION';
+    err.statusCode = 403;
+    err.jobId = jobId;
+    err.plan = planGuard.plan;
+    err.violations = planGuard.violations;
+    err.diagnostics = jobDiagnostics;
+    throw err;
+  }
 
   console.log(
     `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
@@ -326,8 +496,8 @@ async function runCompletePipeline(masterPayload = {}) {
     (Number(usageMeta.inputTokens || 0) + Number(usageMeta.outputTokens || 0))
   );
   recordStepUsage(jobId, 'script_generation', {
-    provider: currentPayload?.llmDirective?.provider || 'google-gemini',
-    model: currentPayload?.llmDirective?.model || 'gemini-3.8-flash',
+    provider: currentPayload?.llmDirective?.provider || GLOBALS?.AI_MODELS?.llm?.provider || 'google-gemini',
+    model: currentPayload?.llmDirective?.model || resolvedLlmModelId,
     llmTokens: Number.isFinite(scriptTokens) ? scriptTokens : 0,
     inputTokens: Number(usageMeta.inputTokens || 0),
     outputTokens: Number(usageMeta.outputTokens || 0),
@@ -335,94 +505,7 @@ async function runCompletePipeline(masterPayload = {}) {
     latencyMs: Date.now() - llmStart
   });
 
-  currentPayload = {
-    ...currentPayload,
-    settings: jobSettings,
-    voiceId: jobSettings.voiceId || currentPayload.voiceId,
-    language: jobSettings.language || currentPayload.language
-  };
-
-  function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrides = {}) {
-    const basePrev = prevPayload && typeof prevPayload === 'object' ? prevPayload : {};
-    const rawStep =
-      stepResult?.payload && typeof stepResult.payload === 'object'
-        ? { ...stepResult, ...stepResult.payload }
-        : stepResult && typeof stepResult === 'object'
-          ? stepResult
-          : {};
-
-    const rawScenes =
-      rawStep?.llmDirective?.structuredScript?.scenes ||
-      rawStep?.structuredScript?.scenes ||
-      (Array.isArray(rawStep?.scenes) ? rawStep.scenes : null) ||
-      basePrev?.llmDirective?.structuredScript?.scenes ||
-      basePrev?.scenes ||
-      [];
-
-    const rawImagesList =
-      rawStep?.visual?.images ||
-      rawStep?.visual?.scenes ||
-      rawStep?.images ||
-      [];
-
-    const normalizedScenes = rawScenes.map((sc, idx) => {
-      const matchedImg =
-        rawImagesList.find((img) => img?.sceneNumber === sc?.sceneNumber) ||
-        rawImagesList[idx] ||
-        null;
-
-      const resolvedImageUrl =
-        sc?.visual?.imageUrl ||
-        sc?.visual?.url ||
-        sc?.imageUrl ||
-        matchedImg?.imageUrl ||
-        matchedImg?.url ||
-        null;
-
-      return {
-        ...sc,
-        ...(resolvedImageUrl ? { imageUrl: resolvedImageUrl } : {}),
-        visual: {
-          ...(sc?.visual || {}),
-          ...(resolvedImageUrl
-            ? {
-              imageUrl: sc?.visual?.imageUrl || resolvedImageUrl,
-              url: sc?.visual?.url || resolvedImageUrl
-            }
-            : {})
-        }
-      };
-    });
-
-    const baseScript =
-      rawStep?.llmDirective?.structuredScript ||
-      rawStep?.structuredScript ||
-      basePrev?.llmDirective?.structuredScript ||
-      basePrev?.structuredScript ||
-      null;
-
-    const merged = {
-      ...basePrev,
-      ...rawStep,
-      settings: basePrev.settings || rawStep.settings,
-      ...(baseScript
-        ? {
-          llmDirective: {
-            ...(basePrev.llmDirective || {}),
-            ...(rawStep.llmDirective || {}),
-            structuredScript: {
-              ...baseScript,
-              scenes: normalizedScenes
-            }
-          }
-        }
-        : {})
-    };
-
-    return ensureResolvedParams(merged, adminOverrides);
-  }
-
-  // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs (preservando etiquetas en spokenText)
+  // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs
   console.log(`2️⃣ Ejecutando ElevenLabs (Síntesis de voz)...`);
   const audioStart = Date.now();
   currentPayload = mergePipelineStepResult(
@@ -439,7 +522,7 @@ async function runCompletePipeline(masterPayload = {}) {
     0
   );
   recordStepUsage(jobId, 'audio_synthesis', {
-    provider: 'elevenlabs',
+    provider: GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs',
     model:
       currentPayload?.voice?.modelId ||
       currentPayload?.llmDirective?.voiceModelId ||
@@ -456,6 +539,7 @@ async function runCompletePipeline(masterPayload = {}) {
     mediaMode: jobSettings.mediaMode
   };
 
+  // 3. Paso Visual: Generar imágenes y movimiento
   console.log(`3️⃣ Ejecutando Gemini (Generación de visuales y movimiento)...`);
   const visualStart = Date.now();
   currentPayload = mergePipelineStepResult(
@@ -469,8 +553,8 @@ async function runCompletePipeline(masterPayload = {}) {
     currentPayload?.scenes ||
     [];
   recordStepUsage(jobId, 'visual_generation', {
-    provider: 'google-gemini',
-    model: currentPayload?.visual?.provider || 'gemini-2.5-flash-image',
+    provider: GLOBALS?.AI_MODELS?.image?.provider || 'google-gemini',
+    model: currentPayload?.visual?.model || resolvedImageModelId,
     imagesGenerated: visualScenes.length,
     latencyMs: Date.now() - visualStart
   });
@@ -479,7 +563,9 @@ async function runCompletePipeline(masterPayload = {}) {
   const motionClipsCount = Number(currentPayload?.visual?.motionClipsGenerated || 0);
   if (motionClipsCount > 0 && motionSummary) {
     recordStepUsage(jobId, 'motion_generation', {
-      provider: currentPayload?.visual?.motionMockUsed ? 'mock-motion-cache' : 'google-gemini',
+      provider: currentPayload?.visual?.motionMockUsed
+        ? 'mock-motion-cache'
+        : GLOBALS?.AI_MODELS?.motion?.provider || 'google-gemini',
       model: currentPayload?.visual?.motionMockUsed
         ? 'mock-motion-cache'
         : currentPayload?.visual?.motionModel || resolvedMotionModelId,
@@ -492,9 +578,7 @@ async function runCompletePipeline(masterPayload = {}) {
     });
   }
 
-
-
-  // 3.5 Paso opcional de Generación de Video Base (si existe servicio de video y aún no hay video.videoUrl)
+  // 3.5 Paso opcional de Generación de Video Base
   currentPayload = syncVideoUrlIntoPayload(currentPayload, null, adminOverrides);
   const optionalVideoFn = resolveOptionalVideoService();
   if (!currentPayload?.video?.videoUrl && typeof optionalVideoFn === 'function') {
@@ -536,7 +620,7 @@ async function runCompletePipeline(masterPayload = {}) {
     });
   }
 
-  // 5. Paso de FFmpeg: Ensamblaje final de video con movimiento, subtítulos limpios y buffer final
+  // 5. Paso de FFmpeg: Renderizado de video final
   console.log(`5️⃣ Ejecutando FFmpeg (Renderizado de video final)...`);
   const renderStart = Date.now();
   let renderResult = await renderFinalVideo(currentPayload);
@@ -555,14 +639,18 @@ async function runCompletePipeline(masterPayload = {}) {
   const estimatedRenderSeconds = Math.max(0, scriptDuration + endingBuffer);
   recordStepUsage(jobId, 'video_render', {
     provider: 'ffmpeg',
-    model: renderResult?.resolution || currentPayload?.resolvedParams?.format?.resolution || '1080p',
+    model:
+      renderResult?.resolution ||
+      currentPayload?.resolvedParams?.format?.resolution ||
+      jobSettings.resolution ||
+      DEFAULT_PLAN_POLICY.defaultResolution ||
+      '720p',
     videoClipsGenerated: visualScenes.length,
     renderDurationSeconds: estimatedRenderSeconds,
     latencyMs: Date.now() - renderStart,
     estimatedCostUsd: 0
   });
 
-  // Inyectar resultados del render al payload final
   const { payload: _omitRenderPayload, ...cleanRenderResult } = renderResult || {};
   currentPayload.renderResult = cleanRenderResult;
   if (renderResult?.payload && typeof renderResult.payload === 'object') {
@@ -625,6 +713,7 @@ async function runCompletePipeline(masterPayload = {}) {
       latencyMs: Date.now() - musicPostStart
     });
   }
+
   function buildCanonicalJobDocument({
     jobId,
     rawInput = {},
@@ -635,6 +724,8 @@ async function runCompletePipeline(masterPayload = {}) {
     normalizedPlan = 'free_trial',
     normalizedProduct = 'studio_lite',
     resolvedAspectRatio = '9:16',
+    resolvedLlmModelId = null,
+    resolvedImageModelId = null,
     defaultVoiceModelId = null,
     resolvedMotionModelId = '',
     renderResult = {},
@@ -669,25 +760,33 @@ async function runCompletePipeline(masterPayload = {}) {
       currentPayload?.scenes ||
       [];
 
-    const scriptProvider = currentPayload?.llmDirective?.provider || 'google-gemini';
-    const scriptModel = currentPayload?.llmDirective?.model || 'gemini-3.8-flash';
+    const scriptProvider =
+      currentPayload?.llmDirective?.provider ||
+      GLOBALS?.AI_MODELS?.llm?.provider ||
+      'google-gemini';
+    const scriptModel =
+      currentPayload?.llmDirective?.model ||
+      resolvedLlmModelId ||
+      resolveAiModelId('llm', { userPlan: normalizedPlan });
 
-    const voiceProvider = 'elevenlabs';
+    const voiceProvider = GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs';
     const voiceModel =
       currentPayload?.voice?.modelId ||
       currentPayload?.llmDirective?.voiceModelId ||
       defaultVoiceModelId ||
-      'eleven_v3';
+      resolveVoiceModelId({ userPlan: normalizedPlan });
 
-    const imageProvider = 'google-gemini';
+    const imageProvider = GLOBALS?.AI_MODELS?.image?.provider || 'google-gemini';
     const imageModel =
-      currentPayload?.visual?.provider || 'gemini-2.5-flash-image';
+      currentPayload?.visual?.model ||
+      resolvedImageModelId ||
+      resolveAiModelId('image', { userPlan: normalizedPlan });
 
     const motionModel =
       currentPayload?.visual?.motionModel || resolvedMotionModelId || null;
     const motionProvider = currentPayload?.visual?.motionMockUsed
       ? 'mock-motion-cache'
-      : 'google-gemini';
+      : GLOBALS?.AI_MODELS?.motion?.provider || 'google-gemini';
 
     const musicTrackKey = currentPayload?.music?.trackKey || null;
     const musicApplied = Boolean(
@@ -699,6 +798,7 @@ async function runCompletePipeline(masterPayload = {}) {
       renderResult?.resolution ||
       currentPayload?.video?.resolution ||
       jobSettings?.resolution ||
+      DEFAULT_PLAN_POLICY.defaultResolution ||
       '720p';
 
     const sceneAssets = scenes.map((sc) => {
@@ -714,7 +814,7 @@ async function runCompletePipeline(masterPayload = {}) {
         ? {
           ...sc.visual,
           provider: sc.visual.provider || imageProvider,
-          model: sc.visual.model || sc.visual.provider || imageModel
+          model: sc.visual.model || imageModel
         }
         : null;
 
@@ -783,7 +883,6 @@ async function runCompletePipeline(masterPayload = {}) {
       videoUrl: finalVideoUrl,
       createdAt: new Date(),
 
-
       job: {
         id: jobId,
         status: 'completed',
@@ -796,8 +895,15 @@ async function runCompletePipeline(masterPayload = {}) {
       versioning: {
         schemaVersion: '12-block-v1',
         pipelineVersion: currentPayload?.versioning?.pipelineVersion || '2026.11',
-        presetCategory: jobSettings?.presetCategory || 'educational_and_explanatory',
-        preset: jobSettings?.presetKey || jobSettings?.preset || currentPayload?.meta?.preset || 'default',
+        presetCategory:
+          jobSettings?.presetCategory ||
+          DEFAULT_PRESET_POLICY.defaultCategory ||
+          'educational_and_explanatory',
+        preset:
+          jobSettings?.presetKey ||
+          jobSettings?.preset ||
+          currentPayload?.meta?.preset ||
+          'default',
         presetVariant:
           jobSettings?.presetVariant ??
           renderResult?.presetVariant ??
@@ -821,7 +927,6 @@ async function runCompletePipeline(masterPayload = {}) {
           rawInput?.email ||
           null
       },
-
 
       settings: {
         ...jobSettings,
@@ -881,10 +986,18 @@ async function runCompletePipeline(masterPayload = {}) {
         fileName: finalVideoFileName,
         width: jobSettings?.width || currentPayload?.video?.width || null,
         height: jobSettings?.height || currentPayload?.video?.height || null,
-        fps: jobSettings?.fps || currentPayload?.video?.fps || 30,
+        fps:
+          jobSettings?.fps ||
+          currentPayload?.video?.fps ||
+          DEFAULT_NARRATION.defaultFps ||
+          30,
         aspectRatio: resolvedAspectRatio,
-        subtitlesEnabled: Boolean(jobSettings?.subtitles?.enabled ?? renderResult?.subtitlesEnabled),
-        watermarkEnabled: Boolean(jobSettings?.watermark?.enabled ?? renderResult?.watermark)
+        subtitlesEnabled: Boolean(
+          jobSettings?.subtitles?.enabled ?? renderResult?.subtitlesEnabled
+        ),
+        watermarkEnabled: Boolean(
+          jobSettings?.watermark?.enabled ?? renderResult?.watermark
+        )
       },
 
       audit: {
@@ -897,7 +1010,6 @@ async function runCompletePipeline(masterPayload = {}) {
     };
   }
 
-  // Paso de Persistencia Final: Guardar proyecto completo en MongoDB Atlas (12 bloques canónicos)
   console.log(`💾 Guardando proyecto finalizado en MongoDB Atlas...`);
   const jobUsage = getJobUsage(jobId);
   const usageCostByApi = jobUsage ? buildApiUsageBreakdown(jobUsage) : null;
@@ -920,6 +1032,8 @@ async function runCompletePipeline(masterPayload = {}) {
       normalizedPlan,
       normalizedProduct,
       resolvedAspectRatio: finalAspectRatio,
+      resolvedLlmModelId,
+      resolvedImageModelId,
       defaultVoiceModelId,
       resolvedMotionModelId,
       renderResult,
@@ -938,7 +1052,6 @@ async function runCompletePipeline(masterPayload = {}) {
     `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
   );
   return savedProject;
-
 }
 
 module.exports = {

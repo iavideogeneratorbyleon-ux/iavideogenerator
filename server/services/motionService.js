@@ -3,7 +3,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { GoogleGenAI } = require('@google/genai');
-const { GLOBALS, resolveAiModelId } = require('../config/globals');
+const { GLOBALS, PLAN_POLICIES, resolveAiModelId } = require('../config/globals');
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -12,6 +12,22 @@ const ai = new GoogleGenAI({
 
 const VIDEO_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'videos');
 const MOCK_VIDEO_DIR = path.join(__dirname, '..', 'public', 'mock-videos');
+const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
+
+const MOTION_DEFAULTS = GLOBALS?.MOTION_DEFAULTS || {
+  defaultAspectRatio: DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16',
+  defaultConcurrency: 2,
+  minConcurrency: 1,
+  maxConcurrency: 4,
+  defaultMaxRetries: 1,
+  retryDelayMs: 2000,
+  pricingPer1M: {
+    inputTextImage: 0.30,
+    outputTextThought: 2.50,
+    outputVideo: 5.00
+  }
+};
+
 const DEFAULT_MOTION_MODEL =
   GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
@@ -24,9 +40,17 @@ const DEFAULT_MOTION_MODEL =
 });
 
 const PRICING_PER_1M = {
-  inputTextImage: Number(process.env.GEMINI_OMNI_INPUT_PER_1M || 0.30),
-  outputTextThought: Number(process.env.GEMINI_OMNI_OUTPUT_TEXT_PER_1M || 2.50),
-  outputVideo: Number(process.env.GEMINI_OMNI_OUTPUT_VIDEO_PER_1M || 5.00)
+  inputTextImage: Number(
+    process.env.GEMINI_OMNI_INPUT_PER_1M || MOTION_DEFAULTS.pricingPer1M.inputTextImage
+  ),
+  outputTextThought: Number(
+    process.env.GEMINI_OMNI_OUTPUT_TEXT_PER_1M ||
+      MOTION_DEFAULTS.pricingPer1M.outputTextThought
+  ),
+  outputVideo: Number(
+    process.env.GEMINI_OMNI_OUTPUT_VIDEO_PER_1M ||
+      MOTION_DEFAULTS.pricingPer1M.outputVideo
+  )
 };
 
 function resolveMotionModelId({ explicitModelId = null, preset = null, userPlan = null } = {}) {
@@ -53,6 +77,23 @@ function resolveMimeType(filePath) {
   if (ext === '.png') return 'image/png';
   if (ext === '.webp') return 'image/webp';
   return 'image/jpeg';
+}
+
+function isIdentityBlockError(err) {
+  const msg = String(err?.message || err || '').toLowerCase();
+  return (
+    msg.includes('input blocked') ||
+    msg.includes("real people's names") ||
+    msg.includes('likenesses')
+  );
+}
+
+function buildSafeCameraFallbackPrompt(aspectRatio = '16:9') {
+  return (
+    `Animate this ${aspectRatio} illustration with a gentle slow camera push-in, ` +
+    `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
+    `Preserve the exact visual composition and art style of the input image. No text overlays.`
+  );
 }
 
 function calculateUsageAndCost(usage = {}) {
@@ -184,13 +225,13 @@ function findAvailableMockClips() {
 async function generateMockMotionClip({
   jobId,
   sceneNumber,
-  aspectRatio = '9:16',
+  aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
   motionPrompt = ''
 }) {
   const mockPool = findAvailableMockClips();
   if (!mockPool.length) {
     throw new Error(
-      'USE_MOCK_MOTION=true está activo pero no hay clips .mp4 de muestra en server/public/mock-videos ni en MOCK_MOTION_SOURCE_DIR.'
+      `USE_MOCK_MOTION=true está activo pero no hay clips .mp4 de muestra en ${MOCK_VIDEO_DIR} ni en MOCK_MOTION_SOURCE_DIR.`
     );
   }
 
@@ -224,14 +265,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function generateMotionClipFromImage({
   imagePath,
   motionPrompt,
-  aspectRatio = '9:16',
+  aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
   jobId,
   sceneNumber,
   modelId = null,
   preset = null,
   userPlan = null,
-  maxRetries = 1,
-  retryDelayMs = 2000
+  maxRetries = MOTION_DEFAULTS.defaultMaxRetries,
+  retryDelayMs = MOTION_DEFAULTS.retryDelayMs
 }) {
   if (isMockMotionEnabled()) {
     return generateMockMotionClip({
@@ -246,7 +287,9 @@ async function generateMotionClipFromImage({
     throw new Error('Falta GEMINI_API_KEY en el entorno.');
   }
   if (!imagePath || !fs.existsSync(imagePath)) {
-    throw new Error(`No existe la imagen base en disco para animar la escena ${sceneNumber}: ${imagePath}`);
+    throw new Error(
+      `No existe la imagen base en disco para animar la escena ${sceneNumber}: ${imagePath}`
+    );
   }
 
   const cleanModel = resolveMotionModelId({
@@ -260,8 +303,11 @@ async function generateMotionClipFromImage({
   const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
   const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
 
+  let activeMotionPrompt = motionPrompt;
+  const effectiveMaxRetries = Math.max(1, Number(maxRetries) || 0);
+
   let lastError;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+  for (let attempt = 0; attempt <= effectiveMaxRetries; attempt++) {
     try {
       if (attempt === 0) {
         console.log(
@@ -269,7 +315,7 @@ async function generateMotionClipFromImage({
         );
       } else {
         console.log(
-          `   🔁 [${cleanModel}] Reintento ${attempt}/${maxRetries} motion_image escena ${sceneNumber}...`
+          `   🔁 [${cleanModel}] Reintento ${attempt}/${effectiveMaxRetries} motion_image escena ${sceneNumber}...`
         );
       }
 
@@ -283,7 +329,7 @@ async function generateMotionClipFromImage({
           },
           {
             type: 'text',
-            text: motionPrompt
+            text: activeMotionPrompt
           }
         ],
         response_modalities: ['video']
@@ -303,7 +349,9 @@ async function generateMotionClipFromImage({
           headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY }
         });
         if (!res.ok) {
-          throw new Error(`Error al descargar video desde URI (${res.status}) en escena ${sceneNumber}.`);
+          throw new Error(
+            `Error al descargar video desde URI (${res.status}) en escena ${sceneNumber}.`
+          );
         }
         const buffer = Buffer.from(await res.arrayBuffer());
         fs.writeFileSync(filePath, buffer);
@@ -324,13 +372,19 @@ async function generateMotionClipFromImage({
         model: cleanModel,
         interactionId: response?.id || null,
         aspectRatio,
-        motionPromptUsed: motionPrompt,
+        motionPromptUsed: activeMotionPrompt,
         isMock: false,
         usageCost
       };
     } catch (err) {
       lastError = err;
-      if (attempt < maxRetries) {
+      if (isIdentityBlockError(err)) {
+        console.warn(
+          `   🛡️ [${cleanModel}] Escena ${sceneNumber} bloqueada por referencia/nombre real; cambiando a prompt seguro de cámara...`
+        );
+        activeMotionPrompt = buildSafeCameraFallbackPrompt(aspectRatio);
+      }
+      if (attempt < effectiveMaxRetries) {
         await sleep(retryDelayMs * (attempt + 1));
       }
     }
@@ -342,9 +396,11 @@ async function generateMotionClipFromImage({
 async function generateMotionBatch({
   jobId,
   scenes = [],
-  aspectRatio = '9:16',
-  concurrency = Number(process.env.MOTION_CONCURRENCY || 2),
-  maxRetries = 1,
+  aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
+  concurrency = Number(
+    process.env.MOTION_CONCURRENCY || MOTION_DEFAULTS.defaultConcurrency
+  ),
+  maxRetries = MOTION_DEFAULTS.defaultMaxRetries,
   modelId = null,
   preset = null,
   userPlan = null
@@ -372,7 +428,13 @@ async function generateMotionBatch({
     userPlan
   });
 
-  const safeConcurrency = Math.max(1, Math.min(Number(concurrency) || 2, 4));
+  const safeConcurrency = Math.max(
+    MOTION_DEFAULTS.minConcurrency,
+    Math.min(
+      Number(concurrency) || MOTION_DEFAULTS.defaultConcurrency,
+      MOTION_DEFAULTS.maxConcurrency
+    )
+  );
   const results = new Array(scenes.length);
   let cursor = 0;
   const startedAt = Date.now();

@@ -1,5 +1,32 @@
 // server/config/params/visualFormatParams.js
-const VISUAL_STYLE_ALIASES = {
+const {
+  GLOBALS,
+  VISUAL_STYLES: GLOBAL_VISUAL_STYLES,
+  VISUAL_MEDIA_MODES: GLOBAL_VISUAL_MEDIA_MODES,
+  RENDER_DEFAULTS
+} = require('../globals');
+
+const GLOBAL_VISUAL_DEFAULTS =
+  GLOBALS && typeof GLOBALS.VISUAL_FORMAT_DEFAULTS === 'object'
+    ? GLOBALS.VISUAL_FORMAT_DEFAULTS
+    : {};
+
+const VISUAL_FORMAT_DEFAULTS = {
+  defaultVisualStyle:
+    GLOBAL_VISUAL_DEFAULTS.defaultVisualStyle ||
+    RENDER_DEFAULTS?.defaultVisualStyle ||
+    'realistic',
+  defaultMediaMode:
+    GLOBAL_VISUAL_DEFAULTS.defaultMediaMode ||
+    RENDER_DEFAULTS?.defaultMediaMode ||
+    'static_only',
+  defaultSceneRole: GLOBAL_VISUAL_DEFAULTS.defaultSceneRole || 'body',
+  staticMediaType: GLOBAL_VISUAL_DEFAULTS.staticMediaType || 'static_image',
+  motionMediaType: GLOBAL_VISUAL_DEFAULTS.motionMediaType || 'motion_image',
+  videoClipMediaType: GLOBAL_VISUAL_DEFAULTS.videoClipMediaType || 'video_clip'
+};
+
+const LOCAL_VISUAL_STYLE_ALIASES = {
   photorealistic: 'realistic',
   '3d_render': '3d_cinematic',
   cgi_3d: '3d_cinematic',
@@ -16,7 +43,14 @@ const VISUAL_STYLE_ALIASES = {
   painting: 'watercolor_painting'
 };
 
-const VISUAL_STYLE_CATALOG = {
+const VISUAL_STYLE_ALIASES = {
+  ...LOCAL_VISUAL_STYLE_ALIASES,
+  ...(GLOBALS && typeof GLOBALS.VISUAL_STYLE_ALIASES === 'object'
+    ? GLOBALS.VISUAL_STYLE_ALIASES
+    : {})
+};
+
+const LOCAL_VISUAL_STYLE_CATALOG = {
   realistic: {
     key: 'realistic',
     order: 1,
@@ -151,7 +185,29 @@ const VISUAL_STYLE_CATALOG = {
   }
 };
 
-const VISUAL_MEDIA_MODES = {
+function mergeCatalogEntries(localCatalog, globalCatalog) {
+  if (!globalCatalog || typeof globalCatalog !== 'object') {
+    return { ...localCatalog };
+  }
+
+  const merged = { ...localCatalog };
+  for (const [key, entry] of Object.entries(globalCatalog)) {
+    if (!entry || typeof entry !== 'object') continue;
+    merged[key] = {
+      key,
+      ...(merged[key] || {}),
+      ...entry
+    };
+  }
+  return merged;
+}
+
+const VISUAL_STYLE_CATALOG = mergeCatalogEntries(
+  LOCAL_VISUAL_STYLE_CATALOG,
+  GLOBAL_VISUAL_STYLES
+);
+
+const LOCAL_VISUAL_MEDIA_MODES = {
   static_only: {
     key: 'static_only',
     label: 'Static Images Only',
@@ -220,77 +276,154 @@ const VISUAL_MEDIA_MODES = {
   }
 };
 
-function normalizeVisualStyleKey(rawStyle = 'realistic') {
-  const cleaned = String(rawStyle || 'realistic')
+function mergeMediaModes(localModes, globalModes) {
+  if (!globalModes || typeof globalModes !== 'object') {
+    return { ...localModes };
+  }
+
+  const merged = { ...localModes };
+  for (const [key, entry] of Object.entries(globalModes)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const current = merged[key] || {};
+    merged[key] = {
+      key,
+      ...current,
+      ...entry,
+      sceneRoleMediaMap: {
+        ...(current.sceneRoleMediaMap || {}),
+        ...(entry.sceneRoleMediaMap || {})
+      }
+    };
+  }
+  return merged;
+}
+
+const VISUAL_MEDIA_MODES = mergeMediaModes(
+  LOCAL_VISUAL_MEDIA_MODES,
+  GLOBAL_VISUAL_MEDIA_MODES
+);
+
+function cleanToken(value, fallback = '') {
+  const cleaned = String(value || fallback)
     .trim()
     .toLowerCase()
     .replace(/\s+/g, '_');
+  return cleaned;
+}
+
+function normalizeVisualStyleKey(
+  rawStyle = VISUAL_FORMAT_DEFAULTS.defaultVisualStyle
+) {
+  const fallbackKey = VISUAL_FORMAT_DEFAULTS.defaultVisualStyle;
+  const cleaned = cleanToken(rawStyle, fallbackKey);
   const aliased = VISUAL_STYLE_ALIASES[cleaned] || cleaned;
-  return Object.prototype.hasOwnProperty.call(VISUAL_STYLE_CATALOG, aliased)
-    ? aliased
+
+  if (Object.prototype.hasOwnProperty.call(VISUAL_STYLE_CATALOG, aliased)) {
+    return aliased;
+  }
+
+  return Object.prototype.hasOwnProperty.call(VISUAL_STYLE_CATALOG, fallbackKey)
+    ? fallbackKey
     : 'realistic';
 }
 
-function normalizeVisualMediaModeKey(rawMode = 'static_only') {
-  const cleaned = String(rawMode || 'static_only')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '_');
-  return Object.prototype.hasOwnProperty.call(VISUAL_MEDIA_MODES, cleaned)
-    ? cleaned
+function normalizeVisualMediaModeKey(
+  rawMode = VISUAL_FORMAT_DEFAULTS.defaultMediaMode
+) {
+  const fallbackKey = VISUAL_FORMAT_DEFAULTS.defaultMediaMode;
+  const cleaned = cleanToken(rawMode, fallbackKey);
+
+  if (Object.prototype.hasOwnProperty.call(VISUAL_MEDIA_MODES, cleaned)) {
+    return cleaned;
+  }
+
+  return Object.prototype.hasOwnProperty.call(VISUAL_MEDIA_MODES, fallbackKey)
+    ? fallbackKey
     : 'static_only';
 }
 
 function resolveVisualFormatParams({
-  visualStyle = 'realistic',
-  mediaMode = 'static_only',
+  visualStyle = VISUAL_FORMAT_DEFAULTS.defaultVisualStyle,
+  mediaMode = VISUAL_FORMAT_DEFAULTS.defaultMediaMode,
   styleOverrides = {},
   modeOverrides = {}
 } = {}) {
   const styleKey = normalizeVisualStyleKey(visualStyle);
   const modeKey = normalizeVisualMediaModeKey(mediaMode);
 
+  const baseStyle = VISUAL_STYLE_CATALOG[styleKey] || {};
+  const baseMode = VISUAL_MEDIA_MODES[modeKey] || {};
+
   return {
     style: {
-      ...VISUAL_STYLE_CATALOG[styleKey],
+      ...baseStyle,
       ...(styleOverrides[styleKey] || {})
     },
     mediaMode: {
-      ...VISUAL_MEDIA_MODES[modeKey],
-      ...(modeOverrides[modeKey] || {})
+      ...baseMode,
+      ...(modeOverrides[modeKey] || {}),
+      sceneRoleMediaMap: {
+        ...(baseMode.sceneRoleMediaMap || {}),
+        ...(modeOverrides[modeKey]?.sceneRoleMediaMap || {})
+      }
     }
   };
 }
 
-function resolveSceneMediaType(mediaModeConfig = {}, sceneRole = 'body', explicitSceneMedia = null) {
-  const modeKey = mediaModeConfig?.key || 'static_only';
+function resolveSceneMediaType(
+  mediaModeConfig = {},
+  sceneRole = VISUAL_FORMAT_DEFAULTS.defaultSceneRole,
+  explicitSceneMedia = null
+) {
+  const staticType = VISUAL_FORMAT_DEFAULTS.staticMediaType;
+  const motionType = VISUAL_FORMAT_DEFAULTS.motionMediaType;
+  const clipType = VISUAL_FORMAT_DEFAULTS.videoClipMediaType;
+
+  const modeKey =
+    typeof mediaModeConfig === 'string'
+      ? normalizeVisualMediaModeKey(mediaModeConfig)
+      : mediaModeConfig?.key || VISUAL_FORMAT_DEFAULTS.defaultMediaMode;
+
+  const modeEntry =
+    typeof mediaModeConfig === 'object' && mediaModeConfig !== null
+      ? mediaModeConfig
+      : VISUAL_MEDIA_MODES[modeKey] || {};
+
   if (modeKey === 'static_only') {
-    return 'static_image';
+    return staticType;
   }
 
   const normalizedExplicit =
-    explicitSceneMedia === 'motion_image' || explicitSceneMedia === 'static_image'
+    explicitSceneMedia === motionType ||
+    explicitSceneMedia === staticType ||
+    explicitSceneMedia === clipType
       ? explicitSceneMedia
       : null;
 
   if (normalizedExplicit) {
     if (
-      normalizedExplicit === 'motion_image' &&
+      normalizedExplicit === motionType &&
       modeKey !== 'motion_images_only' &&
       modeKey !== 'hybrid_stills_motion' &&
       modeKey !== 'hybrid_full_mix'
     ) {
-      return 'static_image';
+      return staticType;
     }
     return normalizedExplicit;
   }
 
-  const roleMap = mediaModeConfig?.sceneRoleMediaMap;
+  const roleKey = cleanToken(sceneRole, VISUAL_FORMAT_DEFAULTS.defaultSceneRole);
+  const roleMap = modeEntry.sceneRoleMediaMap;
   if (roleMap && typeof roleMap === 'object') {
-    return roleMap[sceneRole] || mediaModeConfig?.defaultSceneMedia || 'static_image';
+    return (
+      roleMap[roleKey] ||
+      roleMap[sceneRole] ||
+      modeEntry.defaultSceneMedia ||
+      staticType
+    );
   }
 
-  return mediaModeConfig?.defaultSceneMedia || 'static_image';
+  return modeEntry.defaultSceneMedia || staticType;
 }
 
 module.exports = {

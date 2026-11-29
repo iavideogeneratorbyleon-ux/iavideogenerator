@@ -1,32 +1,100 @@
+// server/config/params/buildJobSettings.js
 const {
+  GLOBALS,
   PRESET_CATEGORIES,
   PRESET_VARIANTS,
   PRESET_ALIASES,
-  PLAN_PRESET_POLICIES
+  PLAN_PRESET_POLICIES,
+  VISUAL_STYLES,
+  CUSTOM_HOOK_MAX_LENGTH_BY_PLAN,
+  NARRATION_DEFAULTS
 } = require('../globals');
 
-const STYLE_PROFILES = {
-  minimalist_flat: {
-    styleAnchor:
-      '2D minimalist flat vector editorial illustration, clean geometric shapes, flat solid color fills, crisp edges, uncluttered composition',
-    negativeStyleGuard:
-      'photorealistic, photograph, photography, 3d render, realistic lighting, skin pores, lens bokeh, camera grain, cinematic film still'
+const GLOBAL_JOB_SETTINGS =
+  GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
+    ? GLOBALS.JOB_SETTINGS_DEFAULTS
+    : {};
+
+const GLOBAL_NARRATION =
+  NARRATION_DEFAULTS && typeof NARRATION_DEFAULTS === 'object'
+    ? NARRATION_DEFAULTS
+    : {};
+
+const JOB_SETTINGS_DEFAULTS = {
+  defaultPlanKey: GLOBAL_JOB_SETTINGS.defaultPlanKey || 'free_trial',
+  defaultContentPurpose:
+    GLOBAL_NARRATION.defaultContentPurpose ||
+    GLOBAL_JOB_SETTINGS.defaultContentPurpose ||
+    'general_narration',
+  socialMediaPurpose: GLOBAL_JOB_SETTINGS.socialMediaPurpose || 'social_media',
+  generalNarrationPurpose:
+    GLOBAL_JOB_SETTINGS.generalNarrationPurpose || 'general_narration',
+  openingMaxSeconds: GLOBAL_NARRATION.openingMaxSeconds ?? 4,
+  defaultTone: GLOBAL_NARRATION.defaultTone || 'engaging',
+  defaultFps: GLOBAL_NARRATION.defaultFps ?? 30,
+  defaultMode: GLOBAL_JOB_SETTINGS.defaultMode || 'idea',
+  defaultLanguage: GLOBAL_JOB_SETTINGS.defaultLanguage || 'es',
+  defaultPresetKey: GLOBAL_JOB_SETTINGS.defaultPresetKey || 'default',
+  defaultVisualStyle:
+    GLOBAL_JOB_SETTINGS.defaultVisualStyle || 'minimalist_flat',
+  defaultMediaMode: GLOBAL_JOB_SETTINGS.defaultMediaMode || 'static_only',
+  defaultAspectRatio: GLOBAL_JOB_SETTINGS.defaultAspectRatio || '9:16',
+  defaultResolution: GLOBAL_JOB_SETTINGS.defaultResolution || '720p',
+  defaultQualityTier: GLOBAL_JOB_SETTINGS.defaultQualityTier || 'standard',
+  defaultMaxHookLength: GLOBAL_JOB_SETTINGS.defaultMaxHookLength ?? 150,
+  defaultMaxMotionImages: GLOBAL_JOB_SETTINGS.defaultMaxMotionImages ?? 0,
+  watermark: {
+    text: GLOBAL_NARRATION.watermark?.text || 'Power by Cempa.ai',
+    position: GLOBAL_NARRATION.watermark?.position || 'top_right',
+    requiredDefault: GLOBAL_JOB_SETTINGS.watermarkRequiredDefault ?? true
   },
-  cartoon_2d: {
-    styleAnchor:
-      'Expressive 2D cartoon illustration, clean ink outlines, vibrant cel shading, clear character silhouette',
-    negativeStyleGuard:
-      'photorealistic, raw photograph, hyperrealistic textures, heavy 3d raytracing'
+  hookMaxLengthByPlan: {
+    free_trial: 0,
+    pay_per_video: 150,
+    pro: 220,
+    unlimited: 220,
+    ...(CUSTOM_HOOK_MAX_LENGTH_BY_PLAN || {}),
+    ...(GLOBAL_JOB_SETTINGS.hookMaxLengthByPlan || {})
   },
-  realistic: {
-    styleAnchor:
-      'Natural photographic composition, realistic lighting, authentic textures, clear focal subject',
-    negativeStyleGuard:
-      'flat vector, stick figure, low-poly wireframe, ms paint'
+  fallbackPlanPresetPolicy: {
+    allowAllCategories: false,
+    allowAllVariants: false,
+    allowedCategories: [
+      'educational_and_explanatory',
+      'travel_and_nature',
+      'corporate_and_business'
+    ],
+    allowedVariants: [
+      'educational_explainer',
+      'nature_documentary',
+      'corporate_presentation'
+    ],
+    defaultCategory: 'educational_and_explanatory',
+    defaultVariantByCategory: {
+      educational_and_explanatory: 'educational_explainer',
+      travel_and_nature: 'nature_documentary',
+      corporate_and_business: 'corporate_presentation'
+    },
+    ...(GLOBAL_JOB_SETTINGS.fallbackPlanPresetPolicy || {})
   }
 };
 
-const RESOLUTION_DIMENSIONS = {
+function mergeResolutionDimensions(localDims, globalDims) {
+  if (!globalDims || typeof globalDims !== 'object') {
+    return localDims;
+  }
+  const merged = { ...localDims };
+  for (const [ratio, resMap] of Object.entries(globalDims)) {
+    if (!resMap || typeof resMap !== 'object') continue;
+    merged[ratio] = {
+      ...(merged[ratio] || {}),
+      ...resMap
+    };
+  }
+  return merged;
+}
+
+const LOCAL_RESOLUTION_DIMENSIONS = {
   '9:16': {
     '720p': { width: 720, height: 1280 },
     '1080p': { width: 1080, height: 1920 }
@@ -41,12 +109,35 @@ const RESOLUTION_DIMENSIONS = {
   }
 };
 
-const CUSTOM_HOOK_MAX_LENGTH_BY_PLAN = {
-  free_trial: 0,
-  pay_per_video: 150,
-  pro: 220,
-  unlimited: 220
+const RESOLUTION_DIMENSIONS = mergeResolutionDimensions(
+  LOCAL_RESOLUTION_DIMENSIONS,
+  GLOBALS?.RESOLUTION_DIMENSIONS
+);
+
+const HOOK_MAX_LENGTH_MAP = JOB_SETTINGS_DEFAULTS.hookMaxLengthByPlan;
+
+const DEFAULTS = {
+  defaultContentPurpose: JOB_SETTINGS_DEFAULTS.defaultContentPurpose,
+  openingMaxSeconds: JOB_SETTINGS_DEFAULTS.openingMaxSeconds,
+  defaultTone: JOB_SETTINGS_DEFAULTS.defaultTone,
+  defaultFps: JOB_SETTINGS_DEFAULTS.defaultFps,
+  watermark: {
+    text: JOB_SETTINGS_DEFAULTS.watermark.text,
+    position: JOB_SETTINGS_DEFAULTS.watermark.position
+  }
 };
+
+function getStyleProfile(visualStyleKey) {
+  const styles = VISUAL_STYLES || {};
+  const entry =
+    styles[visualStyleKey] ||
+    styles[JOB_SETTINGS_DEFAULTS.defaultVisualStyle] ||
+    {};
+  return {
+    styleAnchor: entry.styleAnchor || entry.promptAnchor || '',
+    negativeStyleGuard: entry.negativeStyleGuard || ''
+  };
+}
 
 function pickFirst(...values) {
   for (const val of values) {
@@ -58,14 +149,17 @@ function pickFirst(...values) {
 }
 
 function normalizePurpose(rawPurpose) {
-  if (rawPurpose === 'social_media' || rawPurpose === 'general_narration') {
+  if (
+    rawPurpose === JOB_SETTINGS_DEFAULTS.socialMediaPurpose ||
+    rawPurpose === JOB_SETTINGS_DEFAULTS.generalNarrationPurpose
+  ) {
     return rawPurpose;
   }
-  return 'general_narration';
+  return DEFAULTS.defaultContentPurpose;
 }
 
 function resolveNarrationBlock({
-  kind, // 'opening' | 'closing'
+  kind,
   rawMode,
   customText,
   contentPurpose,
@@ -73,31 +167,30 @@ function resolveNarrationBlock({
   allowCustomNarrationHooks,
   overridesApplied
 }) {
+  const isSocial = contentPurpose === JOB_SETTINGS_DEFAULTS.socialMediaPurpose;
   const defaultMode =
     kind === 'opening'
-      ? contentPurpose === 'social_media'
+      ? isSocial
         ? 'hook_social'
         : 'narration'
-      : contentPurpose === 'social_media'
+      : isSocial
         ? 'social_cta'
         : 'narration';
 
   const normalizedMode = String(rawMode || '').trim().toLowerCase();
   const trimmedCustom = customText ? String(customText).trim() : '';
 
-  // 1. Si el usuario eligió explícitamente 'none'
   if (normalizedMode === 'none') {
     return Object.freeze({
       mode: 'none',
       source: 'none',
       text: null,
       ...(kind === 'opening'
-        ? { maxSeconds: 4 }
+        ? { maxSeconds: DEFAULTS.openingMaxSeconds }
         : { allowSocialCta: false })
     });
   }
 
-  // 2. Si pidió 'custom' o mandó texto propio
   const wantsCustom = normalizedMode === 'custom' || Boolean(trimmedCustom);
   if (wantsCustom) {
     if (!allowCustomNarrationHooks) {
@@ -105,7 +198,9 @@ function resolveNarrationBlock({
         `${kind}.mode (${planApplied}): custom -> ${defaultMode} (custom hooks not allowed on plan)`
       );
     } else if (trimmedCustom) {
-      const maxLen = CUSTOM_HOOK_MAX_LENGTH_BY_PLAN[planApplied] ?? 150;
+      const maxLen =
+        HOOK_MAX_LENGTH_MAP[planApplied] ??
+        JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
       const finalText =
         trimmedCustom.length > maxLen
           ? trimmedCustom.slice(0, maxLen).trim()
@@ -122,7 +217,7 @@ function resolveNarrationBlock({
         source: 'user_provided',
         text: finalText,
         ...(kind === 'opening'
-          ? { maxSeconds: 4 }
+          ? { maxSeconds: DEFAULTS.openingMaxSeconds }
           : { allowSocialCta: true })
       });
     } else {
@@ -132,7 +227,6 @@ function resolveNarrationBlock({
     }
   }
 
-  // 3. Modo predeterminado válido ('narration', 'hook_social', 'social_cta') o fallback a defaultMode
   const validModes =
     kind === 'opening'
       ? ['narration', 'hook_social']
@@ -151,7 +245,7 @@ function resolveNarrationBlock({
     source: 'system_generated',
     text: null,
     ...(kind === 'opening'
-      ? { maxSeconds: 4 }
+      ? { maxSeconds: DEFAULTS.openingMaxSeconds }
       : { allowSocialCta: resolvedMode === 'social_cta' })
   });
 }
@@ -166,44 +260,28 @@ function resolvePresetAndVariantForPlan({
   const categories = PRESET_CATEGORIES || {};
   const variants = PRESET_VARIANTS || {};
   const aliases = PRESET_ALIASES || {};
+  const presetPoliciesMap = PLAN_PRESET_POLICIES || {};
 
   const planPresetPolicy =
-    (PLAN_PRESET_POLICIES && PLAN_PRESET_POLICIES[planApplied]) ||
-    (PLAN_PRESET_POLICIES && PLAN_PRESET_POLICIES.free_trial) || {
-      allowAllCategories: false,
-      allowAllVariants: false,
-      allowedCategories: [
-        'educational_and_explanatory',
-        'travel_and_nature',
-        'corporate_and_business'
-      ],
-      allowedVariants: [
-        'educational_explainer',
-        'nature_documentary',
-        'corporate_presentation'
-      ],
-      defaultCategory: 'educational_and_explanatory',
-      defaultVariantByCategory: {
-        educational_and_explanatory: 'educational_explainer',
-        travel_and_nature: 'nature_documentary',
-        corporate_and_business: 'corporate_presentation'
-      }
-    };
+    presetPoliciesMap[planApplied] ||
+    presetPoliciesMap[JOB_SETTINGS_DEFAULTS.defaultPlanKey] ||
+    JOB_SETTINGS_DEFAULTS.fallbackPlanPresetPolicy;
 
   const allowedCategories =
     planPolicy.allowedPresetCategories ||
     (planPresetPolicy.allowAllCategories
       ? Object.keys(categories)
-      : planPresetPolicy.allowedCategories);
+      : planPresetPolicy.allowedCategories || []);
 
   const allowedVariants =
     planPolicy.allowedPresetVariants ||
     (planPresetPolicy.allowAllVariants
       ? Object.keys(variants)
-      : planPresetPolicy.allowedVariants);
+      : planPresetPolicy.allowedVariants || []);
 
   const defaultCategory =
-    planPresetPolicy.defaultCategory || 'educational_and_explanatory';
+    planPresetPolicy.defaultCategory ||
+    JOB_SETTINGS_DEFAULTS.fallbackPlanPresetPolicy.defaultCategory;
 
   const normalizeToken = (val) =>
     String(val || '')
@@ -217,7 +295,6 @@ function resolvePresetAndVariantForPlan({
   let resolvedCategoryKey = null;
   let resolvedVariantKey = null;
 
-  // 1. Si vino una variante explícita válida
   if (requestedVariantToken) {
     const mappedVariant = aliases[requestedVariantToken] || requestedVariantToken;
     if (variants[mappedVariant]) {
@@ -226,8 +303,11 @@ function resolvePresetAndVariantForPlan({
     }
   }
 
-  // 2. Resolver categoría o preset enviado
-  if (!resolvedCategoryKey && requestedPresetToken && requestedPresetToken !== 'default') {
+  if (
+    !resolvedCategoryKey &&
+    requestedPresetToken &&
+    requestedPresetToken !== JOB_SETTINGS_DEFAULTS.defaultPresetKey
+  ) {
     if (categories[requestedPresetToken]) {
       resolvedCategoryKey = requestedPresetToken;
     } else if (variants[requestedPresetToken]) {
@@ -249,9 +329,11 @@ function resolvePresetAndVariantForPlan({
     }
   }
 
-  // 3. Validar categoría contra la política del plan actual
   if (!resolvedCategoryKey || !allowedCategories.includes(resolvedCategoryKey)) {
-    if (requestedPresetToken && requestedPresetToken !== 'default') {
+    if (
+      requestedPresetToken &&
+      requestedPresetToken !== JOB_SETTINGS_DEFAULTS.defaultPresetKey
+    ) {
       overridesApplied.push(
         `presetCategory (${planApplied}): ${requestedPresetToken} -> ${defaultCategory}`
       );
@@ -259,12 +341,13 @@ function resolvePresetAndVariantForPlan({
     resolvedCategoryKey = defaultCategory;
   }
 
-  // 4. Validar variante contra la política del plan actual (o asignar la base de la categoría)
   if (!resolvedVariantKey || !allowedVariants.includes(resolvedVariantKey)) {
     const fallbackVariant =
       planPresetPolicy.defaultVariantByCategory?.[resolvedCategoryKey] ||
       Object.values(variants).find(
-        (v) => v.category === resolvedCategoryKey && allowedVariants.includes(v.key)
+        (v) =>
+          v.category === resolvedCategoryKey &&
+          allowedVariants.includes(v.key)
       )?.key ||
       allowedVariants[0] ||
       null;
@@ -283,7 +366,8 @@ function resolvePresetAndVariantForPlan({
   const presetKey =
     variantObj?.basePreset ||
     categoryObj?.basePreset ||
-    (requestedPresetToken || 'default');
+    requestedPresetToken ||
+    JOB_SETTINGS_DEFAULTS.defaultPresetKey;
 
   return {
     presetCategory: resolvedCategoryKey,
@@ -295,7 +379,8 @@ function resolvePresetAndVariantForPlan({
 
 function buildJobSettings(rawInput = {}, planPolicy = {}) {
   const safeRawInput = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  const safePlanPolicy = planPolicy && typeof planPolicy === 'object' ? planPolicy : {};
+  const safePlanPolicy =
+    planPolicy && typeof planPolicy === 'object' ? planPolicy : {};
   const overridesApplied = [];
   const warnings = [];
 
@@ -311,36 +396,61 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     safeRawInput.userPlan,
     incomingSettings.planApplied,
     safePlanPolicy.planKey,
-    'free_trial'
+    JOB_SETTINGS_DEFAULTS.defaultPlanKey
   );
 
-  const allowedDurations = safePlanPolicy.allowedDurations || [30];
-  const allowedAspectRatios = safePlanPolicy.allowedAspectRatios || ['9:16'];
-  const allowedResolutions = safePlanPolicy.allowedResolutions || ['720p'];
-  const allowedMediaModes = safePlanPolicy.allowedMediaModes || ['static_only'];
-  const allowedVisualStyles = safePlanPolicy.allowedVisualStyles || [
-    'realistic',
-    'cartoon_2d',
-    'minimalist_flat'
+  const allowedDurations =
+    safePlanPolicy.allowedDurations ||
+    safePlanPolicy.allowedDurationsSec || [30];
+  const allowedAspectRatios = safePlanPolicy.allowedAspectRatios || [
+    JOB_SETTINGS_DEFAULTS.defaultAspectRatio
+  ];
+  const allowedResolutions = safePlanPolicy.allowedResolutions || [
+    JOB_SETTINGS_DEFAULTS.defaultResolution
+  ];
+  const ALL_MEDIA_MODES = [
+    'static_only',
+    'motion_image',
+    'motion_only',
+    'motion_images_only',
+    'mixed',
+    'hybrid_motion'
   ];
 
-  // Duración
+  // Inside buildJobSettings():
+  const allowedMediaModes =
+    safePlanPolicy.allowedMediaModes === 'all'
+      ? ALL_MEDIA_MODES
+      : Array.isArray(safePlanPolicy.allowedMediaModes)
+        ? safePlanPolicy.allowedMediaModes
+        : [JOB_SETTINGS_DEFAULTS.defaultMediaMode];
+
+  const allowedVisualStyles =
+    safePlanPolicy.allowedVisualStyles === 'all'
+      ? Object.keys(VISUAL_STYLES || {})
+      : safePlanPolicy.allowedVisualStyles || Object.keys(VISUAL_STYLES || {});
+
   const rawDuration = pickFirst(
     safeRawInput.targetDurationSeconds,
     userInputs.targetDurationSeconds,
     incomingSettings.durationSeconds,
     userInputs.durationSeconds
   );
-  const requestedDuration = rawDuration !== undefined ? Number(rawDuration) : NaN;
+  const requestedDuration =
+    rawDuration !== undefined ? Number(rawDuration) : NaN;
   const durationSeconds =
     Number.isFinite(requestedDuration) && allowedDurations.includes(requestedDuration)
       ? requestedDuration
       : (safePlanPolicy.defaultDurationSeconds ?? allowedDurations[0]);
-  if (Number.isFinite(requestedDuration) && requestedDuration !== durationSeconds) {
-    overridesApplied.push(`durationSeconds: ${requestedDuration} -> ${durationSeconds}`);
+  if (
+    Number.isFinite(requestedDuration) &&
+    requestedDuration !== durationSeconds
+  ) {
+    overridesApplied.push(
+      `durationSeconds: ${requestedDuration} -> ${durationSeconds}`
+    );
   }
 
-  // Aspect Ratio y Resolución
   const rawAspectRatio = pickFirst(
     safeRawInput.aspectRatio,
     userInputs.aspectRatio,
@@ -367,11 +477,15 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     overridesApplied.push(`resolution: ${rawResolution} -> ${resolution}`);
   }
 
+  const fallbackDims =
+    RESOLUTION_DIMENSIONS[JOB_SETTINGS_DEFAULTS.defaultAspectRatio]?.[
+    JOB_SETTINGS_DEFAULTS.defaultResolution
+    ] || { width: 720, height: 1280 };
   const dims =
-    (RESOLUTION_DIMENSIONS[aspectRatio] && RESOLUTION_DIMENSIONS[aspectRatio][resolution]) ||
-    { width: 720, height: 1280 };
+    (RESOLUTION_DIMENSIONS[aspectRatio] &&
+      RESOLUTION_DIMENSIONS[aspectRatio][resolution]) ||
+    fallbackDims;
 
-  // Preset, Categoría y Variante según política de plan
   const rawPresetInput = pickFirst(
     safeRawInput.presetCategory,
     userInputs.presetCategory,
@@ -380,7 +494,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     videoConfig.preset,
     meta.preset,
     incomingSettings.presetKey,
-    'default'
+    JOB_SETTINGS_DEFAULTS.defaultPresetKey
   );
   const rawVariantInput = pickFirst(
     safeRawInput.presetVariant,
@@ -404,7 +518,6 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     overridesApplied
   });
 
-  // Estilo visual (respeta estilo explícito del usuario o hereda el de la variante)
   const rawVisualStyle = pickFirst(
     safeRawInput.visualStyle,
     userInputs.visualStyle,
@@ -414,14 +527,13 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   );
   const visualStyle = allowedVisualStyles.includes(rawVisualStyle)
     ? rawVisualStyle
-    : 'minimalist_flat';
+    : JOB_SETTINGS_DEFAULTS.defaultVisualStyle;
   if (rawVisualStyle && rawVisualStyle !== visualStyle) {
     overridesApplied.push(`visualStyle: ${rawVisualStyle} -> ${visualStyle}`);
   }
 
-  const styleProfile = STYLE_PROFILES[visualStyle] || STYLE_PROFILES.minimalist_flat;
+  const styleProfile = getStyleProfile(visualStyle);
 
-  // Modo visual
   const rawMediaMode = pickFirst(
     safeRawInput.mediaMode,
     userInputs.mediaMode,
@@ -430,17 +542,18 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   );
   const mediaMode = allowedMediaModes.includes(rawMediaMode)
     ? rawMediaMode
-    : (safePlanPolicy.defaultMediaMode ?? allowedMediaModes[0] ?? 'static_only');
+    : (safePlanPolicy.defaultMediaMode ??
+      allowedMediaModes[0] ??
+      JOB_SETTINGS_DEFAULTS.defaultMediaMode);
   if (rawMediaMode && rawMediaMode !== mediaMode) {
     overridesApplied.push(`mediaMode: ${rawMediaMode} -> ${mediaMode}`);
   }
 
-  // Idioma, contenido, voz y música resueltos desde todas las capas
   const resolvedMode = pickFirst(
     safeRawInput.mode,
     userInputs.mode,
     incomingSettings.mode,
-    'idea'
+    JOB_SETTINGS_DEFAULTS.defaultMode
   );
   const resolvedRawContent = String(
     pickFirst(
@@ -456,7 +569,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     incomingSettings.language,
     meta.language,
     voiceConfig.language,
-    'es'
+    JOB_SETTINGS_DEFAULTS.defaultLanguage
   );
   const resolvedVoiceId =
     pickFirst(
@@ -474,7 +587,6 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       musicConfig.trackKey
     ) || null;
 
-  // Propósito, apertura y cierre de narración
   const contentPurpose = normalizePurpose(
     pickFirst(
       safeRawInput.contentPurpose,
@@ -484,7 +596,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   );
 
   const allowCustomNarrationHooks =
-    safePlanPolicy.allowCustomNarrationHooks ?? planApplied !== 'free_trial';
+    safePlanPolicy.allowCustomNarrationHooks ??
+    planApplied !== JOB_SETTINGS_DEFAULTS.defaultPlanKey;
 
   const opening = resolveNarrationBlock({
     kind: 'opening',
@@ -506,14 +619,21 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     overridesApplied
   });
 
-  if (contentPurpose === 'general_narration' && closing.mode === 'social_cta') {
-    warnings.push('closingMode is social_cta while contentPurpose is general_narration');
+  if (
+    contentPurpose === JOB_SETTINGS_DEFAULTS.generalNarrationPurpose &&
+    closing.mode === 'social_cta'
+  ) {
+    warnings.push(
+      `closingMode is social_cta while contentPurpose is ${JOB_SETTINGS_DEFAULTS.generalNarrationPurpose}`
+    );
   }
 
   const capabilities = Object.freeze({
     allowCustomNarrationHooks,
     allowedMediaModes,
-    maxMotionImagesPerVideo: safePlanPolicy.maxMotionImagesPerVideo ?? 0,
+    maxMotionImagesPerVideo:
+      safePlanPolicy.maxMotionImagesPerVideo ??
+      JOB_SETTINGS_DEFAULTS.defaultMaxMotionImages,
     allowProVoices: Boolean(safePlanPolicy.allowProVoices),
     allowCustomScript: Boolean(safePlanPolicy.allowCustomScript),
     allowCustomOverrides: Boolean(safePlanPolicy.allowCustomOverrides),
@@ -539,11 +659,22 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     height: dims.height,
     fps:
       Number(
-        pickFirst(safeRawInput.fps, userInputs.fps, videoConfig.fps, incomingSettings.fps, 30)
-      ) || 30,
+        pickFirst(
+          safeRawInput.fps,
+          userInputs.fps,
+          videoConfig.fps,
+          incomingSettings.fps,
+          DEFAULTS.defaultFps
+        )
+      ) || DEFAULTS.defaultFps,
     durationSeconds,
     voiceId: resolvedVoiceId,
-    tone: pickFirst(safeRawInput.tone, userInputs.tone, incomingSettings.tone, 'engaging'),
+    tone: pickFirst(
+      safeRawInput.tone,
+      userInputs.tone,
+      incomingSettings.tone,
+      DEFAULTS.defaultTone
+    ),
     narration: Object.freeze({
       contentPurpose,
       opening,
@@ -564,13 +695,15 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
           videoConfig.subtitles?.styleKey,
           userInputs.subtitleStyleKey,
           presetKey
-        ) || 'default',
+        ) || JOB_SETTINGS_DEFAULTS.defaultPresetKey,
       burnIn: true
     }),
     watermark: Object.freeze({
-      enabled: safePlanPolicy.watermarkRequired ?? true,
-      text: 'Power by Cempa.ai',
-      position: 'top_right'
+      enabled:
+        safePlanPolicy.watermarkRequired ??
+        JOB_SETTINGS_DEFAULTS.watermark.requiredDefault,
+      text: DEFAULTS.watermark.text,
+      position: DEFAULTS.watermark.position
     }),
     music: Object.freeze({
       enabled:
@@ -600,8 +733,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
         pickFirst(
           safeRawInput.videoGeneration?.qualityTier,
           incomingSettings.videoGeneration?.qualityTier,
-          'standard'
-        ) || 'standard'
+          JOB_SETTINGS_DEFAULTS.defaultQualityTier
+        ) || JOB_SETTINGS_DEFAULTS.defaultQualityTier
     })
   });
 

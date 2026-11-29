@@ -1,12 +1,36 @@
 // server/config/params/presetParams.js
 const {
+  GLOBALS,
   PRESET_ALIASES: LEGACY_PRESET_ALIASES,
   BASE_PRESET_MODIFIERS,
   PRESET_VOICE_SETTINGS,
-  PRESET_VOICE_TAGS
+  PRESET_VOICE_TAGS,
+  PRESET_VARIANTS
 } = require('../globals');
 
-const VARIANT_MODIFIERS = {
+const GLOBAL_PRESET_DEFAULTS =
+  GLOBALS && typeof GLOBALS.PRESET_DEFAULTS === 'object'
+    ? GLOBALS.PRESET_DEFAULTS
+    : {};
+const GLOBAL_MUSIC_DEFAULTS =
+  GLOBALS && typeof GLOBALS.MUSIC_DEFAULTS === 'object'
+    ? GLOBALS.MUSIC_DEFAULTS
+    : {};
+
+const PRESET_DEFAULTS = {
+  defaultPresetKey: GLOBAL_PRESET_DEFAULTS.defaultPresetKey || 'default',
+  cameraMotion: GLOBAL_PRESET_DEFAULTS.cameraMotion || 'gentle_push',
+  colorMood: GLOBAL_PRESET_DEFAULTS.colorMood || 'balanced_natural',
+  eqFilter: GLOBAL_PRESET_DEFAULTS.eqFilter ?? null,
+  music: {
+    category: GLOBAL_MUSIC_DEFAULTS.defaultCategory || 'default',
+    baseVolume: GLOBAL_MUSIC_DEFAULTS.baseVolume ?? 0.18,
+    duckingEnabled: GLOBAL_MUSIC_DEFAULTS.duckingEnabled ?? true,
+    fadeOutSeconds: GLOBAL_MUSIC_DEFAULTS.fadeOutSeconds ?? 2
+  }
+};
+
+const LOCAL_VARIANT_MODIFIERS = {
   // Cinematic variants
   cinematic_documentary: {
     label: 'Cinematic Documentary',
@@ -352,7 +376,57 @@ const VARIANT_MODIFIERS = {
   }
 };
 
-const PRESET_CATALOG = {
+function mergeVariantModifiers(localVariants, globalVariants, presetVariants) {
+  const merged = { ...localVariants };
+
+  if (presetVariants && typeof presetVariants === 'object') {
+    for (const [key, entry] of Object.entries(presetVariants)) {
+      if (entry && typeof entry === 'object') {
+        merged[key] = { ...(merged[key] || {}), ...entry };
+      }
+    }
+  }
+
+  if (globalVariants && typeof globalVariants === 'object') {
+    for (const [key, entry] of Object.entries(globalVariants)) {
+      if (entry && typeof entry === 'object') {
+        merged[key] = { ...(merged[key] || {}), ...entry };
+      }
+    }
+  }
+
+  return merged;
+}
+
+const VARIANT_MODIFIERS = mergeVariantModifiers(
+  LOCAL_VARIANT_MODIFIERS,
+  GLOBALS?.VARIANT_MODIFIERS,
+  PRESET_VARIANTS
+);
+
+function getVoiceBundle(presetKey) {
+  const settingsMap = PRESET_VOICE_SETTINGS || {};
+  const modifiersMap = BASE_PRESET_MODIFIERS || {};
+  const tagsMap = PRESET_VOICE_TAGS || {};
+
+  return {
+    settings: { ...(settingsMap[presetKey] || settingsMap.default || {}) },
+    modifiers: { ...(modifiersMap[presetKey] || modifiersMap.default || {}) },
+    tags: { ...(tagsMap[presetKey] || tagsMap.default || {}) }
+  };
+}
+
+function buildMusicDirective(category, overrides = {}) {
+  return {
+    category: category || PRESET_DEFAULTS.music.category,
+    baseVolume: PRESET_DEFAULTS.music.baseVolume,
+    duckingEnabled: PRESET_DEFAULTS.music.duckingEnabled,
+    fadeOutSeconds: PRESET_DEFAULTS.music.fadeOutSeconds,
+    ...overrides
+  };
+}
+
+const LOCAL_PRESET_CATALOG = {
   default: {
     key: 'default',
     order: 0,
@@ -364,27 +438,18 @@ const PRESET_CATALOG = {
       hookStyle: 'direct curiosity question or clear premise',
       ctaStyle: 'clean, natural call to action'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.default,
-      modifiers: BASE_PRESET_MODIFIERS.default,
-      tags: PRESET_VOICE_TAGS.default
-    },
+    voice: getVoiceBundle('default'),
     visualDirective: {
       preferredMediaMode: 'static_only',
       motionIntensity: 'moderate',
       compositionHint: 'clear focal subject, balanced framing, natural lighting'
     },
     renderDirective: {
-      cameraMotion: 'gentle_push',
-      colorMood: 'balanced_natural',
-      eqFilter: null
+      cameraMotion: PRESET_DEFAULTS.cameraMotion,
+      colorMood: PRESET_DEFAULTS.colorMood,
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'default',
-      baseVolume: 0.18,
-      duckingEnabled: true,
-      fadeOutSeconds: 2
-    },
+    musicDirective: buildMusicDirective('default'),
     subtitlePresetKey: 'default'
   },
 
@@ -405,11 +470,7 @@ const PRESET_CATALOG = {
       hookStyle: 'high-stakes scene or emotionally charged opening',
       ctaStyle: 'resonant final image + follow for more'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.cinematic,
-      modifiers: BASE_PRESET_MODIFIERS.cinematic,
-      tags: PRESET_VOICE_TAGS.cinematic
-    },
+    voice: getVoiceBundle('cinematic'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_clips',
       motionIntensity: 'cinematic_sweep',
@@ -418,14 +479,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'cinematic_dolly',
       colorMood: 'rich_cinema',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'cinematic',
+    musicDirective: buildMusicDirective('cinematic', {
       baseVolume: 0.21,
-      duckingEnabled: true,
       fadeOutSeconds: 2.5
-    },
+    }),
     subtitlePresetKey: 'cinematic'
   },
 
@@ -446,11 +505,7 @@ const PRESET_CATALOG = {
       hookStyle: 'counterintuitive fact or big-picture question',
       ctaStyle: 'takeaway summary + prompt to follow or explore more'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.educational,
-      modifiers: BASE_PRESET_MODIFIERS.educational,
-      tags: PRESET_VOICE_TAGS.educational
-    },
+    voice: getVoiceBundle('educational'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_motion',
       motionIntensity: 'controlled_clarity',
@@ -459,14 +514,11 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'smooth_pan_zoom',
       colorMood: 'crisp_informative',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'educational',
-      baseVolume: 0.19,
-      duckingEnabled: true,
-      fadeOutSeconds: 2
-    },
+    musicDirective: buildMusicDirective('educational', {
+      baseVolume: 0.19
+    }),
     subtitlePresetKey: 'educational'
   },
 
@@ -489,11 +541,7 @@ const PRESET_CATALOG = {
       hookStyle: 'compelling premise, conflict or mystery hook',
       ctaStyle: 'memorable resolution or next-chapter cliffhanger'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.netflix,
-      modifiers: BASE_PRESET_MODIFIERS.netflix,
-      tags: PRESET_VOICE_TAGS.netflix
-    },
+    voice: getVoiceBundle('netflix'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_clips',
       motionIntensity: 'tense_cinema',
@@ -502,14 +550,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'cinematic_dolly',
       colorMood: 'series_moody',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'storytelling',
+    musicDirective: buildMusicDirective('storytelling', {
       baseVolume: 0.2,
-      duckingEnabled: true,
       fadeOutSeconds: 2.5
-    },
+    }),
     subtitlePresetKey: 'netflix'
   },
 
@@ -530,11 +576,7 @@ const PRESET_CATALOG = {
       hookStyle: 'playful, bold or visually dynamic opening',
       ctaStyle: 'fun closing beat + follow for more episodes'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.tiktok_viral,
-      modifiers: BASE_PRESET_MODIFIERS.tiktok_viral,
-      tags: PRESET_VOICE_TAGS.tiktok_viral
-    },
+    voice: getVoiceBundle('tiktok_viral'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_motion',
       motionIntensity: 'dynamic',
@@ -543,14 +585,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'dynamic_punch',
       colorMood: 'vibrant_social',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'animated_entertainment',
+    musicDirective: buildMusicDirective('animated_entertainment', {
       baseVolume: 0.21,
-      duckingEnabled: true,
       fadeOutSeconds: 1.5
-    },
+    }),
     subtitlePresetKey: 'tiktok_viral'
   },
 
@@ -571,11 +611,7 @@ const PRESET_CATALOG = {
       hookStyle: 'key product benefit, desire or pain-point hook',
       ctaStyle: 'clear action step or brand invitation'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.luxury_brand,
-      modifiers: BASE_PRESET_MODIFIERS.luxury_brand,
-      tags: PRESET_VOICE_TAGS.luxury_brand
-    },
+    voice: getVoiceBundle('luxury_brand'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_motion',
       motionIntensity: 'refined_glide',
@@ -584,14 +620,9 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'luxury_glide',
       colorMood: 'warm_editorial',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'commercial_product',
-      baseVolume: 0.18,
-      duckingEnabled: true,
-      fadeOutSeconds: 2
-    },
+    musicDirective: buildMusicDirective('commercial_product'),
     subtitlePresetKey: 'luxury_brand'
   },
 
@@ -613,11 +644,7 @@ const PRESET_CATALOG = {
       hookStyle: 'immediate pattern-interrupt in the first 2 seconds',
       ctaStyle: 'fast loop, comment prompt or follow push'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.mr_beast,
-      modifiers: BASE_PRESET_MODIFIERS.mr_beast,
-      tags: PRESET_VOICE_TAGS.mr_beast
-    },
+    voice: getVoiceBundle('mr_beast'),
     visualDirective: {
       preferredMediaMode: 'hybrid_full_mix',
       motionIntensity: 'high_energy',
@@ -626,14 +653,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'high_energy_zoom',
       colorMood: 'punchy_high_contrast',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'viral_social',
+    musicDirective: buildMusicDirective('viral_social', {
       baseVolume: 0.22,
-      duckingEnabled: true,
       fadeOutSeconds: 1.5
-    },
+    }),
     subtitlePresetKey: 'mr_beast'
   },
 
@@ -653,11 +678,7 @@ const PRESET_CATALOG = {
       hookStyle: 'resonant truth, mindset shift or uphill challenge',
       ctaStyle: 'empowering closing takeaway + follow for daily inspiration'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.cinematic,
-      modifiers: BASE_PRESET_MODIFIERS.cinematic,
-      tags: PRESET_VOICE_TAGS.cinematic
-    },
+    voice: getVoiceBundle('cinematic'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_clips',
       motionIntensity: 'cinematic_sweep',
@@ -666,14 +687,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'cinematic_dolly',
       colorMood: 'warm_editorial',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'motivational',
+    musicDirective: buildMusicDirective('motivational', {
       baseVolume: 0.21,
-      duckingEnabled: true,
       fadeOutSeconds: 2.5
-    },
+    }),
     subtitlePresetKey: 'cinematic'
   },
 
@@ -695,11 +714,7 @@ const PRESET_CATALOG = {
       hookStyle: 'technological shift, AI breakthrough or future scenario',
       ctaStyle: 'forward-looking insight + follow for tech breakdowns'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.tech_modern,
-      modifiers: BASE_PRESET_MODIFIERS.tech_modern,
-      tags: PRESET_VOICE_TAGS.tech_modern
-    },
+    voice: getVoiceBundle('tech_modern'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_motion',
       motionIntensity: 'crisp_tech',
@@ -708,14 +723,11 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'tech_pan_zoom',
       colorMood: 'clean_futuristic',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'tech_futuristic',
-      baseVolume: 0.19,
-      duckingEnabled: true,
-      fadeOutSeconds: 2
-    },
+    musicDirective: buildMusicDirective('tech_futuristic', {
+      baseVolume: 0.19
+    }),
     subtitlePresetKey: 'tech_modern'
   },
 
@@ -737,11 +749,7 @@ const PRESET_CATALOG = {
       hookStyle: 'evocative landscape, place or journey moment',
       ctaStyle: 'inviting travel/nature reflection + follow for more destinations'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.documentary,
-      modifiers: BASE_PRESET_MODIFIERS.documentary,
-      tags: PRESET_VOICE_TAGS.documentary
-    },
+    voice: getVoiceBundle('documentary'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_clips',
       motionIntensity: 'authentic_documentary',
@@ -750,14 +758,12 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'documentary_pan',
       colorMood: 'authentic_film',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'travel_nature',
+    musicDirective: buildMusicDirective('travel_nature', {
       baseVolume: 0.2,
-      duckingEnabled: true,
       fadeOutSeconds: 2.5
-    },
+    }),
     subtitlePresetKey: 'documentary'
   },
 
@@ -778,11 +784,7 @@ const PRESET_CATALOG = {
       hookStyle: 'clear business objective, market opportunity or core value',
       ctaStyle: 'professional next step or organizational takeaway'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.educational,
-      modifiers: BASE_PRESET_MODIFIERS.educational,
-      tags: PRESET_VOICE_TAGS.educational
-    },
+    voice: getVoiceBundle('educational'),
     visualDirective: {
       preferredMediaMode: 'hybrid_stills_motion',
       motionIntensity: 'controlled_clarity',
@@ -791,14 +793,11 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'smooth_pan_zoom',
       colorMood: 'clean_neutral',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'corporate_pro',
-      baseVolume: 0.16,
-      duckingEnabled: true,
-      fadeOutSeconds: 2
-    },
+    musicDirective: buildMusicDirective('corporate_pro', {
+      baseVolume: 0.16
+    }),
     subtitlePresetKey: 'educational'
   },
 
@@ -813,11 +812,7 @@ const PRESET_CATALOG = {
       hookStyle: 'single crisp observation or quiet paradox',
       ctaStyle: 'short, understated closing thought'
     },
-    voice: {
-      settings: PRESET_VOICE_SETTINGS.minimalist,
-      modifiers: BASE_PRESET_MODIFIERS.minimalist,
-      tags: PRESET_VOICE_TAGS.minimalist
-    },
+    voice: getVoiceBundle('minimalist'),
     visualDirective: {
       preferredMediaMode: 'static_only',
       motionIntensity: 'subtle',
@@ -826,17 +821,57 @@ const PRESET_CATALOG = {
     renderDirective: {
       cameraMotion: 'slow_drift',
       colorMood: 'clean_neutral',
-      eqFilter: null
+      eqFilter: PRESET_DEFAULTS.eqFilter
     },
-    musicDirective: {
-      category: 'minimalist',
+    musicDirective: buildMusicDirective('minimalist', {
       baseVolume: 0.16,
-      duckingEnabled: true,
       fadeOutSeconds: 2.5
-    },
+    }),
     subtitlePresetKey: 'minimalist'
   }
 };
+
+function mergePresetCatalog(localCatalog, globalCatalog) {
+  if (!globalCatalog || typeof globalCatalog !== 'object') {
+    return localCatalog;
+  }
+
+  const merged = { ...localCatalog };
+  for (const [key, entry] of Object.entries(globalCatalog)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const current = merged[key] || {};
+    merged[key] = {
+      ...current,
+      ...entry,
+      scriptDirective: {
+        ...(current.scriptDirective || {}),
+        ...(entry.scriptDirective || {})
+      },
+      voice: {
+        ...(current.voice || {}),
+        ...(entry.voice || {})
+      },
+      visualDirective: {
+        ...(current.visualDirective || {}),
+        ...(entry.visualDirective || {})
+      },
+      renderDirective: {
+        ...(current.renderDirective || {}),
+        ...(entry.renderDirective || {})
+      },
+      musicDirective: {
+        ...(current.musicDirective || {}),
+        ...(entry.musicDirective || {})
+      }
+    };
+  }
+  return merged;
+}
+
+const PRESET_CATALOG = mergePresetCatalog(
+  LOCAL_PRESET_CATALOG,
+  GLOBALS?.PRESET_CATALOG
+);
 
 const PRESET_ALIAS_MAP = {
   ...(LEGACY_PRESET_ALIASES || {}),
@@ -943,49 +978,67 @@ const PRESET_ALIAS_MAP = {
   company_profile: 'corporate_pro'
 };
 
-function normalizePresetKey(rawPreset = 'default') {
-  const cleaned = String(rawPreset || 'default')
+function cleanToken(value) {
+  return String(value || '')
     .trim()
     .toLowerCase()
     .replace(/\s+/g, '_');
+}
+
+function normalizePresetKey(rawPreset = PRESET_DEFAULTS.defaultPresetKey) {
+  const defaultKey = PRESET_DEFAULTS.defaultPresetKey;
+  const cleaned = cleanToken(rawPreset || defaultKey);
   const aliased =
     PRESET_ALIAS_MAP[cleaned] ||
     PRESET_ALIAS_MAP[cleaned.replace(/_/g, '-')] ||
     PRESET_ALIAS_MAP[cleaned.replace(/-/g, '_')] ||
     cleaned;
 
-  return Object.prototype.hasOwnProperty.call(PRESET_CATALOG, aliased)
-    ? aliased
+  if (Object.prototype.hasOwnProperty.call(PRESET_CATALOG, aliased)) {
+    return aliased;
+  }
+
+  const variantOwner = PRESET_VARIANTS?.[aliased]?.basePreset;
+  if (variantOwner) {
+    const normalizedOwner = cleanToken(variantOwner);
+    if (Object.prototype.hasOwnProperty.call(PRESET_CATALOG, normalizedOwner)) {
+      return normalizedOwner;
+    }
+  }
+
+  return Object.prototype.hasOwnProperty.call(PRESET_CATALOG, defaultKey)
+    ? defaultKey
     : 'default';
 }
 
 function resolveVariantKey(rawVariant = null) {
   if (!rawVariant) return null;
-  const cleaned = String(rawVariant)
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '_');
+  const cleaned = cleanToken(rawVariant);
   return Object.prototype.hasOwnProperty.call(VARIANT_MODIFIERS, cleaned)
     ? cleaned
     : null;
 }
 
-function resolvePresetParams(rawPreset = 'default', { overrides = {}, rawVariant = null } = {}) {
-  const safeOverrides = overrides && typeof overrides === 'object' ? overrides : {};
-  const cleanedRaw = String(rawPreset || 'default')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, '_');
+function resolvePresetParams(
+  rawPreset = PRESET_DEFAULTS.defaultPresetKey,
+  { overrides = {}, rawVariant = null } = {}
+) {
+  const safeOverrides =
+    overrides && typeof overrides === 'object' ? overrides : {};
+  const cleanedRaw = cleanToken(rawPreset || PRESET_DEFAULTS.defaultPresetKey);
   const key = normalizePresetKey(cleanedRaw);
   const variantKey = resolveVariantKey(rawVariant || cleanedRaw);
   const variant = variantKey ? VARIANT_MODIFIERS[variantKey] : null;
 
-  const base = PRESET_CATALOG[key];
+  const base = PRESET_CATALOG[key] || PRESET_CATALOG.default;
   const custom = safeOverrides[key] || {};
 
+  const baseTone = base.scriptDirective?.tone || '';
   const tone = variant?.toneSuffix
-    ? `${base.scriptDirective.tone}, ${variant.toneSuffix}`
-    : base.scriptDirective.tone;
+    ? baseTone
+      ? `${baseTone}, ${variant.toneSuffix}`
+      : variant.toneSuffix
+    : baseTone;
 
   return {
     ...base,
@@ -993,44 +1046,46 @@ function resolvePresetParams(rawPreset = 'default', { overrides = {}, rawVariant
     activeVariant: variantKey,
     activeVariantLabel: variant?.label || null,
     scriptDirective: {
-      ...base.scriptDirective,
+      ...(base.scriptDirective || {}),
       ...(custom.scriptDirective || {}),
       tone
     },
     voice: {
-      ...base.voice,
+      ...(base.voice || {}),
       ...(custom.voice || {}),
       settings: {
-        ...base.voice.settings,
+        ...(base.voice?.settings || {}),
         ...(custom.voice?.settings || {})
       },
       modifiers: {
-        ...base.voice.modifiers,
+        ...(base.voice?.modifiers || {}),
         ...(custom.voice?.modifiers || {})
       },
       tags: {
-        ...base.voice.tags,
+        ...(base.voice?.tags || {}),
         ...(custom.voice?.tags || {})
       }
     },
     visualDirective: {
-      ...base.visualDirective,
+      ...(base.visualDirective || {}),
       ...(custom.visualDirective || {})
     },
     renderDirective: {
-      ...base.renderDirective,
+      ...(base.renderDirective || {}),
       ...(custom.renderDirective || {}),
       cameraMotion:
         custom.renderDirective?.cameraMotion ||
         variant?.cameraMotion ||
-        base.renderDirective.cameraMotion,
+        base.renderDirective?.cameraMotion ||
+        PRESET_DEFAULTS.cameraMotion,
       colorMood:
         custom.renderDirective?.colorMood ||
         variant?.colorMood ||
-        base.renderDirective.colorMood
+        base.renderDirective?.colorMood ||
+        PRESET_DEFAULTS.colorMood
     },
     musicDirective: {
-      ...base.musicDirective,
+      ...(base.musicDirective || {}),
       ...(custom.musicDirective || {})
     }
   };

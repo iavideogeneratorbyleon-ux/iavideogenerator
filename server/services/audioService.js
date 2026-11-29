@@ -36,13 +36,26 @@ if (!fs.existsSync(AUDIO_OUTPUT_DIR)) {
   fs.mkdirSync(AUDIO_OUTPUT_DIR, { recursive: true });
 }
 
-const VOICE_CATALOG = GLOBALS.VOICE_CATALOG;
-const VOICE_MAP = GLOBALS.VOICE_MAP;
-const TONE_ALIASES = GLOBALS.TONE_ALIASES;
-const PRESET_ALIASES = GLOBALS.PRESET_ALIASES;
+const VOICE_CATALOG = GLOBALS.VOICE_CATALOG || {};
+const VOICE_MAP = GLOBALS.VOICE_MAP || {};
+const TONE_ALIASES = GLOBALS.TONE_ALIASES || {};
+const PRESET_ALIASES = GLOBALS.PRESET_ALIASES || {};
 const PRESET_VOICE_MODIFIERS = GLOBALS.BASE_PRESET_MODIFIERS || {};
 const PRESET_VOICE_SETTINGS = GLOBALS.PRESET_VOICE_SETTINGS || {};
 const VOICE_PRESET_OVERRIDES = GLOBALS.VOICE_PRESET_OVERRIDES || {};
+const SAFETY_LIMITS = GLOBALS.SAFETY_LIMITS || {};
+const VOICE_DEFAULTS = GLOBALS.VOICE_DEFAULTS || {
+  stability: 0.65,
+  similarity_boost: 0.78,
+  style: 0,
+  use_speaker_boost: true,
+  speed: 0.98
+};
+const SUBTITLE_DEFAULTS = GLOBALS.SUBTITLE_DEFAULTS || {
+  maxWords: 6,
+  minWordsForBreak: 3,
+  minWordsForComma: 4
+};
 
 function ensurePayloadResolvedParams(payload = {}) {
   const base = payload && typeof payload === 'object' ? { ...payload } : {};
@@ -56,11 +69,16 @@ function ensurePayloadResolvedParams(payload = {}) {
 function getSubtitleSegmentationConfig(payload = {}) {
   const syncCfg = payload?.resolvedParams?.subtitles?.sync || {};
   const styleCfg = payload?.resolvedParams?.subtitles?.style || {};
-  const maxWords = Number(styleCfg.maxWordsPerLine) || Number(syncCfg.maxWordsPerSegment) || 6;
+  const maxWords =
+    Number(styleCfg.maxWordsPerLine) ||
+    Number(syncCfg.maxWordsPerSegment) ||
+    SUBTITLE_DEFAULTS.maxWords;
   return {
     maxWords,
-    minWordsForBreak: Number(syncCfg.minWordsForStrongBreak) || 3,
-    minWordsForComma: Number(syncCfg.minWordsForCommaBreak) || 4
+    minWordsForBreak:
+      Number(syncCfg.minWordsForStrongBreak) || SUBTITLE_DEFAULTS.minWordsForBreak,
+    minWordsForComma:
+      Number(syncCfg.minWordsForCommaBreak) || SUBTITLE_DEFAULTS.minWordsForComma
   };
 }
 
@@ -135,7 +153,11 @@ function normalizeTextForSpeech(text = '', { preserveTags = true } = {}) {
   return restored.replace(/\s{2,}/g, ' ').trim();
 }
 
-function buildSubtitleSegmentsFromAlignment(alignment, cleanSubtitleText = '', maxWords = 6) {
+function buildSubtitleSegmentsFromAlignment(
+  alignment,
+  cleanSubtitleText = '',
+  maxWords = SUBTITLE_DEFAULTS.maxWords
+) {
   const chars = alignment?.characters;
   const starts = alignment?.character_start_times_seconds;
   const ends = alignment?.character_end_times_seconds;
@@ -250,7 +272,11 @@ function extractCleanSpokenWords(words = []) {
 
 function buildSubtitleSegmentsFromScribeWords(
   words = [],
-  { maxWords = 6, minWordsForBreak = 3, minWordsForComma = 4 } = {}
+  {
+    maxWords = SUBTITLE_DEFAULTS.maxWords,
+    minWordsForBreak = SUBTITLE_DEFAULTS.minWordsForBreak,
+    minWordsForComma = SUBTITLE_DEFAULTS.minWordsForComma
+  } = {}
 ) {
   const spokenWords = extractCleanSpokenWords(words);
   if (!spokenWords.length) return [];
@@ -330,7 +356,10 @@ async function transcribeAudioWithScribeV3({
   segmentationConfig = null,
   signal
 }) {
-  const resolvedSttModelId = resolveAiModelId('stt', { explicitModelId: modelId }) || 'scribe_v3';
+  const resolvedSttModelId =
+    resolveAiModelId('stt', { explicitModelId: modelId }) ||
+    GLOBALS?.AI_MODELS?.stt?.defaultModelId ||
+    'scribe_v3';
   const audioBytes = fs.readFileSync(filePath);
   const formData = new FormData();
   const blob = new Blob([audioBytes], { type: 'audio/mpeg' });
@@ -360,11 +389,7 @@ async function transcribeAudioWithScribeV3({
 
   const data = await response.json();
   const words = extractCleanSpokenWords(data?.words || []);
-  const segCfg = segmentationConfig || {
-    maxWords: 6,
-    minWordsForBreak: 3,
-    minWordsForComma: 4
-  };
+  const segCfg = segmentationConfig || SUBTITLE_DEFAULTS;
   const segments = buildSubtitleSegmentsFromScribeWords(words, segCfg);
   return {
     text: cleanSubtitleTokenText(data?.text || ''),
@@ -518,10 +543,18 @@ function applyVoiceDirectionToScene({
   const pauseBeforeMs = Number(voiceDirection.pauseBeforeMs || 0);
   const pauseAfterMs = Number(voiceDirection.pauseAfterMs || 0);
   const normalizedPreset = normalizePresetForAudio(preset);
+  const presetSettings = PRESET_VOICE_SETTINGS[normalizedPreset] || {};
   const isAtmosphericCta =
     sceneRole === 'cta' &&
     ['dark_mystery', 'cinematic', 'documentary'].includes(normalizedPreset);
   const isBoundaryScene = sceneRole === 'hook' || sceneRole === 'cta';
+
+  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
+  const styleMin = SAFETY_LIMITS.voiceStyle?.min ?? 0;
+  const styleMax = SAFETY_LIMITS.voiceStyle?.max ?? 1;
+  const stabMin = SAFETY_LIMITS.voiceStability?.min ?? 0;
+  const stabMax = SAFETY_LIMITS.voiceStability?.max ?? 1;
 
   if (pauseBeforeMs >= 500 && !spokenText.startsWith('...')) {
     spokenText = `... ${spokenText}`;
@@ -534,57 +567,50 @@ function applyVoiceDirectionToScene({
     if (!isAtmosphericCta && typeof nextSettings.speed === 'number') {
       nextSettings.speed = clampNumber(
         nextSettings.speed + 0.01,
-        GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-        1.02,
+        speedMin,
+        Math.min(speedMax, 1.02),
         2
       );
     }
     if (typeof nextSettings.style === 'number') {
-      nextSettings.style = isBoundaryScene
+      const capStyle = isBoundaryScene
         ? 0
-        : clampNumber(
-            nextSettings.style,
-            GLOBALS.SAFETY_LIMITS.voiceStyle.min,
-            0.05,
-            2
-          );
+        : typeof presetSettings.style === 'number'
+          ? presetSettings.style
+          : Math.min(styleMax, 0.05);
+      nextSettings.style = clampNumber(capStyle, styleMin, styleMax, 2);
     }
     if (typeof nextSettings.stability === 'number') {
       const targetStability = isBoundaryScene
-        ? Math.max(nextSettings.stability, 0.72)
+        ? Math.max(nextSettings.stability, presetSettings.stability ?? 0.72)
         : nextSettings.stability;
-      nextSettings.stability = clampNumber(
-        targetStability,
-        GLOBALS.SAFETY_LIMITS.voiceStability.min,
-        GLOBALS.SAFETY_LIMITS.voiceStability.max,
-        2
-      );
+      nextSettings.stability = clampNumber(targetStability, stabMin, stabMax, 2);
     }
   } else if (voiceDirection.energyShift === 'slight_down') {
     if (typeof nextSettings.speed === 'number') {
       nextSettings.speed = clampNumber(
         nextSettings.speed - 0.02,
-        GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-        GLOBALS.SAFETY_LIMITS.voiceSpeed.max,
+        speedMin,
+        speedMax,
         2
       );
     }
     if (typeof nextSettings.style === 'number') {
-      nextSettings.style = isBoundaryScene
+      const capStyle = isBoundaryScene
         ? 0
-        : clampNumber(
-            nextSettings.style,
-            GLOBALS.SAFETY_LIMITS.voiceStyle.min,
-            0.05,
-            2
-          );
+        : typeof presetSettings.style === 'number'
+          ? presetSettings.style
+          : Math.min(styleMax, 0.05);
+      nextSettings.style = clampNumber(capStyle, styleMin, styleMax, 2);
     }
     if (typeof nextSettings.stability === 'number') {
       const bumpedStability = nextSettings.stability + 0.02;
       nextSettings.stability = clampNumber(
-        isBoundaryScene ? Math.max(bumpedStability, 0.72) : bumpedStability,
-        GLOBALS.SAFETY_LIMITS.voiceStability.min,
-        GLOBALS.SAFETY_LIMITS.voiceStability.max,
+        isBoundaryScene
+          ? Math.max(bumpedStability, presetSettings.stability ?? 0.72)
+          : bumpedStability,
+        stabMin,
+        stabMax,
         2
       );
     }
@@ -593,9 +619,9 @@ function applyVoiceDirectionToScene({
   if (isBoundaryScene) {
     if (typeof nextSettings.stability === 'number') {
       nextSettings.stability = clampNumber(
-        Math.max(nextSettings.stability, 0.72),
-        GLOBALS.SAFETY_LIMITS.voiceStability.min,
-        GLOBALS.SAFETY_LIMITS.voiceStability.max,
+        Math.max(nextSettings.stability, presetSettings.stability ?? 0.72),
+        stabMin,
+        stabMax,
         2
       );
     }
@@ -605,9 +631,9 @@ function applyVoiceDirectionToScene({
   if (sceneRole === 'cta') {
     if (typeof nextSettings.stability === 'number') {
       nextSettings.stability = clampNumber(
-        Math.max(nextSettings.stability, 0.78),
-        GLOBALS.SAFETY_LIMITS.voiceStability.min,
-        GLOBALS.SAFETY_LIMITS.voiceStability.max,
+        Math.max(nextSettings.stability, presetSettings.stability ?? 0.78),
+        stabMin,
+        stabMax,
         2
       );
     }
@@ -633,7 +659,10 @@ function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoi
     };
   }
 
-  const defaultFreeId = process.env.ELEVENLABS_DEFAULT_VOICE_ID || 'xfcOcwRJ5AZQ8qZsQMw2';
+  const defaultFreeId =
+    process.env.ELEVENLABS_DEFAULT_VOICE_ID ||
+    VOICE_CATALOG?.default?.id ||
+    'xfcOcwRJ5AZQ8qZsQMw2';
   const policy = resolvePlanPolicy(userPlan);
   const isPaidPlan = Boolean(policy.allowProVoices);
 
@@ -691,72 +720,86 @@ function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoi
 }
 
 function getVoiceTuningByTone(
-  tone = 'engaging',
+  tone = GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging',
   preset = 'default',
   voiceKey = 'default',
   resolvedSettings = null
 ) {
+  const stabMin = SAFETY_LIMITS.voiceStability?.min ?? 0;
+  const stabMax = SAFETY_LIMITS.voiceStability?.max ?? 1;
+  const simMin = SAFETY_LIMITS.voiceSimilarity?.min ?? 0;
+  const simMax = SAFETY_LIMITS.voiceSimilarity?.max ?? 1;
+  const styleMin = SAFETY_LIMITS.voiceStyle?.min ?? 0;
+  const styleMax = SAFETY_LIMITS.voiceStyle?.max ?? 1;
+  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
+
   if (resolvedSettings && typeof resolvedSettings === 'object') {
     return {
       stability: clampNumber(
-        resolvedSettings.stability ?? 0.65,
-        GLOBALS.SAFETY_LIMITS.voiceStability.min,
-        GLOBALS.SAFETY_LIMITS.voiceStability.max,
+        resolvedSettings.stability ?? VOICE_DEFAULTS.stability,
+        stabMin,
+        stabMax,
         2
       ),
       similarity_boost: clampNumber(
-        resolvedSettings.similarity_boost ?? 0.78,
-        GLOBALS.SAFETY_LIMITS.voiceSimilarity.min,
-        GLOBALS.SAFETY_LIMITS.voiceSimilarity.max,
+        resolvedSettings.similarity_boost ?? VOICE_DEFAULTS.similarity_boost,
+        simMin,
+        simMax,
         2
       ),
       style: clampNumber(
-        resolvedSettings.style ?? 0,
-        GLOBALS.SAFETY_LIMITS.voiceStyle.min,
-        GLOBALS.SAFETY_LIMITS.voiceStyle.max,
+        resolvedSettings.style ?? VOICE_DEFAULTS.style,
+        styleMin,
+        styleMax,
         2
       ),
       use_speaker_boost:
         typeof resolvedSettings.use_speaker_boost === 'boolean'
           ? resolvedSettings.use_speaker_boost
-          : true,
+          : VOICE_DEFAULTS.use_speaker_boost,
       speed: clampNumber(
-        resolvedSettings.speed ?? 0.98,
-        GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-        GLOBALS.SAFETY_LIMITS.voiceSpeed.max,
+        resolvedSettings.speed ?? VOICE_DEFAULTS.speed,
+        speedMin,
+        speedMax,
         2
       )
     };
   }
 
-  const normalizedTone = normalizeKey(tone, TONE_ALIASES, {}, 'engaging');
+  const normalizedTone = normalizeKey(
+    tone,
+    TONE_ALIASES,
+    {},
+    GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging'
+  );
   const normalizedPreset = normalizePresetForAudio(preset);
 
   const tonePresets = {
     dramatic: {
       stability: 0.62,
-      similarity_boost: 0.78,
+      similarity_boost: VOICE_DEFAULTS.similarity_boost,
       style: 0.04,
       use_speaker_boost: true,
       speed: 0.96
     },
     storytelling: {
-      stability: 0.65,
-      similarity_boost: 0.78,
+      stability: VOICE_DEFAULTS.stability,
+      similarity_boost: VOICE_DEFAULTS.similarity_boost,
       style: 0.0,
       use_speaker_boost: true,
-      speed: 0.98
+      speed: VOICE_DEFAULTS.speed
     },
     engaging: {
-      stability: 0.65,
-      similarity_boost: 0.78,
+      stability: VOICE_DEFAULTS.stability,
+      similarity_boost: VOICE_DEFAULTS.similarity_boost,
       style: 0.0,
       use_speaker_boost: true,
       speed: 0.99
     },
     dynamic: {
-      stability: 0.65,
-      similarity_boost: 0.78,
+      stability: VOICE_DEFAULTS.stability,
+      similarity_boost: VOICE_DEFAULTS.similarity_boost,
       style: 0.0,
       use_speaker_boost: true,
       speed: 0.99
@@ -770,7 +813,7 @@ function getVoiceTuningByTone(
     },
     direct: {
       stability: 0.68,
-      similarity_boost: 0.78,
+      similarity_boost: VOICE_DEFAULTS.similarity_boost,
       style: 0.0,
       use_speaker_boost: true,
       speed: 1.0
@@ -823,55 +866,29 @@ function getVoiceTuningByTone(
         : toneBase.use_speaker_boost;
 
   return {
-    stability: clampNumber(
-      rawStability,
-      GLOBALS.SAFETY_LIMITS.voiceStability.min,
-      GLOBALS.SAFETY_LIMITS.voiceStability.max,
-      2
-    ),
-    similarity_boost: clampNumber(
-      rawSimilarity,
-      GLOBALS.SAFETY_LIMITS.voiceSimilarity.min,
-      GLOBALS.SAFETY_LIMITS.voiceSimilarity.max,
-      2
-    ),
-    style: clampNumber(
-      rawStyle,
-      GLOBALS.SAFETY_LIMITS.voiceStyle.min,
-      GLOBALS.SAFETY_LIMITS.voiceStyle.max,
-      2
-    ),
+    stability: clampNumber(rawStability, stabMin, stabMax, 2),
+    similarity_boost: clampNumber(rawSimilarity, simMin, simMax, 2),
+    style: clampNumber(rawStyle, styleMin, styleMax, 2),
     use_speaker_boost: Boolean(rawSpeakerBoost),
-    speed: clampNumber(
-      rawSpeed,
-      GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-      GLOBALS.SAFETY_LIMITS.voiceSpeed.max,
-      2
-    )
+    speed: clampNumber(rawSpeed, speedMin, speedMax, 2)
   };
 }
 
 function computeSceneSpeed({ text, durationSeconds, baseSpeed, overrideSpeed }) {
+  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
+  const speedMax = Math.min(SAFETY_LIMITS.voiceSpeed?.max ?? 1.2, 1.02);
   const safeBase =
-    typeof baseSpeed === 'number' && !Number.isNaN(baseSpeed) ? baseSpeed : 0.98;
+    typeof baseSpeed === 'number' && !Number.isNaN(baseSpeed)
+      ? baseSpeed
+      : VOICE_DEFAULTS.speed;
 
   if (typeof overrideSpeed === 'number' && !Number.isNaN(overrideSpeed)) {
-    return clampNumber(
-      overrideSpeed,
-      GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-      1.02,
-      2
-    );
+    return clampNumber(overrideSpeed, speedMin, speedMax, 2);
   }
 
   const cleanText = stripBracketTags(text);
   if (!cleanText || !durationSeconds || durationSeconds <= 0) {
-    return clampNumber(
-      safeBase,
-      GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-      1.02,
-      2
-    );
+    return clampNumber(safeBase, speedMin, speedMax, 2);
   }
 
   const words = cleanText.trim().split(/\s+/).filter(Boolean).length;
@@ -879,7 +896,7 @@ function computeSceneSpeed({ text, durationSeconds, baseSpeed, overrideSpeed }) 
   const ratio = estimatedNaturalSec / durationSeconds;
 
   const adjusted = safeBase * Math.max(0.88, Math.min(ratio, 1.03));
-  return Number(Math.max(0.85, Math.min(adjusted, 1.02)).toFixed(2));
+  return Number(Math.max(0.85, Math.min(adjusted, speedMax)).toFixed(2));
 }
 
 async function generateSceneAudio({
@@ -894,7 +911,10 @@ async function generateSceneAudio({
   segmentationConfig = null,
   preset = 'default',
   sceneRole = 'body',
-  voiceSettings = { stability: 0.5, similarity_boost: 0.75 },
+  voiceSettings = {
+    stability: VOICE_DEFAULTS.stability,
+    similarity_boost: VOICE_DEFAULTS.similarity_boost
+  },
   voiceDirection = null,
   signal
 }) {
@@ -908,6 +928,7 @@ async function generateSceneAudio({
     VOICE_MAP[cleanVoiceKey] ||
     voiceId ||
     process.env.ELEVENLABS_DEFAULT_VOICE_ID ||
+    VOICE_CATALOG?.default?.id ||
     'xfcOcwRJ5AZQ8qZsQMw2';
 
   const resolvedModelId = resolveVoiceModelId({
@@ -915,16 +936,14 @@ async function generateSceneAudio({
     preset
   });
 
+  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
+
   const baseSafeVoiceSettings =
     voiceSettings && typeof voiceSettings.speed === 'number'
       ? {
         ...voiceSettings,
-        speed: clampNumber(
-          voiceSettings.speed,
-          GLOBALS.SAFETY_LIMITS.voiceSpeed.min,
-          GLOBALS.SAFETY_LIMITS.voiceSpeed.max,
-          2
-        )
+        speed: clampNumber(voiceSettings.speed, speedMin, speedMax, 2)
       }
       : voiceSettings;
 
@@ -944,7 +963,7 @@ async function generateSceneAudio({
   const timestampsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${selectedVoiceId}/with-timestamps`;
   let buffer = null;
   let subtitleSegments = [];
-  const maxWordsPerSeg = segmentationConfig?.maxWords || 6;
+  const maxWordsPerSeg = segmentationConfig?.maxWords || SUBTITLE_DEFAULTS.maxWords;
 
   try {
     const tsResponse = await fetch(timestampsUrl, {
@@ -1014,18 +1033,14 @@ async function generateSceneAudio({
   };
 
   try {
-    scribeData =
-      await transcribeAudioWithScribeV3({
-        filePath,
-        apiKey,
-        modelId: sttModelId,
-        segmentationConfig
-      });
-  }
-  catch (err) {
-    console.warn(
-      `Scribe failed: ${err.message}`
-    );
+    scribeData = await transcribeAudioWithScribeV3({
+      filePath,
+      apiKey,
+      modelId: sttModelId,
+      segmentationConfig
+    });
+  } catch (err) {
+    console.warn(`Scribe failed: ${err.message}`);
   }
 
   return {
@@ -1034,15 +1049,11 @@ async function generateSceneAudio({
     voiceIdUsed: selectedVoiceId,
     modelIdUsed: resolvedModelId,
     voiceSettingsUsed: safeVoiceSettings,
-
     subtitleSegments:
       scribeData.segments && scribeData.segments.length ? scribeData.segments : subtitleSegments,
-
-    words:
-      scribeData.words,
-
+    words: scribeData.words,
     subtitleSource:
-      scribeData.segments && scribeData.segments.length ? "scribe_v3" : "timestamps_fallback"
+      scribeData.segments && scribeData.segments.length ? 'scribe_v3' : 'timestamps_fallback'
   };
 }
 
@@ -1100,21 +1111,6 @@ async function generateAllScenesAudio(rawPayload) {
   );
   const settings = masterPayload?.settings || rawPayload?.settings || {};
 
-  const voiceId =
-    settings.voiceId ||
-    masterPayload?.voiceId ||
-    rawPayload?.voiceId ||
-    null;
-
-  const language =
-    settings.language ||
-    masterPayload?.language ||
-    rawPayload?.language ||
-    masterPayload?.resolvedParams?.voiceAndScript?.language ||
-    masterPayload?.meta?.language ||
-    masterPayload?.userInputs?.language ||
-    'en';
-
   const resolvedParams = masterPayload.resolvedParams;
   const resolvedVoiceAndScript = resolvedParams?.voiceAndScript || {};
   const resolvedVoiceObj = resolvedVoiceAndScript.voice || null;
@@ -1148,6 +1144,7 @@ async function generateAllScenesAudio(rawPayload) {
     masterPayload?.userInputs?.tone ||
     masterPayload?.script?.tone ||
     rawPayload?.userInputs?.tone ||
+    GLOBALS?.NARRATION_DEFAULTS?.defaultTone ||
     'engaging';
   const preset = normalizePresetForAudio(
     resolvedParams?.preset?.key ||
@@ -1166,10 +1163,13 @@ async function generateAllScenesAudio(rawPayload) {
       ? resolvedVoiceAndScript.script.endingBufferSeconds
       : typeof masterPayload?.orchestration?.endingBufferSeconds === 'number'
         ? masterPayload.orchestration.endingBufferSeconds
-        : structuredScript.endingBufferSeconds ?? 1.5;
+        : structuredScript.endingBufferSeconds ?? SAFETY_LIMITS.endingBufferSeconds?.defaultValue ?? 1.5;
 
   const requestedVoiceId =
     resolvedVoiceObj?.id ||
+    settings.voiceId ||
+    masterPayload?.voiceId ||
+    rawPayload?.voiceId ||
     masterPayload?.userInputs?.voiceId ||
     masterPayload?.voiceConfig?.voiceId ||
     masterPayload?.voice?.voiceId ||
@@ -1342,7 +1342,7 @@ async function generateAllScenesAudio(rawPayload) {
     ...masterPayload,
     voice: {
       ...(masterPayload.voice || {}),
-      provider: 'elevenlabs',
+      provider: GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs',
       modelId,
       tone,
       preset,
@@ -1385,7 +1385,11 @@ async function generateDialogueAudio(rawPayload) {
     payload?.meta?.userPlan ||
     payload.userPlan ||
     'free_trial';
-  const tone = payload?.userInputs?.tone || payload.tone || 'storytelling';
+  const tone =
+    payload?.userInputs?.tone ||
+    payload.tone ||
+    GLOBALS?.NARRATION_DEFAULTS?.defaultTone ||
+    'storytelling';
   const preset = normalizePresetForAudio(payload.preset || 'default');
   const modelId = resolveVoiceModelId({
     explicitModelId: payload.modelId,

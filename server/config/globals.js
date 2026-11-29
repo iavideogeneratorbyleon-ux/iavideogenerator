@@ -77,7 +77,8 @@ const PLAN_POLICIES = {
     allowedMediaModes: ['static_only'],
     defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 0,
-    watermarkRequired: true
+    watermarkRequired: true,
+    allowedDurations: [30], allowCustomNarrationHooks: false, maxCustomHookLength: 0
   },
   pay_per_video: {
     key: 'pay_per_video',
@@ -98,7 +99,8 @@ const PLAN_POLICIES = {
     allowedMediaModes: ['static_only', 'motion_image'],
     defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 2,
-    watermarkRequired: false
+    watermarkRequired: false,
+    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 150
   },
   pro: {
     key: 'pro',
@@ -119,7 +121,8 @@ const PLAN_POLICIES = {
     allowedMediaModes: ['static_only', 'motion_image'],
     defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: 4,
-    watermarkRequired: false
+    watermarkRequired: false,
+    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 220
   },
   unlimited: {
     key: 'unlimited',
@@ -140,7 +143,8 @@ const PLAN_POLICIES = {
     allowedMediaModes: 'all',
     defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: null,
-    watermarkRequired: false
+    watermarkRequired: false,
+    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 220
   }
 };
 
@@ -931,6 +935,24 @@ const PRESET_VARIANTS = {
   }
 };
 
+const CUSTOM_HOOK_MAX_LENGTH_BY_PLAN = {
+  free_trial: 0,
+  pay_per_video: 150,
+  pro: 220,
+  unlimited: 220
+};
+
+const NARRATION_DEFAULTS = {
+  defaultContentPurpose: 'general_narration',
+  openingMaxSeconds: 4,
+  defaultTone: 'engaging',
+  defaultFps: 30,
+  watermark: {
+    text: 'Power by Cempa.ai',
+    position: 'top_right'
+  }
+};
+
 const ALL_PRESET_CATEGORY_KEYS = Object.keys(PRESET_CATEGORIES);
 const ALL_PRESET_VARIANT_KEYS = Object.keys(PRESET_VARIANTS);
 
@@ -1239,51 +1261,106 @@ const VISUAL_STYLES = {
   realistic: {
     key: 'realistic',
     label: 'Realistic',
-    promptAnchor: 'Photorealistic cinematic live-action photography, natural textures, authentic lighting, crisp depth of field'
+    promptAnchor:
+      'Photorealistic cinematic live-action photography, natural textures, authentic lighting, crisp depth of field',
+    styleAnchor:
+      'Natural photographic composition, realistic lighting, authentic textures, clear focal subject',
+    negativeStyleGuard:
+      'flat vector, stick figure, low-poly wireframe, ms paint, cartoon illustration, anime'
   },
   cinematic_film: {
     key: 'cinematic_film',
     label: 'Cinematic Film',
-    promptAnchor: 'Feature film cinematography, rich color grading, subtle lens flare, atmospheric lighting, shallow depth of field'
+    promptAnchor:
+      'Feature film cinematography, rich color grading, subtle lens flare, atmospheric lighting, shallow depth of field',
+    styleAnchor:
+      'Cinematic widescreen framing, dramatic film lighting, rich shadows and highlights, atmospheric depth',
+    negativeStyleGuard:
+      'flat vector, ms paint, cheap webcam look, harsh flat flash, low-poly wireframe'
   },
   '3d_animation': {
     key: '3d_animation',
     label: '3D Animation',
     allowTextInImage: false,
     promptAnchor:
-      'Stylized 3D animated studio feature look, expressive stylized proportions, smooth matte and semi-matte surfaces, soft subsurface scattering, warm studio lighting, clean 3D character design, non-photorealistic animation'
+      'Stylized 3D animated studio feature look, expressive stylized proportions, smooth matte and semi-matte surfaces, soft subsurface scattering, warm studio lighting, clean 3D character design, non-photorealistic animation',
+    styleAnchor:
+      'Stylized 3D animated studio scene, smooth sculpted surfaces, soft global illumination, expressive proportions',
+    negativeStyleGuard:
+      'photorealistic live-action photo, raw camera grain, flat 2d vector, ms paint, gritty noir'
   },
   '3d_render': {
     key: '3d_render',
     label: '3D Render',
-    promptAnchor: 'High-detail 3D CGI render, subsurface scattering, studio and volumetric lighting, clean stylized depth'
+    promptAnchor:
+      'High-detail 3D CGI render, subsurface scattering, studio and volumetric lighting, clean stylized depth',
+    styleAnchor:
+      'Crisp 3D CGI render, physically based shading, volumetric light rays, clean spatial depth',
+    negativeStyleGuard:
+      'flat vector, hand-drawn sketch, ms paint, low-resolution jpeg artifacts'
   },
   anime: {
     key: 'anime',
     label: 'Anime',
-    promptAnchor: 'High-craft Japanese anime illustration style, expressive lighting, clean linework, rich atmospheric backgrounds'
+    promptAnchor:
+      'High-craft Japanese anime illustration style, expressive lighting, clean linework, rich atmospheric backgrounds',
+    styleAnchor:
+      'Japanese anime cel and background art, clean crisp linework, expressive atmospheric lighting',
+    negativeStyleGuard:
+      'photorealistic live-action photo, 3d cgi render, western comic halftone, ms paint'
   },
   comic: {
     key: 'comic',
     label: 'Comic',
-    promptAnchor: 'Graphic novel comic art style, bold ink outlines, halftone shading, dramatic panel composition'
+    promptAnchor:
+      'Graphic novel comic art style, bold ink outlines, halftone shading, dramatic panel composition',
+    styleAnchor:
+      'Graphic novel ink illustration, bold contours, halftone dot shading, high-contrast panel framing',
+    negativeStyleGuard:
+      'photorealistic photo, soft blur, 3d render, pastel watercolor'
+  },
+  cartoon_2d: {
+    key: 'cartoon_2d',
+    label: '2D Cartoon',
+    promptAnchor:
+      'Expressive 2D cartoon illustration, clean ink outlines, vibrant cel shading, clear character silhouette',
+    styleAnchor:
+      'Clean 2D cartoon artwork, bold clear silhouettes, vibrant cel-shaded colors, readable staging',
+    negativeStyleGuard:
+      'photorealistic, raw photograph, hyperrealistic textures, heavy 3d raytracing, wireframe'
   },
   minimalist_flat: {
     key: 'minimalist_flat',
     label: 'Minimalist Editorial',
-    promptAnchor: 'Clean minimalist visual composition, uncluttered framing, refined studio lighting, crisp geometric balance'
+    promptAnchor:
+      'Clean minimalist visual composition, uncluttered framing, refined studio lighting, crisp geometric balance',
+    styleAnchor:
+      '2D minimalist flat vector editorial illustration, clean geometric shapes, flat solid color fills, crisp edges, uncluttered composition',
+    negativeStyleGuard:
+      'photorealistic, photograph, photography, 3d render, realistic lighting, skin pores, lens bokeh, camera grain, cinematic film still'
   },
   retro_vintage: {
     key: 'retro_vintage',
     label: 'Retro Vintage',
-    promptAnchor: 'Vintage analog aesthetic, warm faded film tones, subtle grain, nostalgic lighting and classic framing'
+    promptAnchor:
+      'Vintage analog aesthetic, warm faded film tones, subtle grain, nostalgic lighting and classic framing',
+    styleAnchor:
+      'Analog vintage film look, warm faded color palette, subtle grain, classic editorial composition',
+    negativeStyleGuard:
+      'neon cyberpunk, 3d cgi render, modern sterile digital look, flat vector'
   },
   surreal_editorial: {
     key: 'surreal_editorial',
     label: 'Surreal Editorial',
-    promptAnchor: 'Surrealist editorial art direction, imaginative composition, dramatic contrast, dreamlike atmosphere'
+    promptAnchor:
+      'Surrealist editorial art direction, imaginative composition, dramatic contrast, dreamlike atmosphere',
+    styleAnchor:
+      'Surrealist editorial visual composition, imaginative juxtaposition, dramatic chiaroscuro lighting, dreamlike mood',
+    negativeStyleGuard:
+      'mundane stock photo, cluttered clipart, low-effort sketch, flat ms paint'
   }
 };
+
 
 // Optional fine-tuning overrides per voice when a specific voice needs adjustment for a preset
 const VOICE_PRESET_OVERRIDES = {

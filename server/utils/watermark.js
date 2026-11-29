@@ -1,7 +1,45 @@
+// utils/watermark.js
 const path = require('path');
+const { GLOBALS, RENDER_DEFAULTS } = require('../config/globals');
 
-const WATERMARK_LOGO_PATH = path.join(__dirname, '..', 'assets', 'cempai-logo-transparent.png');
-const WATERMARK_SLOGAN = 'Power by Cempai.ai';
+const GLOBAL_WATERMARK =
+  GLOBALS?.WATERMARK_DEFAULTS || RENDER_DEFAULTS?.watermark || {};
+
+const WATERMARK_DEFAULTS = {
+  slogan: GLOBAL_WATERMARK.slogan || 'Power by Cempai.ai',
+  logoRelativePath:
+    GLOBAL_WATERMARK.logoRelativePath ||
+    path.join('..', 'assets', 'cempai-logo-transparent.png'),
+  minEdgeInset: GLOBAL_WATERMARK.minEdgeInset ?? 12,
+  pad720: GLOBAL_WATERMARK.pad720 ?? 18,
+  padHd: GLOBAL_WATERMARK.padHd ?? 28,
+  iconSize720: GLOBAL_WATERMARK.iconSize720 ?? 48,
+  iconSizeHd: GLOBAL_WATERMARK.iconSizeHd ?? 70,
+  gapY720: GLOBAL_WATERMARK.gapY720 ?? 6,
+  gapYHd: GLOBAL_WATERMARK.gapYHd ?? 8,
+  fontSize720: GLOBAL_WATERMARK.fontSize720 ?? 15,
+  fontSizeHd: GLOBAL_WATERMARK.fontSizeHd ?? 22,
+  fontWeight: GLOBAL_WATERMARK.fontWeight || '600',
+  fontFamily: GLOBAL_WATERMARK.fontFamily || '"Inter", sans-serif',
+  logoAlpha: GLOBAL_WATERMARK.logoAlpha ?? 0.85,
+  textAlpha: GLOBAL_WATERMARK.textAlpha ?? 0.88,
+  textColor: GLOBAL_WATERMARK.textColor || '#FFFFFF',
+  shadowColor: GLOBAL_WATERMARK.shadowColor || 'rgba(0, 0, 0, 0.55)',
+  shadowBlur720: GLOBAL_WATERMARK.shadowBlur720 ?? 4,
+  shadowBlurHd: GLOBAL_WATERMARK.shadowBlurHd ?? 6,
+  shadowOffsetX: GLOBAL_WATERMARK.shadowOffsetX ?? 0,
+  shadowOffsetY: GLOBAL_WATERMARK.shadowOffsetY ?? 1,
+  bitmapScale720: GLOBAL_WATERMARK.bitmapScale720 ?? 2,
+  bitmapScaleHd: GLOBAL_WATERMARK.bitmapScaleHd ?? 3,
+  bitmapCharAdvance: GLOBAL_WATERMARK.bitmapCharAdvance ?? 6,
+  bitmapFillRgba: GLOBAL_WATERMARK.bitmapFillRgba || [255, 255, 255, 215],
+  bitmapOutlineRgba: GLOBAL_WATERMARK.bitmapOutlineRgba || [0, 0, 0, 120]
+};
+
+const WATERMARK_LOGO_PATH =
+  process.env.WATERMARK_LOGO_PATH ||
+  path.join(__dirname, WATERMARK_DEFAULTS.logoRelativePath);
+const WATERMARK_SLOGAN = WATERMARK_DEFAULTS.slogan;
 
 async function renderWatermarkPng({
   fs,
@@ -13,9 +51,13 @@ async function renderWatermarkPng({
   height,
   is720
 }) {
-  const padX = is720 ? 18 : 28;
-  const padY = is720 ? 18 : 28;
-  const logoExists = fs && typeof fs.existsSync === 'function' && fs.existsSync(WATERMARK_LOGO_PATH);
+  const padX = is720 ? WATERMARK_DEFAULTS.pad720 : WATERMARK_DEFAULTS.padHd;
+  const padY = is720 ? WATERMARK_DEFAULTS.pad720 : WATERMARK_DEFAULTS.padHd;
+  const minInset = WATERMARK_DEFAULTS.minEdgeInset;
+  const logoExists =
+    fs &&
+    typeof fs.existsSync === 'function' &&
+    fs.existsSync(WATERMARK_LOGO_PATH);
 
   if (optionalCanvas?.mod && logoExists) {
     try {
@@ -27,37 +69,45 @@ async function renderWatermarkPng({
         ctx.clearRect(0, 0, width, height);
 
         // Logo más grande y posicionado arriba del texto
-        const iconSize = is720 ? 48 : 70;
-        const gapY = is720 ? 6 : 8;
-        const fontSize = is720 ? 15 : 22;
+        const iconSize = is720
+          ? WATERMARK_DEFAULTS.iconSize720
+          : WATERMARK_DEFAULTS.iconSizeHd;
+        const gapY = is720
+          ? WATERMARK_DEFAULTS.gapY720
+          : WATERMARK_DEFAULTS.gapYHd;
+        const fontSize = is720
+          ? WATERMARK_DEFAULTS.fontSize720
+          : WATERMARK_DEFAULTS.fontSizeHd;
 
-        ctx.font = `600 ${fontSize}px "Inter", sans-serif`;
+        ctx.font = `${WATERMARK_DEFAULTS.fontWeight} ${fontSize}px ${WATERMARK_DEFAULTS.fontFamily}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
 
         const textW = Math.ceil(ctx.measureText(WATERMARK_SLOGAN).width);
         const blockW = Math.max(iconSize, textW);
 
-        const blockLeftX = Math.max(12, width - blockW - padX);
+        const blockLeftX = Math.max(minInset, width - blockW - padX);
         const centerX = Math.round(blockLeftX + blockW / 2);
         const logoX = Math.round(centerX - iconSize / 2);
-        const logoY = Math.max(12, padY);
+        const logoY = Math.max(minInset, padY);
         const textY = logoY + iconSize + gapY;
 
         // Isotipo transparente sin recuadro negro
         ctx.save();
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = WATERMARK_DEFAULTS.logoAlpha;
         ctx.drawImage(logoImg, logoX, logoY, iconSize, iconSize);
         ctx.restore();
 
         // Texto debajo del logo, sin caja negra detrás
         ctx.save();
-        ctx.globalAlpha = 0.88;
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
-        ctx.shadowBlur = is720 ? 4 : 6;
-        ctx.shadowOffsetX = 0;
-        ctx.shadowOffsetY = 1;
-        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = WATERMARK_DEFAULTS.textAlpha;
+        ctx.shadowColor = WATERMARK_DEFAULTS.shadowColor;
+        ctx.shadowBlur = is720
+          ? WATERMARK_DEFAULTS.shadowBlur720
+          : WATERMARK_DEFAULTS.shadowBlurHd;
+        ctx.shadowOffsetX = WATERMARK_DEFAULTS.shadowOffsetX;
+        ctx.shadowOffsetY = WATERMARK_DEFAULTS.shadowOffsetY;
+        ctx.fillStyle = WATERMARK_DEFAULTS.textColor;
         ctx.fillText(WATERMARK_SLOGAN, centerX, textY);
         ctx.restore();
 
@@ -77,13 +127,21 @@ async function renderWatermarkPng({
   }
 
   // Fallback bitmap sin recuadro negro
-  if (typeof drawBitmapTextLine === 'function' && typeof encodeRgbaToPngBuffer === 'function') {
+  if (
+    typeof drawBitmapTextLine === 'function' &&
+    typeof encodeRgbaToPngBuffer === 'function'
+  ) {
     try {
-      const scale = is720 ? 2 : 3;
-      const charAdvance = 6 * scale;
+      const scale = is720
+        ? WATERMARK_DEFAULTS.bitmapScale720
+        : WATERMARK_DEFAULTS.bitmapScaleHd;
+      const charAdvance = WATERMARK_DEFAULTS.bitmapCharAdvance * scale;
       const textW = WATERMARK_SLOGAN.length * charAdvance;
-      const centerX = Math.max(Math.round(textW / 2) + 12, width - Math.round(textW / 2) - padX);
-      const topY = Math.max(12, padY);
+      const centerX = Math.max(
+        Math.round(textW / 2) + minInset,
+        width - Math.round(textW / 2) - padX
+      );
+      const topY = Math.max(minInset, padY);
 
       const rgba = Buffer.alloc(width * height * 4, 0);
       drawBitmapTextLine(
@@ -94,8 +152,8 @@ async function renderWatermarkPng({
         centerX,
         topY,
         scale,
-        [255, 255, 255, 215],
-        [0, 0, 0, 120]
+        WATERMARK_DEFAULTS.bitmapFillRgba,
+        WATERMARK_DEFAULTS.bitmapOutlineRgba
       );
 
       const pngBuffer = encodeRgbaToPngBuffer(width, height, rgba);

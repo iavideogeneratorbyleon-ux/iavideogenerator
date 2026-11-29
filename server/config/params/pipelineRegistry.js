@@ -1,12 +1,105 @@
 // server/config/params/pipelineRegistry.js
-const { GLOBALS } = require('../globals');
+const { GLOBALS, RENDER_DEFAULTS, PLAN_POLICIES } = require('../globals');
 const { clampNumber, normalizeKey } = require('../../utils/sharedHelpers');
 const { buildJobSettings } = require('./buildJobSettings');
+const { resolveFormatParams } = require('./formatParams');
 
-const ALLOWED_ASPECT_RATIOS = ['16:9', '9:16', '1:1'];
-const ALLOWED_RESOLUTIONS = ['720p', '1080p', '4k'];
-const ALLOWED_MEDIA_MODES = ['static_only', 'motion_images_only', 'hybrid_motion'];
-const ALLOWED_SCENE_ROLES = ['hook', 'body', 'cta'];
+const GLOBAL_PIPELINE =
+  GLOBALS && typeof GLOBALS.PIPELINE_DEFAULTS === 'object'
+    ? GLOBALS.PIPELINE_DEFAULTS
+    : {};
+const GLOBAL_SFX =
+  GLOBALS && typeof GLOBALS.SFX_DEFAULTS === 'object'
+    ? GLOBALS.SFX_DEFAULTS
+    : GLOBAL_PIPELINE.sfxDirective || {};
+
+const ALLOWED_ASPECT_RATIOS =
+  Array.isArray(GLOBAL_PIPELINE.allowedAspectRatios) &&
+    GLOBAL_PIPELINE.allowedAspectRatios.length > 0
+    ? GLOBAL_PIPELINE.allowedAspectRatios
+    : ['16:9', '9:16', '1:1'];
+
+const ALLOWED_RESOLUTIONS =
+  Array.isArray(GLOBAL_PIPELINE.allowedResolutions) &&
+    GLOBAL_PIPELINE.allowedResolutions.length > 0
+    ? GLOBAL_PIPELINE.allowedResolutions
+    : ['720p', '1080p', '4k'];
+
+const ALLOWED_MEDIA_MODES =
+  Array.isArray(GLOBAL_PIPELINE.allowedMediaModes) &&
+    GLOBAL_PIPELINE.allowedMediaModes.length > 0
+    ? GLOBAL_PIPELINE.allowedMediaModes
+    : ['static_only', 'motion_image', 'motion_only', 'motion_images_only', 'hybrid_motion'];
+
+const ALLOWED_SCENE_ROLES =
+  Array.isArray(GLOBAL_PIPELINE.allowedSceneRoles) &&
+    GLOBAL_PIPELINE.allowedSceneRoles.length > 0
+    ? GLOBAL_PIPELINE.allowedSceneRoles
+    : ['hook', 'body', 'cta'];
+
+const PIPELINE_REGISTRY_DEFAULTS = {
+  defaultPlanKey:
+    GLOBAL_PIPELINE.defaultPlanKey ||
+    (PLAN_POLICIES && Object.keys(PLAN_POLICIES)[0]) ||
+    'free_trial',
+  defaultProduct: GLOBAL_PIPELINE.defaultProduct || 'studio_lite',
+  defaultPreset: GLOBAL_PIPELINE.defaultPreset || 'default',
+  defaultAspectRatio:
+    GLOBAL_PIPELINE.defaultAspectRatio ||
+    RENDER_DEFAULTS?.defaultAspectRatio ||
+    PLAN_POLICIES?.free_trial?.defaultAspectRatio ||
+    '9:16',
+  defaultResolution:
+    GLOBAL_PIPELINE.defaultResolution ||
+    RENDER_DEFAULTS?.defaultResolution ||
+    '1080p',
+  defaultVisualStyle: GLOBAL_PIPELINE.defaultVisualStyle || '3d_animation',
+  fallbackVisualStyle: GLOBAL_PIPELINE.fallbackVisualStyle || 'realistic',
+  defaultMediaMode: GLOBAL_PIPELINE.defaultMediaMode || 'motion_images_only',
+  fallbackMediaMode: GLOBAL_PIPELINE.fallbackMediaMode || 'static_only',
+  defaultDurationSeconds:
+    GLOBAL_PIPELINE.defaultDurationSeconds ??
+    PLAN_POLICIES?.free_trial?.defaultDurationSeconds ??
+    30,
+  defaultMaxDurationSeconds:
+    GLOBAL_PIPELINE.defaultMaxDurationSeconds ??
+    PLAN_POLICIES?.free_trial?.maxDurationSeconds ??
+    30,
+  defaultSceneRange:
+    GLOBAL_PIPELINE.defaultSceneRange ||
+    PLAN_POLICIES?.free_trial?.sceneRange ||
+    '4 to 5',
+  defaultMaxMotionImagesPerVideo:
+    GLOBAL_PIPELINE.defaultMaxMotionImagesPerVideo ??
+    PLAN_POLICIES?.free_trial?.maxMotionImagesPerVideo ??
+    0,
+  endingBuffer: {
+    min: GLOBAL_PIPELINE.endingBuffer?.min ?? 0,
+    max: GLOBAL_PIPELINE.endingBuffer?.max ?? 10,
+    fallback: GLOBAL_PIPELINE.endingBuffer?.fallback ?? 2,
+    decimals: GLOBAL_PIPELINE.endingBuffer?.decimals ?? 2
+  },
+  defaultLanguage: GLOBAL_PIPELINE.defaultLanguage || 'es',
+  defaultPacing: GLOBAL_PIPELINE.defaultPacing || 'balanced',
+  defaultTone: GLOBAL_PIPELINE.defaultTone || 'engaging',
+  sfx: {
+    enabled: GLOBAL_SFX.enabled ?? false,
+    maxCuesPerVideo: GLOBAL_SFX.maxCuesPerVideo ?? 0,
+    preferredCategories:
+      Array.isArray(GLOBAL_SFX.preferredCategories) &&
+        GLOBAL_SFX.preferredCategories.length > 0
+        ? GLOBAL_SFX.preferredCategories
+        : ['whoosh', 'ambient', 'impact'],
+    allowedTimings:
+      Array.isArray(GLOBAL_SFX.allowedTimings) &&
+        GLOBAL_SFX.allowedTimings.length > 0
+        ? GLOBAL_SFX.allowedTimings
+        : ['on_enter', 'mid_scene', 'on_beat'],
+    defaultGain: GLOBAL_SFX.defaultGain ?? 0.18,
+    minGain: GLOBAL_SFX.minGain ?? 0.08,
+    maxGain: GLOBAL_SFX.maxGain ?? 0.28
+  }
+};
 
 const DEFAULT_VISUAL_STYLES = {
   '3d_animation': {
@@ -31,16 +124,24 @@ const DEFAULT_VISUAL_STYLES = {
 function getVisualStyleDefinition(rawStyle) {
   const normalizedKey = String(rawStyle || '').trim().toLowerCase();
   const globalStyles =
-    GLOBALS && typeof GLOBALS.VISUAL_STYLES === 'object' ? GLOBALS.VISUAL_STYLES : {};
+    GLOBALS && typeof GLOBALS.VISUAL_STYLES === 'object'
+      ? GLOBALS.VISUAL_STYLES
+      : {};
 
-  if (normalizedKey && Object.prototype.hasOwnProperty.call(globalStyles, normalizedKey)) {
+  if (
+    normalizedKey &&
+    Object.prototype.hasOwnProperty.call(globalStyles, normalizedKey)
+  ) {
     const entry = globalStyles[normalizedKey];
     if (entry && typeof entry === 'object') {
       return { key: normalizedKey, ...entry };
     }
   }
 
-  if (normalizedKey && Object.prototype.hasOwnProperty.call(DEFAULT_VISUAL_STYLES, normalizedKey)) {
+  if (
+    normalizedKey &&
+    Object.prototype.hasOwnProperty.call(DEFAULT_VISUAL_STYLES, normalizedKey)
+  ) {
     return { ...DEFAULT_VISUAL_STYLES[normalizedKey] };
   }
 
@@ -49,28 +150,41 @@ function getVisualStyleDefinition(rawStyle) {
 
 function resolvePlanDefinition(rawPlan) {
   const policies =
-    GLOBALS && typeof GLOBALS.PLAN_POLICIES === 'object' ? GLOBALS.PLAN_POLICIES : {};
+    GLOBALS && typeof GLOBALS.PLAN_POLICIES === 'object'
+      ? GLOBALS.PLAN_POLICIES
+      : {};
   const fallback = {
-    key: 'free_trial',
-    allowedDurationsSec: [30],
-    maxDurationSeconds: 30,
-    defaultDurationSeconds: 30,
-    sceneRange: '4 to 5',
+    key: PIPELINE_REGISTRY_DEFAULTS.defaultPlanKey,
+    allowedDurationsSec: [PIPELINE_REGISTRY_DEFAULTS.defaultDurationSeconds],
+    maxDurationSeconds: PIPELINE_REGISTRY_DEFAULTS.defaultMaxDurationSeconds,
+    defaultDurationSeconds: PIPELINE_REGISTRY_DEFAULTS.defaultDurationSeconds,
+    sceneRange: PIPELINE_REGISTRY_DEFAULTS.defaultSceneRange,
     allowCustomScript: false,
-    defaultAspectRatio: '9:16',
-    maxMotionImagesPerVideo: 0
+    defaultAspectRatio: PIPELINE_REGISTRY_DEFAULTS.defaultAspectRatio,
+    maxMotionImagesPerVideo: PIPELINE_REGISTRY_DEFAULTS.defaultMaxMotionImagesPerVideo
   };
 
-  const planKey = normalizeKey(rawPlan, {}, policies, 'free_trial');
-  const policy = policies[planKey] || fallback;
+  const planKey = normalizeKey(
+    rawPlan,
+    {},
+    policies,
+    PIPELINE_REGISTRY_DEFAULTS.defaultPlanKey
+  );
+  const policy = policies[planKey] || policies[fallback.key] || fallback;
   const allowedDurations =
-    Array.isArray(policy.allowedDurationsSec) && policy.allowedDurationsSec.length > 0
-      ? policy.allowedDurationsSec.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
-      : [Number(policy.maxDurationSeconds) || 30];
+    Array.isArray(policy.allowedDurationsSec) &&
+      policy.allowedDurationsSec.length > 0
+      ? policy.allowedDurationsSec
+        .map((n) => Number(n))
+        .filter((n) => Number.isFinite(n) && n > 0)
+      : [Number(policy.maxDurationSeconds) || fallback.maxDurationSeconds];
 
-  const maxDurationSeconds = Number(policy.maxDurationSeconds) || Math.max(...allowedDurations);
+  const maxDurationSeconds =
+    Number(policy.maxDurationSeconds) || Math.max(...allowedDurations);
   const defaultDurationSeconds =
-    Number(policy.defaultDurationSeconds) || allowedDurations[0] || maxDurationSeconds;
+    Number(policy.defaultDurationSeconds) ||
+    allowedDurations[0] ||
+    maxDurationSeconds;
 
   return {
     ...fallback,
@@ -82,86 +196,163 @@ function resolvePlanDefinition(rawPlan) {
   };
 }
 
-function resolveAspectRatio(rawRatio, fallbackRatio = '9:16') {
+function resolveAspectRatio(
+  rawRatio,
+  fallbackRatio = PIPELINE_REGISTRY_DEFAULTS.defaultAspectRatio
+) {
   const candidate = String(rawRatio || '').trim();
   if (ALLOWED_ASPECT_RATIOS.includes(candidate)) {
     return candidate;
   }
-  return ALLOWED_ASPECT_RATIOS.includes(fallbackRatio) ? fallbackRatio : '9:16';
+  return ALLOWED_ASPECT_RATIOS.includes(fallbackRatio)
+    ? fallbackRatio
+    : PIPELINE_REGISTRY_DEFAULTS.defaultAspectRatio;
 }
 
-function resolveResolution(rawResolution, fallbackResolution = '1080p') {
+function resolveResolution(
+  rawResolution,
+  fallbackResolution = PIPELINE_REGISTRY_DEFAULTS.defaultResolution
+) {
   const candidate = String(rawResolution || '').trim().toLowerCase();
   if (ALLOWED_RESOLUTIONS.includes(candidate)) {
     return candidate;
   }
-  return ALLOWED_RESOLUTIONS.includes(fallbackResolution) ? fallbackResolution : '1080p';
+  return ALLOWED_RESOLUTIONS.includes(fallbackResolution)
+    ? fallbackResolution
+    : PIPELINE_REGISTRY_DEFAULTS.defaultResolution;
 }
 
-function resolveMediaMode(rawMediaMode, fallbackMode = 'static_only') {
-  const candidate = String(rawMediaMode || '').trim().toLowerCase();
-  if (ALLOWED_MEDIA_MODES.includes(candidate)) {
+// In server/config/params/pipelineRegistry.js
+const MEDIA_MODE_ALIASES = {
+  motion_image: 'motion_only',
+  motion_images_only: 'motion_only',
+  hybrid_motion: 'mixed'
+};
+
+function normalizeMediaModeToken(rawMode) {
+  const token = String(rawMode || '').trim().toLowerCase();
+  return MEDIA_MODE_ALIASES[token] || token;
+}
+
+function normalizeMediaModeToken(rawMode) {
+  const token = String(rawMode || '').trim().toLowerCase();
+  if (token === 'motion_only' || token === 'motion_images_only') {
+    return 'motion_image';
+  }
+  return token;
+}
+
+function resolveMediaMode(
+  rawMediaMode,
+  fallbackMode = PIPELINE_REGISTRY_DEFAULTS.fallbackMediaMode
+) {
+  const candidate = normalizeMediaModeToken(rawMediaMode);
+  const normalizedAllowed = ALLOWED_MEDIA_MODES.map(normalizeMediaModeToken);
+  if (normalizedAllowed.includes(candidate)) {
     return candidate;
   }
-  return ALLOWED_MEDIA_MODES.includes(fallbackMode) ? fallbackMode : 'static_only';
+  const normalizedFallback = normalizeMediaModeToken(fallbackMode);
+  return normalizedAllowed.includes(normalizedFallback)
+    ? normalizedFallback
+    : normalizeMediaModeToken(PIPELINE_REGISTRY_DEFAULTS.fallbackMediaMode);
 }
 
-function resolveSceneMediaType(mediaModeOrObj = {}, role = 'body', requestedMediaType = null) {
+
+function resolveSceneMediaType(
+  mediaModeOrObj = {},
+  role = 'body',
+  requestedMediaType = null
+) {
   const modeKey =
     typeof mediaModeOrObj === 'string'
       ? resolveMediaMode(mediaModeOrObj)
       : resolveMediaMode(mediaModeOrObj?.key || mediaModeOrObj?.mediaMode);
 
-  const normalizedRole = ALLOWED_SCENE_ROLES.includes(String(role || '').toLowerCase())
+  const normalizedRole = ALLOWED_SCENE_ROLES.includes(
+    String(role || '').toLowerCase()
+  )
     ? String(role).toLowerCase()
     : 'body';
 
-  const normalizedRequested = String(requestedMediaType || '').trim().toLowerCase();
+  const normalizedRequested = String(requestedMediaType || '')
+    .trim()
+    .toLowerCase();
 
-  if (modeKey === 'static_only') {
-    return 'static_image';
-  }
-
-  if (modeKey === 'motion_images_only') {
+  if (
+    modeKey === 'motion_image' ||
+    modeKey === 'motion_only' ||
+    modeKey === 'motion_images_only'
+  ) {
     return 'motion_image';
   }
 
-  // hybrid_motion: prioriza hook y cta con movimiento si no se especifica estático
-  if (normalizedRequested === 'static_image' || normalizedRequested === 'motion_image') {
-    return normalizedRequested;
+  if (modeKey === 'motion_only' || modeKey === 'motion_images_only') {
+    return 'motion_image';
   }
-  return normalizedRole === 'hook' || normalizedRole === 'cta' ? 'motion_image' : 'static_image';
+
+  if (modeKey === 'mixed' || modeKey === 'hybrid_motion') {
+    if (
+      normalizedRequested === 'static_image' ||
+      normalizedRequested === 'motion_image'
+    ) {
+      return normalizedRequested;
+    }
+    return normalizedRole === 'hook' || normalizedRole === 'cta'
+      ? 'motion_image'
+      : 'static_image';
+  }
 }
 
 function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
   const src = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  const overrides = adminOverrides && typeof adminOverrides === 'object' ? adminOverrides : {};
+  const overrides =
+    adminOverrides && typeof adminOverrides === 'object' ? adminOverrides : {};
 
   const meta = { ...(src.meta || {}), ...(overrides.meta || {}) };
-  const userInputs = { ...(src.userInputs || {}), ...(overrides.userInputs || {}) };
-  const videoConfig = { ...(src.videoConfig || {}), ...(overrides.videoConfig || {}) };
-  const voiceConfig = { ...(src.voiceConfig || {}), ...(overrides.voiceConfig || {}) };
-  const orchestration = { ...(src.orchestration || {}), ...(overrides.orchestration || {}) };
+  const userInputs = {
+    ...(src.userInputs || {}),
+    ...(overrides.userInputs || {})
+  };
+  const videoConfig = {
+    ...(src.videoConfig || {}),
+    ...(overrides.videoConfig || {})
+  };
+  const voiceConfig = {
+    ...(src.voiceConfig || {}),
+    ...(overrides.voiceConfig || {})
+  };
+  const orchestration = {
+    ...(src.orchestration || {}),
+    ...(overrides.orchestration || {})
+  };
 
   const plan = resolvePlanDefinition(
-    overrides.userPlan || meta.userPlan || userInputs.userPlan || src.userPlan || 'free_trial'
+    overrides.userPlan ||
+    meta.userPlan ||
+    userInputs.userPlan ||
+    src.userPlan ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultPlanKey
   );
 
   const product = String(
-    overrides.product || meta.product || userInputs.product || src.product || 'studio_lite'
+    overrides.product ||
+    meta.product ||
+    userInputs.product ||
+    src.product ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultProduct
   )
     .trim()
     .toLowerCase();
 
   const presetKey = normalizeKey(
     overrides.preset ||
-      meta.preset ||
-      userInputs.preset ||
-      videoConfig.preset ||
-      'default',
+    meta.preset ||
+    userInputs.preset ||
+    videoConfig.preset ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultPreset,
     (GLOBALS && GLOBALS.PRESET_ALIASES) || {},
     (GLOBALS && GLOBALS.BASE_PRESET_MODIFIERS) || {},
-    'default'
+    PIPELINE_REGISTRY_DEFAULTS.defaultPreset
   );
 
   const presetVariant =
@@ -173,28 +364,24 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
 
   const aspectRatio = resolveAspectRatio(
     overrides.aspectRatio ||
-      videoConfig.aspectRatio ||
-      userInputs.aspectRatio ||
-      meta.aspectRatio ||
-      src.aspectRatio,
-    plan.defaultAspectRatio || '9:16'
+    videoConfig.aspectRatio ||
+    userInputs.aspectRatio ||
+    meta.aspectRatio ||
+    src.aspectRatio,
+    plan.defaultAspectRatio || PIPELINE_REGISTRY_DEFAULTS.defaultAspectRatio
   );
 
   const resolution = resolveResolution(
     overrides.resolution ||
-      videoConfig.resolution ||
-      userInputs.resolution ||
-      meta.resolution ||
-      src.resolution,
-    '1080p'
+    videoConfig.resolution ||
+    userInputs.resolution ||
+    meta.resolution ||
+    src.resolution,
+    PIPELINE_REGISTRY_DEFAULTS.defaultResolution
   );
 
-  const promptFraming =
-    aspectRatio === '9:16'
-      ? 'Vertical 9:16 mobile framing, centered subject composition with clean headroom and breathing room for vertical framing'
-      : aspectRatio === '1:1'
-        ? 'Square 1:1 balanced composition, clear central subject focus'
-        : 'Widescreen 16:9 cinematic composition, balanced left-to-right spatial framing';
+  const formatParams = resolveFormatParams({ aspectRatio, resolution });
+  const promptFraming = formatParams.promptFraming;
 
   const rawStyleKey =
     overrides.visualStyle ||
@@ -202,30 +389,42 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
     userInputs.visualStyle ||
     meta.visualStyle ||
     src.visualStyle ||
-    '3d_animation';
+    PIPELINE_REGISTRY_DEFAULTS.defaultVisualStyle;
 
   const styleDef = getVisualStyleDefinition(rawStyleKey);
+  const fallbackStyleDef =
+    getVisualStyleDefinition(PIPELINE_REGISTRY_DEFAULTS.defaultVisualStyle) ||
+    DEFAULT_VISUAL_STYLES['3d_animation'];
+
   const resolvedStyle = styleDef || {
-    key: String(rawStyleKey || '3d_animation').trim().toLowerCase(),
-    label: String(rawStyleKey || '3D Animation'),
+    key: String(
+      rawStyleKey || PIPELINE_REGISTRY_DEFAULTS.defaultVisualStyle
+    )
+      .trim()
+      .toLowerCase(),
+    label: String(
+      rawStyleKey ||
+      fallbackStyleDef.label ||
+      PIPELINE_REGISTRY_DEFAULTS.defaultVisualStyle
+    ),
     allowTextInImage: false,
-    promptAnchor: DEFAULT_VISUAL_STYLES['3d_animation'].promptAnchor
+    promptAnchor: fallbackStyleDef.promptAnchor
   };
 
   const mediaModeKey = resolveMediaMode(
     overrides.mediaMode ||
-      videoConfig.mediaMode ||
-      userInputs.mediaMode ||
-      meta.mediaMode ||
-      src.mediaMode ||
-      'motion_images_only'
+    videoConfig.mediaMode ||
+    userInputs.mediaMode ||
+    meta.mediaMode ||
+    src.mediaMode ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultMediaMode
   );
 
   const requestedDurationRaw = Number(
     overrides.targetDurationSeconds ??
-      meta.targetDurationSeconds ??
-      userInputs.targetDurationSeconds ??
-      videoConfig.durationSeconds
+    meta.targetDurationSeconds ??
+    userInputs.targetDurationSeconds ??
+    videoConfig.durationSeconds
   );
 
   let targetDurationSeconds = plan.defaultDurationSeconds;
@@ -235,48 +434,54 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
       : Math.min(requestedDurationRaw, plan.maxDurationSeconds);
   }
 
+  const rawEndingBuffer =
+    overrides.endingBufferSeconds ??
+    orchestration.endingBufferSeconds ??
+    userInputs.endingBufferSeconds;
+
   const endingBufferSeconds =
-    typeof (overrides.endingBufferSeconds ??
-      orchestration.endingBufferSeconds ??
-      userInputs.endingBufferSeconds) === 'number'
+    typeof rawEndingBuffer === 'number'
       ? clampNumber(
-          overrides.endingBufferSeconds ??
-            orchestration.endingBufferSeconds ??
-            userInputs.endingBufferSeconds,
-          0,
-          10,
-          2
-        )
-      : 2;
+        rawEndingBuffer,
+        PIPELINE_REGISTRY_DEFAULTS.endingBuffer.min,
+        PIPELINE_REGISTRY_DEFAULTS.endingBuffer.max,
+        PIPELINE_REGISTRY_DEFAULTS.endingBuffer.decimals
+      )
+      : PIPELINE_REGISTRY_DEFAULTS.endingBuffer.fallback;
 
   const languageRaw = String(
     overrides.language ||
-      userInputs.language ||
-      meta.language ||
-      videoConfig.language ||
-      src.language ||
-      'es'
+    userInputs.language ||
+    meta.language ||
+    videoConfig.language ||
+    src.language ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultLanguage
   )
     .trim()
     .toLowerCase();
-  const language = languageRaw.startsWith('en') ? 'en' : 'es';
+  const language = languageRaw.startsWith('en')
+    ? 'en'
+    : PIPELINE_REGISTRY_DEFAULTS.defaultLanguage;
 
   const sfxDirective = {
     enabled: Boolean(
       overrides.sfxEnabled ??
-        meta.sfxEnabled ??
-        userInputs.sfxEnabled ??
-        videoConfig.sfxEnabled ??
-        false
+      meta.sfxEnabled ??
+      userInputs.sfxEnabled ??
+      videoConfig.sfxEnabled ??
+      PIPELINE_REGISTRY_DEFAULTS.sfx.enabled
     ),
     maxCuesPerVideo: Number(
-      overrides.maxSfxCues ?? meta.maxSfxCues ?? userInputs.maxSfxCues ?? 0
+      overrides.maxSfxCues ??
+      meta.maxSfxCues ??
+      userInputs.maxSfxCues ??
+      PIPELINE_REGISTRY_DEFAULTS.sfx.maxCuesPerVideo
     ),
-    preferredCategories: ['whoosh', 'ambient', 'impact'],
-    allowedTimings: ['on_enter', 'mid_scene', 'on_beat'],
-    defaultGain: 0.18,
-    minGain: 0.08,
-    maxGain: 0.28
+    preferredCategories: PIPELINE_REGISTRY_DEFAULTS.sfx.preferredCategories,
+    allowedTimings: PIPELINE_REGISTRY_DEFAULTS.sfx.allowedTimings,
+    defaultGain: PIPELINE_REGISTRY_DEFAULTS.sfx.defaultGain,
+    minGain: PIPELINE_REGISTRY_DEFAULTS.sfx.minGain,
+    maxGain: PIPELINE_REGISTRY_DEFAULTS.sfx.maxGain
   };
 
   return {
@@ -306,8 +511,15 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
         maxDurationSeconds: plan.maxDurationSeconds,
         allowedDurationsSec: plan.allowedDurationsSec,
         endingBufferSeconds,
-        pacing: overrides.pacing || orchestration.pacing || userInputs.pacing || 'balanced',
-        tone: overrides.tone || userInputs.tone || 'engaging'
+        pacing:
+          overrides.pacing ||
+          orchestration.pacing ||
+          userInputs.pacing ||
+          PIPELINE_REGISTRY_DEFAULTS.defaultPacing,
+        tone:
+          overrides.tone ||
+          userInputs.tone ||
+          PIPELINE_REGISTRY_DEFAULTS.defaultTone
       },
       voice: {
         modelId:
@@ -316,14 +528,24 @@ function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
           meta.voiceModelId ||
           userInputs.voiceModelId ||
           null,
-        id: overrides.voiceId || voiceConfig.voiceId || meta.voiceId || userInputs.voiceId || null,
+        id:
+          overrides.voiceId ||
+          voiceConfig.voiceId ||
+          meta.voiceId ||
+          userInputs.voiceId ||
+          null,
         voiceName:
           overrides.voiceName ||
           voiceConfig.voiceName ||
           meta.voiceName ||
           userInputs.voiceName ||
           null,
-        key: overrides.voiceSlot || voiceConfig.voiceSlot || meta.voice || userInputs.voice || null
+        key:
+          overrides.voiceSlot ||
+          voiceConfig.voiceSlot ||
+          meta.voice ||
+          userInputs.voice ||
+          null
       },
       sfxDirective
     }
@@ -335,7 +557,9 @@ function isAllowedByPlan(planListOrWildcard, candidateKey) {
   if (planListOrWildcard === 'none') return false;
   if (!Array.isArray(planListOrWildcard)) return true;
   const normalized = String(candidateKey || '').trim().toLowerCase();
-  return planListOrWildcard.some((item) => String(item).trim().toLowerCase() === normalized);
+  return planListOrWildcard.some(
+    (item) => String(item).trim().toLowerCase() === normalized
+  );
 }
 
 function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
@@ -350,9 +574,16 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
   const baseModifiersMap = (GLOBALS && GLOBALS.BASE_PRESET_MODIFIERS) || {};
   const aliasesMap = (GLOBALS && GLOBALS.PRESET_ALIASES) || {};
 
-  // 1. Detectar variante explícita o a partir del preset/categoría solicitado
+  const defaultPreset = PIPELINE_REGISTRY_DEFAULTS.defaultPreset;
+  const fallbackStyleKey = PIPELINE_REGISTRY_DEFAULTS.fallbackVisualStyle;
+  const fallbackMediaModeKey = PIPELINE_REGISTRY_DEFAULTS.fallbackMediaMode;
+
   const rawPresetCandidate =
-    ov.preset || meta.preset || userInputs.preset || videoConfig.preset || 'default';
+    ov.preset ||
+    meta.preset ||
+    userInputs.preset ||
+    videoConfig.preset ||
+    defaultPreset;
   const rawVariantCandidate =
     ov.presetVariant ||
     meta.presetVariant ||
@@ -364,7 +595,7 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
     rawPresetCandidate,
     aliasesMap,
     { ...variantsMap, ...categoriesMap, ...baseModifiersMap },
-    'default'
+    defaultPreset
   );
 
   const normalizedVariantToken = rawVariantCandidate
@@ -373,10 +604,11 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
       ? normalizedPresetToken
       : null;
 
-  let matchedVariant = normalizedVariantToken ? variantsMap[normalizedVariantToken] || null : null;
+  let matchedVariant = normalizedVariantToken
+    ? variantsMap[normalizedVariantToken] || null
+    : null;
   let activeVariantKey = matchedVariant ? normalizedVariantToken : null;
 
-  // 2. Resolver categoría y preset base iniciales
   let categoryKey =
     matchedVariant?.category ||
     (categoriesMap[normalizedPresetToken] ? normalizedPresetToken : null);
@@ -391,20 +623,35 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
   }
 
   let resolvedPresetKey = matchedVariant?.basePreset
-    ? normalizeKey(matchedVariant.basePreset, aliasesMap, baseModifiersMap, 'default')
+    ? normalizeKey(
+      matchedVariant.basePreset,
+      aliasesMap,
+      baseModifiersMap,
+      defaultPreset
+    )
     : categoriesMap[normalizedPresetToken]?.basePreset
-      ? normalizeKey(categoriesMap[normalizedPresetToken].basePreset, aliasesMap, baseModifiersMap, 'default')
-      : normalizeKey(normalizedPresetToken, aliasesMap, baseModifiersMap, 'default');
+      ? normalizeKey(
+        categoriesMap[normalizedPresetToken].basePreset,
+        aliasesMap,
+        baseModifiersMap,
+        defaultPreset
+      )
+      : normalizeKey(
+        normalizedPresetToken,
+        aliasesMap,
+        baseModifiersMap,
+        defaultPreset
+      );
 
   if (!isAllowedByPlan(plan.allowedPresets, resolvedPresetKey)) {
-    resolvedPresetKey = Array.isArray(plan.allowedPresets) && plan.allowedPresets.length > 0
-      ? plan.allowedPresets[0]
-      : 'default';
+    resolvedPresetKey =
+      Array.isArray(plan.allowedPresets) && plan.allowedPresets.length > 0
+        ? plan.allowedPresets[0]
+        : defaultPreset;
     matchedVariant = null;
     activeVariantKey = null;
   }
 
-  // 3. Resolver estilo visual (respetando variante si el plan lo permite y no hay bloqueo explícito)
   const explicitStyleRaw =
     ov.visualStyle ||
     videoConfig.visualStyle ||
@@ -414,9 +661,7 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
     null;
 
   const candidateStyleKey = String(
-    explicitStyleRaw ||
-      matchedVariant?.visualStyle ||
-      'realistic'
+    explicitStyleRaw || matchedVariant?.visualStyle || fallbackStyleKey
   )
     .trim()
     .toLowerCase();
@@ -424,24 +669,28 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
   let finalStyleKey = candidateStyleKey;
   if (!isAllowedByPlan(plan.allowedVisualStyles, finalStyleKey)) {
     finalStyleKey =
-      Array.isArray(plan.allowedVisualStyles) && plan.allowedVisualStyles.length > 0
+      Array.isArray(plan.allowedVisualStyles) &&
+        plan.allowedVisualStyles.length > 0
         ? plan.allowedVisualStyles[0]
-        : 'realistic';
+        : fallbackStyleKey;
   }
 
+  const fallbackStyleDef =
+    getVisualStyleDefinition(fallbackStyleKey) || DEFAULT_VISUAL_STYLES.realistic;
   const styleDef = getVisualStyleDefinition(finalStyleKey) || {
     key: finalStyleKey,
     label: finalStyleKey,
     allowTextInImage: false,
     promptAnchor:
       DEFAULT_VISUAL_STYLES[finalStyleKey]?.promptAnchor ||
-      DEFAULT_VISUAL_STYLES.realistic.promptAnchor
+      fallbackStyleDef.promptAnchor
   };
 
-  // 4. Resolver aspectRatio, resolution y mediaMode bajo las reglas del plan
-  const allowedRatios = Array.isArray(plan.allowedAspectRatios) && plan.allowedAspectRatios.length > 0
-    ? plan.allowedAspectRatios
-    : ALLOWED_ASPECT_RATIOS;
+  const allowedRatios =
+    Array.isArray(plan.allowedAspectRatios) &&
+      plan.allowedAspectRatios.length > 0
+      ? plan.allowedAspectRatios
+      : ALLOWED_ASPECT_RATIOS;
   const rawRatio =
     ov.aspectRatio ||
     videoConfig.aspectRatio ||
@@ -449,57 +698,66 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
     meta.aspectRatio ||
     src.aspectRatio ||
     plan.defaultAspectRatio ||
-    '9:16';
+    PIPELINE_REGISTRY_DEFAULTS.defaultAspectRatio;
   const aspectRatio = allowedRatios.includes(rawRatio)
     ? rawRatio
-    : (allowedRatios.includes(plan.defaultAspectRatio) ? plan.defaultAspectRatio : allowedRatios[0]);
+    : allowedRatios.includes(plan.defaultAspectRatio)
+      ? plan.defaultAspectRatio
+      : allowedRatios[0];
 
-  const allowedRes = Array.isArray(plan.allowedResolutions) && plan.allowedResolutions.length > 0
-    ? plan.allowedResolutions
-    : ALLOWED_RESOLUTIONS;
+  const allowedRes =
+    Array.isArray(plan.allowedResolutions) &&
+      plan.allowedResolutions.length > 0
+      ? plan.allowedResolutions
+      : ALLOWED_RESOLUTIONS;
   const rawRes = String(
     ov.resolution ||
-      videoConfig.resolution ||
-      userInputs.resolution ||
-      meta.resolution ||
-      src.resolution ||
-      plan.defaultResolution ||
-      '720p'
+    videoConfig.resolution ||
+    userInputs.resolution ||
+    meta.resolution ||
+    src.resolution ||
+    plan.defaultResolution ||
+    PIPELINE_REGISTRY_DEFAULTS.defaultResolution
   )
     .trim()
     .toLowerCase();
   const resolution = allowedRes.includes(rawRes)
     ? rawRes
-    : (allowedRes.includes(plan.defaultResolution) ? plan.defaultResolution : allowedRes[0]);
+    : allowedRes.includes(plan.defaultResolution)
+      ? plan.defaultResolution
+      : allowedRes[0];
 
   const rawMediaMode = String(
     ov.mediaMode ||
-      videoConfig.mediaMode ||
-      userInputs.mediaMode ||
-      meta.mediaMode ||
-      src.mediaMode ||
-      plan.defaultMediaMode ||
-      'static_only'
+    videoConfig.mediaMode ||
+    userInputs.mediaMode ||
+    meta.mediaMode ||
+    src.mediaMode ||
+    plan.defaultMediaMode ||
+    fallbackMediaModeKey
   )
     .trim()
     .toLowerCase();
 
-  // Normalizar 'motion_image' <-> 'motion_images_only' al validar contra allowedMediaModes
   const mediaModeAllowed =
     plan.allowedMediaModes === 'all' ||
     !Array.isArray(plan.allowedMediaModes) ||
     plan.allowedMediaModes.some((m) => {
       const normM = String(m).toLowerCase();
-      const normR = rawMediaMode === 'motion_image' ? 'motion_images_only' : rawMediaMode;
+      const normR =
+        rawMediaMode === 'motion_image' ? 'motion_images_only' : rawMediaMode;
       const normMAlt = normM === 'motion_image' ? 'motion_images_only' : normM;
       return normM === rawMediaMode || normMAlt === normR;
     });
 
   const maxMotion = Number(plan.maxMotionImagesPerVideo ?? 0);
   const mediaModeKey =
-    mediaModeAllowed && (plan.maxMotionImagesPerVideo === null || maxMotion > 0 || rawMediaMode === 'static_only')
-      ? resolveMediaMode(rawMediaMode, plan.defaultMediaMode || 'static_only')
-      : 'static_only';
+    mediaModeAllowed &&
+      (plan.maxMotionImagesPerVideo === null ||
+        maxMotion > 0 ||
+        rawMediaMode === fallbackMediaModeKey)
+      ? resolveMediaMode(rawMediaMode, plan.defaultMediaMode || fallbackMediaModeKey)
+      : fallbackMediaModeKey;
 
   return {
     presetKey: resolvedPresetKey,
@@ -518,7 +776,8 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
 
 function buildNormalizedPipelinePayload(rawInput = {}, adminOverrides = {}) {
   const src = rawInput && typeof rawInput === 'object' ? rawInput : {};
-  const overrides = adminOverrides && typeof adminOverrides === 'object' ? adminOverrides : {};
+  const overrides =
+    adminOverrides && typeof adminOverrides === 'object' ? adminOverrides : {};
   const resolvedParams = resolvePipelineParameters(src, overrides);
 
   const meta = {
@@ -565,6 +824,7 @@ module.exports = {
   ALLOWED_MEDIA_MODES,
   DEFAULT_VISUAL_STYLES,
   resolveSceneMediaType,
+  resolvePlanConstrainedFormat,
   resolvePipelineParameters,
   buildNormalizedPipelinePayload,
   buildJobSettings

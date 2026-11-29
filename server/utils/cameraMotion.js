@@ -1,7 +1,41 @@
 // utils/cameraMotion.js
-const { PRESET_VARIANTS, normalizePresetToken, resolveBasePresetKey } = require('../config/globals');
+const {
+  GLOBALS,
+  PRESET_VARIANTS,
+  normalizePresetToken,
+  resolveBasePresetKey
+} = require('../config/globals');
 
-const CAMERA_MOTION_PROFILES = {
+const MOTION_DEFAULTS = {
+  defaultMotionType:
+    GLOBALS?.MOTION_DEFAULTS?.defaultMotionType ||
+    GLOBALS?.VISUAL_DEFAULTS?.defaultMotion ||
+    'slow_zoom_in',
+  defaultEasing: GLOBALS?.MOTION_DEFAULTS?.defaultEasing || 'easeInOut',
+  minZoom: GLOBALS?.MOTION_DEFAULTS?.minZoom ?? 1.0,
+  reverseZoomFactor: GLOBALS?.MOTION_DEFAULTS?.reverseZoomFactor ?? 0.85,
+  globalBiasFactor: GLOBALS?.MOTION_DEFAULTS?.globalBiasFactor ?? 0.15,
+  safeRatioMin: GLOBALS?.MOTION_DEFAULTS?.safeRatioMin ?? 0.28,
+  safeRatioMax: GLOBALS?.MOTION_DEFAULTS?.safeRatioMax ?? 0.72,
+  safeRatioDefault: GLOBALS?.MOTION_DEFAULTS?.safeRatioDefault ?? 0.5,
+  safeVerticalClampMin: GLOBALS?.MOTION_DEFAULTS?.safeVerticalClampMin ?? 0.45,
+  safeVerticalClampMax: GLOBALS?.MOTION_DEFAULTS?.safeVerticalClampMax ?? 0.55,
+  safeVerticalSpreadFactor: GLOBALS?.MOTION_DEFAULTS?.safeVerticalSpreadFactor ?? 0.45,
+  topMarginRatioFallback:
+    GLOBALS?.RENDER_DEFAULTS?.safeZones?.topMarginRatio ?? 0.08,
+  bottomMarginRatioFallback:
+    GLOBALS?.RENDER_DEFAULTS?.safeZones?.bottomMarginRatio ?? 0.12,
+  minFps: GLOBALS?.MOTION_DEFAULTS?.minFps ?? 15,
+  defaultFps:
+    GLOBALS?.MOTION_DEFAULTS?.defaultFps ||
+    GLOBALS?.RENDER_DEFAULTS?.defaultFps ||
+    30,
+  minClipDurationSeconds: GLOBALS?.MOTION_DEFAULTS?.minClipDurationSeconds ?? 1,
+  defaultClipDurationSeconds: GLOBALS?.MOTION_DEFAULTS?.defaultClipDurationSeconds ?? 4,
+  preScaleFactor: GLOBALS?.MOTION_DEFAULTS?.preScaleFactor ?? 1.3
+};
+
+const FALLBACK_CAMERA_MOTION_PROFILES = {
   punch_zoom_in: {
     baseZoom: 1.02,
     zoomDelta: 0.16,
@@ -474,7 +508,7 @@ const CAMERA_MOTION_PROFILES = {
   }
 };
 
-const BASE_PRESET_MOTION_MAP = {
+const FALLBACK_BASE_PRESET_MOTION_MAP = {
   netflix: 'dramatic_push',
   mr_beast: 'punch_zoom_in',
   tiktok_viral: 'dynamic_pan',
@@ -490,29 +524,53 @@ const BASE_PRESET_MOTION_MAP = {
   default: 'slow_zoom_in'
 };
 
-function resolveMotionType(presetOrMotion = 'slow_zoom_in', variant = null) {
+const CAMERA_MOTION_PROFILES = {
+  ...FALLBACK_CAMERA_MOTION_PROFILES,
+  ...(GLOBALS?.CAMERA_MOTION_PROFILES || {})
+};
+
+const BASE_PRESET_MOTION_MAP = {
+  ...FALLBACK_BASE_PRESET_MOTION_MAP,
+  ...(GLOBALS?.BASE_PRESET_MOTION_MAP || {})
+};
+
+function resolveMotionType(
+  presetOrMotion = MOTION_DEFAULTS.defaultMotionType,
+  variant = null
+) {
   const variantToken = variant ? normalizePresetToken(variant) : null;
-  if (variantToken && PRESET_VARIANTS[variantToken]?.motion) {
+  if (variantToken && PRESET_VARIANTS?.[variantToken]?.motion) {
     return PRESET_VARIANTS[variantToken].motion;
   }
 
   const token = normalizePresetToken(presetOrMotion);
-  if (PRESET_VARIANTS[token]?.motion) {
+  if (PRESET_VARIANTS?.[token]?.motion) {
     return PRESET_VARIANTS[token].motion;
   }
   if (CAMERA_MOTION_PROFILES[token]) {
     return token;
   }
   const baseKey = resolveBasePresetKey(token);
-  return BASE_PRESET_MOTION_MAP[baseKey] || 'slow_zoom_in';
+  return (
+    BASE_PRESET_MOTION_MAP[baseKey] ||
+    CAMERA_MOTION_PROFILES[baseKey]?.motion ||
+    MOTION_DEFAULTS.defaultMotionType
+  );
 }
 
-function getMotionProfile(motionType = 'slow_zoom_in', variant = null) {
+function getMotionProfile(
+  motionType = MOTION_DEFAULTS.defaultMotionType,
+  variant = null
+) {
   const resolvedType = resolveMotionType(motionType, variant);
-  return CAMERA_MOTION_PROFILES[resolvedType] || CAMERA_MOTION_PROFILES.slow_zoom_in;
+  return (
+    CAMERA_MOTION_PROFILES[resolvedType] ||
+    CAMERA_MOTION_PROFILES[MOTION_DEFAULTS.defaultMotionType] ||
+    FALLBACK_CAMERA_MOTION_PROFILES.slow_zoom_in
+  );
 }
 
-function applyEasing(t = 0, easing = 'easeInOut') {
+function applyEasing(t = 0, easing = MOTION_DEFAULTS.defaultEasing) {
   const x = Math.max(0, Math.min(1, Number(t) || 0));
   switch (easing) {
     case 'linear':
@@ -525,14 +583,18 @@ function applyEasing(t = 0, easing = 'easeInOut') {
   }
 }
 
-function clampSafeRatio(value, min = 0.28, max = 0.72) {
+function clampSafeRatio(
+  value,
+  min = MOTION_DEFAULTS.safeRatioMin,
+  max = MOTION_DEFAULTS.safeRatioMax
+) {
   const num = Number(value);
-  if (!Number.isFinite(num)) return 0.5;
+  if (!Number.isFinite(num)) return MOTION_DEFAULTS.safeRatioDefault;
   return Math.max(min, Math.min(max, num));
 }
 
 function sampleCameraState({
-  motionType = 'slow_zoom_in',
+  motionType = MOTION_DEFAULTS.defaultMotionType,
   variant = null,
   t = 0,
   sceneIndex = 0,
@@ -550,10 +612,13 @@ function sampleCameraState({
   const effectiveZoomT = hasNegativeZoom
     ? easedT
     : reverseDirection
-      ? 1 - easedT * 0.85
+      ? 1 - easedT * MOTION_DEFAULTS.reverseZoomFactor
       : easedT;
 
-  const z = Math.max(1.0, profile.baseZoom + profile.zoomDelta * effectiveZoomT);
+  const z = Math.max(
+    MOTION_DEFAULTS.minZoom,
+    profile.baseZoom + profile.zoomDelta * effectiveZoomT
+  );
 
   const xDir = sceneIndex % 2 === 0 ? 1 : -1;
   const yDir = sceneIndex % 2 === 0 ? -1 : 1;
@@ -563,7 +628,8 @@ function sampleCameraState({
       ? Number(totalVideoDuration)
       : null;
   const globalBias = safeTotalDur
-    ? ((Number(globalStartSec) || 0) / safeTotalDur) * 0.15
+    ? ((Number(globalStartSec) || 0) / safeTotalDur) *
+      MOTION_DEFAULTS.globalBiasFactor
     : 0;
 
   const xWave =
@@ -571,25 +637,52 @@ function sampleCameraState({
       ? xDir *
         profile.panXAmplitude *
         Math.sin(
-          2 * Math.PI * profile.panXCycles * easedT + (profile.panXPhase || 0) + globalBias
+          2 * Math.PI * profile.panXCycles * easedT +
+            (profile.panXPhase || 0) +
+            globalBias
         )
       : 0;
 
-  const topSafe = Number(safeZones?.topMarginRatio) || 0.08;
-  const bottomSafe = Number(safeZones?.bottomMarginRatio) || 0.12;
-  const safeMinY = Math.max(0.28, Math.min(0.45, 0.5 - (0.5 - topSafe) * 0.45));
-  const safeMaxY = Math.min(0.72, Math.max(0.55, 0.5 + (0.5 - bottomSafe) * 0.45));
+  const topSafe =
+    Number(safeZones?.topMarginRatio) || MOTION_DEFAULTS.topMarginRatioFallback;
+  const bottomSafe =
+    Number(safeZones?.bottomMarginRatio) ||
+    MOTION_DEFAULTS.bottomMarginRatioFallback;
+  const safeMinY = Math.max(
+    MOTION_DEFAULTS.safeRatioMin,
+    Math.min(
+      MOTION_DEFAULTS.safeVerticalClampMin,
+      MOTION_DEFAULTS.safeRatioDefault -
+        (MOTION_DEFAULTS.safeRatioDefault - topSafe) *
+          MOTION_DEFAULTS.safeVerticalSpreadFactor
+    )
+  );
+  const safeMaxY = Math.min(
+    MOTION_DEFAULTS.safeRatioMax,
+    Math.max(
+      MOTION_DEFAULTS.safeVerticalClampMax,
+      MOTION_DEFAULTS.safeRatioDefault +
+        (MOTION_DEFAULTS.safeRatioDefault - bottomSafe) *
+          MOTION_DEFAULTS.safeVerticalSpreadFactor
+    )
+  );
 
   const yWave =
     profile.panYAmplitude && profile.panYCycles
       ? yDir *
         profile.panYAmplitude *
-        Math.sin(2 * Math.PI * profile.panYCycles * easedT + (profile.panYPhase || 0))
+        Math.sin(
+          2 * Math.PI * profile.panYCycles * easedT + (profile.panYPhase || 0)
+        )
       : 0;
 
   return {
     z,
-    xRatio: clampSafeRatio(0.5 + xWave, 0.28, 0.72),
+    xRatio: clampSafeRatio(
+      MOTION_DEFAULTS.safeRatioDefault + xWave,
+      MOTION_DEFAULTS.safeRatioMin,
+      MOTION_DEFAULTS.safeRatioMax
+    ),
     yRatio: clampSafeRatio(profile.basePanY + yWave, safeMinY, safeMaxY)
   };
 }
@@ -599,7 +692,7 @@ function buildMotionFilter({
   height,
   duration,
   fps,
-  motionType = 'slow_zoom_in',
+  motionType = MOTION_DEFAULTS.defaultMotionType,
   variant = null,
   sceneIndex = 0,
   safeZones = null,
@@ -607,11 +700,22 @@ function buildMotionFilter({
   globalEndSec = null,
   totalVideoDuration = null
 }) {
-  const safeFps = Math.max(15, Number(fps) || 30);
-  const totalFrames = Math.max(2, Math.round(Math.max(1, Number(duration) || 4) * safeFps));
+  const safeFps = Math.max(
+    MOTION_DEFAULTS.minFps,
+    Number(fps) || MOTION_DEFAULTS.defaultFps
+  );
+  const totalFrames = Math.max(
+    2,
+    Math.round(
+      Math.max(
+        MOTION_DEFAULTS.minClipDurationSeconds,
+        Number(duration) || MOTION_DEFAULTS.defaultClipDurationSeconds
+      ) * safeFps
+    )
+  );
 
-  const preScaleW = Math.round(width * 1.3);
-  const preScaleH = Math.round(height * 1.3);
+  const preScaleW = Math.round(width * MOTION_DEFAULTS.preScaleFactor);
+  const preScaleH = Math.round(height * MOTION_DEFAULTS.preScaleFactor);
 
   const startState = sampleCameraState({
     motionType,
@@ -663,8 +767,16 @@ function buildBaseVideoFilter({
   globalEndSec = null,
   totalVideoDuration = null
 }) {
-  const safeFps = Math.max(15, Number(fps) || 30);
-  const resolvedSource = variant || presetKey || presetConfig?.motion || presetConfig?.key || 'default';
+  const safeFps = Math.max(
+    MOTION_DEFAULTS.minFps,
+    Number(fps) || MOTION_DEFAULTS.defaultFps
+  );
+  const resolvedSource =
+    variant ||
+    presetKey ||
+    presetConfig?.motion ||
+    presetConfig?.key ||
+    MOTION_DEFAULTS.defaultMotionType;
   const parts = [];
 
   if (applyCameraMotion) {
