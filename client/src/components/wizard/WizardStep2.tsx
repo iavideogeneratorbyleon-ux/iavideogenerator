@@ -1,175 +1,175 @@
+//WizardStep2
 import { useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
-import { getOptionAccessState, getPlanWizardPolicy } from './wizardPlanConfig';
-import { type PlanTier } from './wizardStorage';
+import { type VisualFormatItem } from './StudioLiteWorkspaceWizard';
+import {
+  getOptionAccessState,
+  getPlanWizardPolicy,
+  type PlanTier,
+  type PresetVariantDefinition,
+} from './wizardPlanConfig';
 import styles from './WizardStep2.module.css';
 
-export interface PresetOption {
-  id: string;
-  label: { en: string; es: string };
-  description: { en: string; es: string };
-  toneTag?: { en: string; es: string };
-  imageUrl?: string;
-  videoUrl?: string;
-  requiresPaidPlan?: boolean;
-}
-
 interface WizardStep2Props {
-  selectedPresetId: string;
+  categoryId: string;
+  selectedVariantId: string;
+  selectedFormatId: string;
   planTier: PlanTier;
-  presets: PresetOption[];
-  onSelectPreset: (id: string) => void;
-  onLockedSelect?: (id: string) => void;
+  variants: PresetVariantDefinition[];
+  formats: VisualFormatItem[];
+  onSelectVariant: (variantId: string) => void;
+  onSelectFormat: (formatId: string) => void;
 }
 
-function formatFallbackTitle(id: string): string {
-  return id
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
+function Step2CardImage({
+  folder,
+  id,
+  label,
+}: {
+  folder: 'variants' | 'formats';
+  id: string;
+  label: string;
+}) {
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
 
-function getToneBadge(preset: PresetOption, lang: 'es' | 'en'): string {
-  if (preset.toneTag?.[lang]) {
-    return preset.toneTag[lang];
-  }
-  const key = preset.id.toLowerCase();
-  if (key.includes('cinematic')) {
-    return lang === 'es' ? 'Dramático · Atmosférico' : 'Dramatic · Atmospheric';
-  }
-  if (key.includes('documentary')) {
-    return lang === 'es' ? 'Investigativo · Real' : 'Investigative · Grounded';
-  }
-  if (key.includes('educational')) {
-    return lang === 'es' ? 'Claro · Didáctico' : 'Clear · Articulate';
-  }
-  if (key.includes('minimalist')) {
-    return lang === 'es' ? 'Sereno · Limpio' : 'Calm · Unhurried';
-  }
-  if (key.includes('tiktok') || key.includes('viral')) {
-    return lang === 'es' ? 'Ágil · Alto impacto' : 'Upbeat · Fast-paced';
-  }
-  return lang === 'es' ? 'Balanceado' : 'Balanced';
-}
-
-function getPresetThemeClass(id: string): string {
-  const key = id.toLowerCase();
-  if (key.includes('cinematic')) return styles.themeCinematic;
-  if (key.includes('documentary')) return styles.themeDocumentary;
-  if (key.includes('educational')) return styles.themeEducational;
-  if (key.includes('minimalist')) return styles.themeMinimalist;
-  if (key.includes('tiktok') || key.includes('viral')) return styles.themeViral;
-  return styles.themeDefault;
+  return (
+    <img
+      src={`/images/wizard/${folder}/${id}.png`}
+      alt={label}
+      loading="lazy"
+      onError={() => setHidden(true)}
+      className={styles.cardImage}
+    />
+  );
 }
 
 function WizardStep2({
-  selectedPresetId,
+  categoryId,
+  selectedVariantId,
+  selectedFormatId,
   planTier,
-  presets,
-  onSelectPreset,
-  onLockedSelect,
+  variants,
+  formats,
+  onSelectVariant,
+  onSelectFormat,
 }: WizardStep2Props) {
   const { language } = useTranslation();
-  const lang = language === 'es' ? 'es' : 'en';
-  const isSpanish = lang === 'es';
+  const isSpanish = language === 'es';
+  const lang = isSpanish ? 'es' : 'en';
   const policy = getPlanWizardPolicy(planTier);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const categoryVariants = variants.filter((v) => v.categoryId === categoryId);
 
   return (
-    <div className={styles.stepSection}>
-      <div className={styles.headerBlock}>
-        <h3 className={styles.stepTitle}>
+    <div className={styles.stepStack}>
+      <div>
+        <h2 className={styles.stepTitle}>
           {isSpanish
-            ? '2. Elige el preset narrativo'
-            : '2. Choose your narrative preset'}
-        </h3>
-        <p className={styles.stepHint}>
+            ? '2. Variante de Preset y Formato Visual'
+            : '2. Preset Variant & Visual Format'}
+        </h2>
+        <p className={styles.stepSubtitle}>
           {isSpanish
-            ? 'Define el ritmo, la energía y el tono visual de tu historia.'
-            : 'Sets the pacing, energy, and visual tone of your story.'}
+            ? 'Elige visualmente la variante de tu categoría y el estilo del video.'
+            : 'Visually choose the variant for your category and select the visual format.'}
         </p>
       </div>
 
-      <div className={styles.cardsGrid}>
-        {presets.map((preset) => {
-          const access = getOptionAccessState(
-            policy.presets,
-            preset.id,
-            preset.requiresPaidPlan
-          );
-          const isLocked = access.locked;
-          const isSelected = preset.id === selectedPresetId;
-          const titleText =
-            preset.label?.[lang]?.trim() || formatFallbackTitle(preset.id);
-          const toneText = getToneBadge(preset, lang);
-          const themeClass = getPresetThemeClass(preset.id);
-          const showVideo = Boolean(
-            preset.videoUrl && (isSelected || hoveredId === preset.id)
-          );
+      <div className={styles.sectionBlock}>
+        <h3 className={styles.sectionHeading}>
+          {isSpanish ? 'Variante del preset' : 'Preset variant'}
+        </h3>
 
-          const handleClick = () => {
-            if (isLocked) {
-              onLockedSelect?.(preset.id);
-              return;
-            }
-            onSelectPreset(preset.id);
-          };
+        <div className={styles.cardsGrid}>
+          {categoryVariants.map((variant) => {
+            const access = getOptionAccessState(
+              policy.variants,
+              variant.id,
+              variant.isPaidOnly
+            );
+            const isSelected = selectedVariantId === variant.id;
 
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              aria-disabled={isLocked}
-              aria-pressed={isSelected}
-              onClick={handleClick}
-              onMouseEnter={() => setHoveredId(preset.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              className={`${styles.optionCard} ${
-                isSelected ? styles.optionCardSelected : ''
-              } ${isLocked ? styles.optionCardLocked : ''}`}
-            >
-              <div className={`${styles.previewBox} ${themeClass}`}>
-                {preset.imageUrl && (
-                  <img
-                    src={preset.imageUrl}
-                    alt={titleText}
-                    className={styles.previewImage}
-                    loading="lazy"
-                  />
-                )}
-                {showVideo && preset.videoUrl && (
-                  <video
-                    src={preset.videoUrl}
-                    className={styles.previewVideo}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                  />
-                )}
-                <span className={styles.badgePill}>
-                  {isSpanish ? 'Estilo' : 'Style'}
-                </span>
-                {isLocked && (
-                  <span className={styles.lockedTag}>
-                    {isSpanish ? 'Plan+' : 'Plan+'}
+            return (
+              <button
+                key={variant.id}
+                type="button"
+                disabled={!access.enabled}
+                onClick={() => onSelectVariant(variant.id)}
+                className={`${styles.optionCard} ${
+                  isSelected ? styles.optionCardSelected : ''
+                } ${access.locked ? styles.optionCardLocked : ''}`}
+              >
+                <Step2CardImage
+                  folder="variants"
+                  id={variant.id}
+                  label={variant.label[lang]}
+                />
+                <div className={styles.cardTopRow}>
+                  <span className={styles.cardTitle}>
+                    {access.locked ? '🔒 ' : ''}
+                    {variant.label[lang]}
                   </span>
-                )}
-              </div>
-
-              <div className={styles.cardBody}>
-                <div className={styles.cardTitleRow}>
-                  <span className={styles.cardTitle}>{titleText}</span>
+                  <span className={styles.cardBadge}>
+                    {variant.badge[lang]}
+                  </span>
                 </div>
-                <span className={styles.tonePill}>{toneText}</span>
-                <p className={styles.cardDesc}>{preset.description[lang]}</p>
-              </div>
-            </button>
-          );
-        })}
+                <p className={styles.cardDesc}>{variant.description[lang]}</p>
+                <span className={styles.cardMetaTag}>
+                  {isSpanish ? 'Estilo:' : 'Style:'}{' '}
+                  {variant.suggestedVisualStyle}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.sectionBlock}>
+        <h3 className={styles.sectionHeading}>
+          {isSpanish ? 'Formato visual' : 'Visual format'}
+        </h3>
+
+        <div className={styles.cardsGrid}>
+          {formats.map((fmt) => {
+            const access = getOptionAccessState(
+              policy.styleFormats,
+              fmt.id,
+              fmt.isPaidOnly
+            );
+            const isSelected = selectedFormatId === fmt.id;
+
+            return (
+              <button
+                key={fmt.id}
+                type="button"
+                disabled={!access.enabled}
+                onClick={() => onSelectFormat(fmt.id)}
+                className={`${styles.optionCard} ${
+                  isSelected ? styles.optionCardSelected : ''
+                } ${access.locked ? styles.optionCardLocked : ''}`}
+              >
+                <Step2CardImage
+                  folder="formats"
+                  id={fmt.id}
+                  label={fmt.label[lang]}
+                />
+                <div className={styles.cardTopRow}>
+                  <span className={styles.cardTitle}>
+                    {access.locked ? '🔒 ' : ''}
+                    {fmt.label[lang]}
+                  </span>
+                  <span className={styles.cardBadge}>{fmt.badge[lang]}</span>
+                </div>
+                <p className={styles.cardDesc}>{fmt.description[lang]}</p>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 }
 
-export { WizardStep2, type WizardStep2Props };
+export { WizardStep2 };
 export default WizardStep2;

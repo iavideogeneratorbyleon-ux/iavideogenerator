@@ -1,8 +1,9 @@
-import React from 'react';
-import { useTranslation } from '../../hooks/useTranslations';
-import styles from './TermsModal.module.css';
+import React from "react";
+import { useTranslation } from "../../hooks/useTranslations";
+import styles from "./TermsModal.module.css";
 
-export type LegalDocType = 'terms' | 'policy';
+// En TermsModal.tsx
+export type LegalDocType = "terms" | "privacy" | "ai_policy";
 
 export interface TermsModalProps {
   isOpen: boolean;
@@ -13,27 +14,27 @@ export interface TermsModalProps {
 
 const MODAL_COPY = {
   en: {
-    kicker: 'CEMPA.AI · LEGAL & COMPLIANCE',
-    termsTitle: 'Terms of Service',
-    policyTitle: 'AI Content Generation Policy',
-    acceptAndClose: 'Accept & Close',
-    closeLabel: 'Close modal',
+    kicker: "CEMPA.AI · LEGAL & COMPLIANCE",
+    termsTitle: "Terms of Service",
+    policyTitle: "AI Content Generation Policy",
+    acceptAndClose: "Accept & Close",
+    closeLabel: "Close modal",
     paragraphs: [
-      'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.',
-      'Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra.',
-      'Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.',
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.",
+      "Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra.",
+      "Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.",
     ],
   },
   es: {
-    kicker: 'CEMPA.AI · LEGAL Y POLÍTICAS',
-    termsTitle: 'Términos de Servicio',
-    policyTitle: 'Política de Generación de Contenido con IA',
-    acceptAndClose: 'Aceptar y Cerrar',
-    closeLabel: 'Cerrar modal',
+    kicker: "CEMPA.AI · LEGAL Y POLÍTICAS",
+    termsTitle: "Términos de Servicio",
+    policyTitle: "Política de Generación de Contenido con IA",
+    acceptAndClose: "Aceptar y Cerrar",
+    closeLabel: "Cerrar modal",
     paragraphs: [
-      'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.',
-      'Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra.',
-      'Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.',
+      "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Integer nec odio. Praesent libero. Sed cursus ante dapibus diam. Sed nisi. Nulla quis sem at nibh elementum imperdiet.",
+      "Duis sagittis ipsum. Praesent mauris. Fusce nec tellus sed augue semper porta. Mauris massa. Vestibulum lacinia arcu eget nulla. Class aptent taciti sociosqu ad litora torquent per conubia nostra.",
+      "Curabitur sodales ligula in libero. Sed dignissim lacinia nunc. Curabitur tortor. Pellentesque nibh. Aenean quam. In scelerisque sem at dolor. Maecenas mattis. Sed convallis tristique sem.",
     ],
   },
 } as const;
@@ -45,17 +46,32 @@ export const TermsModal: React.FC<TermsModalProps> = ({
   type,
 }) => {
   const { language } = useTranslation();
-  const lang = language === 'es' ? 'es' : 'en';
+  const lang = language === "es" ? "es" : "en";
   const copy = MODAL_COPY[lang];
 
   if (!isOpen) return null;
 
-  const title = type === 'terms' ? copy.termsTitle : copy.policyTitle;
+  const title = type === "terms" ? copy.termsTitle : copy.policyTitle;
 
   const handleAcceptClick = () => {
     onAccept?.(type);
     onClose();
   };
+
+  const isSpanish = language === "es";
+
+  const modalTitle =
+    type === "ai_policy"
+      ? isSpanish
+        ? "Política de Generación de Contenido con IA"
+        : "AI Content Generation Policy"
+      : type === "privacy"
+      ? isSpanish
+        ? "Política de Privacidad"
+        : "Privacy Policy"
+      : isSpanish
+      ? "Términos de Servicio"
+      : "Terms of Service";
 
   return (
     <div
@@ -64,6 +80,20 @@ export const TermsModal: React.FC<TermsModalProps> = ({
       aria-modal="true"
       aria-label={title}
     >
+      {type === "ai_policy" && (
+        <div>
+          <p>
+            {isSpanish
+              ? "En Cempa.ai, los guiones, escenas, voces, música y clips visuales generados por inteligencia artificial pueden variar en estilo, encuadre, ritmo o duración final respecto a las estimaciones previas."
+              : "At Cempa.ai, scripts, scenes, voices, music, and visual clips generated by AI may vary in style, framing, pacing, or final duration compared to initial estimates."}
+          </p>
+          <p>
+            {isSpanish
+              ? "El usuario es responsable de revisar el contenido ingresado y el resultado generado antes de publicarlo o distribuirlo."
+              : "You are responsible for reviewing both your input content and generated output before publishing or distributing it."}
+          </p>
+        </div>
+      )}
       <div className={styles.panel}>
         <div className={styles.header}>
           <div>

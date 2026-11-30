@@ -1,19 +1,38 @@
+//wizardStorage
 import { type WizardStepNumber } from './WizardContainer';
-import { type AllowedDurationSec, type PlanTier } from './wizardPlanConfig';
+import {
+  type AllowedDurationSec,
+  type PlanTier,
+  type WizardInputMode,
+  type WizardMediaMode,
+  type WizardNarrationMode,
+} from './wizardPlanConfig';
 
-export type WizardInputMode = 'idea' | 'script';
 export type WizardAspectRatio = '16:9' | '9:16' | '1:1';
-export type { PlanTier, AllowedDurationSec };
+export type {
+  PlanTier,
+  AllowedDurationSec,
+  WizardInputMode,
+  WizardMediaMode,
+  WizardNarrationMode,
+};
 
 export interface StudioLiteDraft {
   currentStep: WizardStepNumber;
   mode: WizardInputMode;
   prompt: string;
+  categoryId: string;
+  presetVariant: string;
   presetId: string;
   visualFormatId: string;
+  narrationMode: WizardNarrationMode;
+  customNarrationHook: string;
   aspectRatio: WizardAspectRatio;
   voice: string;
   durationSec: number;
+  subtitlesEnabled?: boolean;
+  subtitleStyle?: string;
+  mediaMode?: WizardMediaMode;
 }
 
 export interface PersistedWizardState {
@@ -22,18 +41,58 @@ export interface PersistedWizardState {
   updatedAt: number;
 }
 
-const STORAGE_KEY = 'cempa_studio_lite_wizard_v1';
+const STORAGE_KEY = 'cempa_studio_lite_wizard_v2';
 
 export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   currentStep: 1,
   mode: 'idea',
   prompt: '',
-  presetId: 'cinematic',
-  visualFormatId: 'cempasuchil-editorial',
-  aspectRatio: '16:9',
-  voice: 'Warm Narrator',
+  categoryId: 'educational_and_explanatory',
+  presetVariant: 'educational_explainer',
+  presetId: 'educational',
+  visualFormatId: 'minimalist_flat',
+  narrationMode: 'hook_and_cta',
+  customNarrationHook: '',
+  aspectRatio: '9:16',
+  voice: 'en_voice_1',
   durationSec: 30,
+  subtitlesEnabled: true,
+  subtitleStyle: 'auto',
+  mediaMode: 'motion',
 };
+
+function normalizeDraftMode(rawMode: unknown): WizardInputMode {
+  if (rawMode === 'custom_script' || rawMode === 'script') {
+    return 'custom_script';
+  }
+  return 'idea';
+}
+
+function normalizeNarrationMode(rawNarration: unknown): WizardNarrationMode {
+  if (
+    rawNarration === 'continuous' ||
+    rawNarration === 'no_hook_cta' ||
+    rawNarration === 'no_hook'
+  ) {
+    return 'continuous';
+  }
+  if (rawNarration === 'custom') {
+    return 'custom';
+  }
+  return 'hook_and_cta';
+}
+
+function normalizeMediaMode(rawMediaMode: unknown): WizardMediaMode {
+  if (
+    rawMediaMode === 'motion' ||
+    rawMediaMode === 'image_motion' ||
+    rawMediaMode === 'stock' ||
+    rawMediaMode === 'short_video_clips'
+  ) {
+    return rawMediaMode;
+  }
+  return 'motion';
+}
 
 export function createInitialWizardState(
   initialPrompt = ''
@@ -60,6 +119,13 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
     const mergedDraft: StudioLiteDraft = {
       ...DEFAULT_WIZARD_DRAFT,
       ...(parsed.draft ?? {}),
+      mode: normalizeDraftMode(parsed.draft?.mode),
+      narrationMode: normalizeNarrationMode(parsed.draft?.narrationMode),
+      mediaMode: normalizeMediaMode(parsed.draft?.mediaMode),
+      customNarrationHook:
+        typeof parsed.draft?.customNarrationHook === 'string'
+          ? parsed.draft.customNarrationHook
+          : '',
       currentStep: (parsed.draft?.currentStep as WizardStepNumber) || 1,
       prompt:
         fallbackPrompt && !parsed.draft?.prompt
@@ -70,7 +136,8 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
     return {
       draft: mergedDraft,
       pendingGenerateAfterAuth: Boolean(parsed.pendingGenerateAfterAuth),
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      updatedAt:
+        typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
     };
   } catch {
     return createInitialWizardState(fallbackPrompt);
@@ -81,11 +148,17 @@ export function saveWizardState(state: PersistedWizardState): void {
   try {
     const payload: PersistedWizardState = {
       ...state,
+      draft: {
+        ...state.draft,
+        mode: normalizeDraftMode(state.draft.mode),
+        narrationMode: normalizeNarrationMode(state.draft.narrationMode),
+        mediaMode: normalizeMediaMode(state.draft.mediaMode),
+      },
       updatedAt: Date.now(),
     };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
-    // Ignorar errores de cuota o almacenamiento restringido en modo privado
+    // Ignorar errores de almacenamiento
   }
 }
 

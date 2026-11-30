@@ -1,70 +1,84 @@
+//TermsAccepanceBox
 import { useTranslation } from '../../hooks/useTranslations';
 import { type LegalDocType } from '../terms-modal/TermsModal';
 import styles from './TermsAcceptanceBox.module.css';
 
 export interface TermsAcceptanceBoxProps {
-  accepted: boolean;
-  showError?: boolean;
-  onChange: (accepted: boolean) => void;
-  onOpenDoc: (docType: LegalDocType) => void;
+  acceptedTerms: boolean;
+  acceptedAiDisclaimer: boolean;
+  showTermsError?: boolean;
+  showAiDisclaimerError?: boolean;
+  onAcceptedTermsChange: (checked: boolean) => void;
+  onAcceptedAiDisclaimerChange: (checked: boolean) => void;
+  onOpenLegalDoc: (docType: LegalDocType) => void;
 }
 
-export function TermsAcceptanceBox({
-  accepted,
-  showError = false,
-  onChange,
-  onOpenDoc,
+function TermsAcceptanceBox({
+  acceptedTerms,
+  acceptedAiDisclaimer,
+  showTermsError = false,
+  showAiDisclaimerError = false,
+  onAcceptedTermsChange,
+  onAcceptedAiDisclaimerChange,
+  onOpenLegalDoc,
 }: TermsAcceptanceBoxProps) {
   const { language } = useTranslation();
   const isSpanish = language === 'es';
 
   return (
-    <div
-      className={`${styles.termsBox} ${
-        showError && !accepted ? styles.termsBoxError : ''
-      }`}
-    >
-      <label className={styles.checkboxRow}>
+    <div className={styles.box}>
+      <label
+        className={`${styles.row} ${showTermsError ? styles.rowError : ''}`}
+      >
         <input
           type="checkbox"
-          checked={accepted}
-          onChange={(e) => onChange(e.target.checked)}
-          className={styles.checkboxInput}
+          checked={acceptedTerms}
+          onChange={(e) => onAcceptedTermsChange(e.target.checked)}
+          className={styles.checkbox}
         />
         <span>
           {isSpanish ? 'Acepto los ' : 'I accept the '}
           <button
             type="button"
-            onClick={() => onOpenDoc('terms')}
-            className={styles.docLink}
+            onClick={() => onOpenLegalDoc('terms')}
+            className={styles.linkBtn}
           >
             {isSpanish ? 'Términos de Servicio' : 'Terms of Service'}
           </button>
           {isSpanish ? ' y la ' : ' and the '}
           <button
             type="button"
-            onClick={() => onOpenDoc('policy')}
-            className={styles.docLink}
+            onClick={() => onOpenLegalDoc('ai_policy')}
+            className={styles.linkBtn}
           >
             {isSpanish
               ? 'Política de Generación de Contenido con IA'
               : 'AI Content Generation Policy'}
           </button>
-          {isSpanish
-            ? ' antes de generar mi video.'
-            : ' before generating my video.'}
+          .
         </span>
       </label>
 
-      {showError && !accepted && (
-        <p className={styles.validationMsg} role="alert">
+      <label
+        className={`${styles.row} ${
+          showAiDisclaimerError ? styles.rowError : ''
+        }`}
+      >
+        <input
+          type="checkbox"
+          checked={acceptedAiDisclaimer}
+          onChange={(e) => onAcceptedAiDisclaimerChange(e.target.checked)}
+          className={styles.checkbox}
+        />
+        <span>
           {isSpanish
-            ? 'Debes aceptar los Términos de Servicio y la Política de IA para continuar.'
-            : 'You must accept the Terms of Service and AI Content Policy to continue.'}
-        </p>
-      )}
+            ? 'Entiendo que el contenido generado por IA puede presentar ligeras variaciones visuales, de ritmo o de duración respecto a la estimación.'
+            : 'I understand that AI-generated media may vary slightly in visuals, pacing, or duration compared to estimates.'}
+        </span>
+      </label>
     </div>
   );
 }
 
+export { TermsAcceptanceBox };
 export default TermsAcceptanceBox;

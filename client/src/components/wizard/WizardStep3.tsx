@@ -1,177 +1,353 @@
-import { useState } from 'react';
+//WizardStep3
 import { useTranslation } from '../../hooks/useTranslations';
-import { getOptionAccessState, getPlanWizardPolicy } from './wizardPlanConfig';
-import { type PlanTier } from './wizardStorage';
+import { type WizardAspectRatio } from './wizardStorage';
+import {
+  getPlanWizardPolicy,
+  type AllowedDurationSec,
+  type PlanTier,
+  type WizardMediaMode,
+  type WizardNarrationMode,
+  type WizardPlanKey,
+} from './wizardPlanConfig';
 import styles from './WizardStep3.module.css';
 
-export interface VisualFormatOption {
-  id: string;
+interface WizardStep3Props {
+  narrationMode: WizardNarrationMode;
+  customNarrationHook: string;
+  aspectRatio: WizardAspectRatio;
+  durationSec: number;
+  planTier: PlanTier;
+  mediaMode?: WizardMediaMode;
+  onNarrationModeChange: (mode: WizardNarrationMode) => void;
+  onCustomNarrationHookChange: (hook: string) => void;
+  onAspectRatioChange: (ratio: WizardAspectRatio) => void;
+  onDurationChange: (duration: AllowedDurationSec) => void;
+  onMediaModeChange?: (mode: WizardMediaMode) => void;
+}
+
+const NARRATION_OPTIONS: Array<{
+  id: WizardNarrationMode;
+  badge: { en: string; es: string };
   label: { en: string; es: string };
   description: { en: string; es: string };
-  styleTag?: { en: string; es: string };
-  imageUrl?: string;
-  videoUrl?: string;
+}> = [
+  {
+    id: 'hook_and_cta',
+    badge: { en: 'Standard', es: 'Estándar' },
+    label: { en: 'Intro Hook & Outro CTA', es: 'Intro Hook y Outro CTA' },
+    description: {
+      en: 'Opens with an attention hook, delivers the core narrative, and closes with a call to action.',
+      es: 'Abre con un gancho inicial, desarrolla el tema y cierra con un llamado a la acción.',
+    },
+  },
+  {
+    id: 'continuous',
+    badge: { en: 'Flow', es: 'Continuo' },
+    label: {
+      en: 'Continuous (No Hook / CTA)',
+      es: 'Narración Continua (sin Hook/CTA)',
+    },
+    description: {
+      en: 'Unbroken narrative flow without intro hook or closing call to action.',
+      es: 'Flujo narrativo corrido sin gancho de apertura ni cierre promocional.',
+    },
+  },
+  {
+    id: 'custom',
+    badge: { en: 'Plan+', es: 'Plan+' },
+    label: { en: 'Custom Hook / Direction', es: 'Gancho / Dirección Custom' },
+    description: {
+      en: 'Specify your own opening hook or framing note within your plan character limit.',
+      es: 'Define tu propia apertura o enfoque inicial según el límite de tu plan.',
+    },
+  },
+];
+
+export const MEDIA_MODE_OPTIONS: Array<{
+  id: WizardMediaMode;
+  badge: { en: string; es: string };
+  label: { en: string; es: string };
+  description: { en: string; es: string };
   requiresPaidPlan?: boolean;
-}
+}> = [
+  {
+    id: 'image_motion',
+    badge: { en: 'Image + Motion', es: 'Imagen + Paneo' },
+    label: { en: 'Image + Camera Motion', es: 'Imagen con Movimiento' },
+    description: {
+      en: 'High-detail images with smooth camera motion.',
+      es: 'Imágenes detalladas con movimiento fluido de cámara.',
+    },
+    requiresPaidPlan: false,
+  },
+  {
+    id: 'motion',
+    badge: { en: 'Motion', es: 'Movimiento' },
+    label: { en: 'Motion Scenes', es: 'Escenas con Movimiento' },
+    description: {
+      en: 'Animated scene motion without native clip audio.',
+      es: 'Escenas con movimiento sin audio nativo en los clips.',
+    },
+    requiresPaidPlan: true,
+  },
+  {
+    id: 'short_video_clips',
+    badge: { en: 'Clips', es: 'Clips Cortos' },
+    label: { en: 'Short Video Clips Only', es: 'Solo Video Clips Cortos' },
+    description: {
+      en: 'Generates short video clips per scene instead of static or motion images.',
+      es: 'Genera clips de video cortos por escena en lugar de imágenes estáticas o con movimiento.',
+    },
+    requiresPaidPlan: true,
+  },
+];
 
-interface WizardStep3Props {
-  selectedFormatId: string;
-  planTier: PlanTier;
-  formats: VisualFormatOption[];
-  onSelectFormat: (id: string) => void;
-  onLockedSelect?: (id: string) => void;
-}
+export const isMediaModeLockedForPlan = (
+  modeId: WizardMediaMode,
+  planKey: PlanTier | WizardPlanKey
+): boolean => {
+  if (planKey !== 'free_trial') return false;
+  return modeId !== 'image_motion';
+};
 
-function formatFallbackTitle(id: string): string {
-  return id
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-function getStyleBadge(format: VisualFormatOption, lang: 'es' | 'en'): string {
-  if (format.styleTag?.[lang]) {
-    return format.styleTag[lang];
-  }
-  const key = format.id.toLowerCase();
-  if (key.includes('comic') || key.includes('manga')) {
-    return lang === 'es' ? 'Viñeta · Tinta' : 'Ink · Panel';
-  }
-  if (key.includes('3d') || key.includes('render')) {
-    return lang === 'es' ? 'Volumen · 3D' : 'Depth · 3D';
-  }
-  if (key.includes('anime')) {
-    return lang === 'es' ? 'Animación · Japonesa' : 'Cel · Anime';
-  }
-  if (key.includes('cyber') || key.includes('neon') || key.includes('sci')) {
-    return lang === 'es' ? 'Neón · Futuro' : 'Neon · Sci-Fi';
-  }
-  if (key.includes('photo') || key.includes('real') || key.includes('film')) {
-    return lang === 'es' ? 'Fotografía · Real' : 'Photo · Live';
-  }
-  return lang === 'es' ? 'Estética Visual' : 'Visual Style';
-}
-
-function getFormatThemeClass(id: string): string {
-  const key = id.toLowerCase();
-  if (key.includes('comic') || key.includes('manga')) return styles.themeComic;
-  if (key.includes('3d') || key.includes('render')) return styles.theme3d;
-  if (key.includes('anime')) return styles.themeAnime;
-  if (key.includes('cyber') || key.includes('neon') || key.includes('sci')) {
-    return styles.themeNeon;
-  }
-  if (key.includes('photo') || key.includes('real') || key.includes('film')) {
-    return styles.themePhoto;
-  }
-  return styles.themeDefault;
-}
+const DURATIONS: AllowedDurationSec[] = [30, 60, 90];
+const ASPECT_RATIOS: WizardAspectRatio[] = ['9:16', '1:1', '16:9'];
 
 function WizardStep3({
-  selectedFormatId,
+  narrationMode,
+  customNarrationHook,
+  aspectRatio,
+  durationSec,
   planTier,
-  formats,
-  onSelectFormat,
-  onLockedSelect,
+  mediaMode,
+  onNarrationModeChange,
+  onCustomNarrationHookChange,
+  onAspectRatioChange,
+  onDurationChange,
+  onMediaModeChange,
 }: WizardStep3Props) {
   const { language } = useTranslation();
-  const lang = language === 'es' ? 'es' : 'en';
-  const isSpanish = lang === 'es';
+  const isSpanish = language === 'es';
+  const lang = isSpanish ? 'es' : 'en';
   const policy = getPlanWizardPolicy(planTier);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const effectiveMediaMode: WizardMediaMode =
+    planTier === 'free_trial'
+      ? 'image_motion'
+      : mediaMode ?? 'image_motion';
+
+  const canUseCustom =
+    policy.allowedNarrationModes.includes('custom') &&
+    policy.allowCustomNarrationHooks;
+
+  const previewClass =
+    aspectRatio === '16:9'
+      ? styles.aspect16x9
+      : aspectRatio === '1:1'
+      ? styles.aspect1x1
+      : styles.aspect9x16;
 
   return (
-    <div className={styles.stepSection}>
-      <div className={styles.headerBlock}>
-        <h3 className={styles.stepTitle}>
+    <div className={styles.stepStack}>
+      <div>
+        <h2 className={styles.stepTitle}>
           {isSpanish
-            ? '3. Elige el formato visual'
-            : '3. Choose the visual format'}
-        </h3>
-        <p className={styles.stepHint}>
+            ? '3. Narración, Tipo de Visual y Encuadre'
+            : '3. Narration, Visual Mode & Framing'}
+        </h2>
+        <p className={styles.stepSubtitle}>
           {isSpanish
-            ? 'Selecciona la estética visual con referencia en imagen (cómic, 3D render, etc.).'
-            : 'Pick the visual look with image reference (comic, 3D render, etc.).'}
+            ? 'Elige narración, tipo de recurso visual (incluyendo solo video clips cortos), duración y formato.'
+            : 'Choose narration, visual mode (including short video clips only), duration, and aspect ratio.'}
         </p>
       </div>
 
-      <div className={styles.formatsGrid}>
-        {formats.map((format) => {
-          const access = getOptionAccessState(
-            policy.styleFormats,
-            format.id,
-            format.requiresPaidPlan
-          );
-          const isLocked = access.locked;
-          const isSelected = format.id === selectedFormatId;
-          const titleText =
-            format.label?.[lang]?.trim() || formatFallbackTitle(format.id);
-          const styleBadgeText = getStyleBadge(format, lang);
-          const themeClass = getFormatThemeClass(format.id);
-          const showVideo = Boolean(
-            format.videoUrl && (isSelected || hoveredId === format.id)
-          );
+      <div className={styles.sectionBlock}>
+        <h3 className={styles.sectionHeading}>
+          {isSpanish ? 'Estructura de narración' : 'Narration structure'}
+        </h3>
 
-          const handleClick = () => {
-            if (isLocked) {
-              onLockedSelect?.(format.id);
-              return;
-            }
-            onSelectFormat(format.id);
-          };
+        <div className={styles.narrationGrid}>
+          {NARRATION_OPTIONS.map((item) => {
+            const isCustomItem = item.id === 'custom';
+            const isAllowed =
+              policy.allowedNarrationModes.includes(item.id) &&
+              (!isCustomItem || policy.allowCustomNarrationHooks);
+            const isSelected = narrationMode === item.id;
 
-          return (
-            <button
-              key={format.id}
-              type="button"
-              aria-disabled={isLocked}
-              aria-pressed={isSelected}
-              onClick={handleClick}
-              onMouseEnter={() => setHoveredId(format.id)}
-              onMouseLeave={() => setHoveredId(null)}
-              className={`${styles.formatCard} ${
-                isSelected ? styles.formatCardSelected : ''
-              } ${isLocked ? styles.formatCardLocked : ''}`}
-            >
-              <div className={`${styles.visualThumb} ${themeClass}`}>
-                {format.imageUrl && (
-                  <img
-                    src={format.imageUrl}
-                    alt={titleText}
-                    className={styles.visualImg}
-                    loading="lazy"
-                  />
-                )}
-                {showVideo && format.videoUrl && (
-                  <video
-                    src={format.videoUrl}
-                    className={styles.visualVideo}
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                  />
-                )}
-                <span className={styles.formatTag}>
-                  {isSpanish ? 'Formato' : 'Format'}
-                </span>
-                {isLocked && (
-                  <span className={styles.lockedBadge}>
-                    {isSpanish ? 'Plan+' : 'Plan+'}
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled={!isAllowed}
+                onClick={() => onNarrationModeChange(item.id)}
+                className={`${styles.optionCard} ${
+                  isSelected ? styles.optionCardSelected : ''
+                } ${!isAllowed ? styles.optionCardLocked : ''}`}
+              >
+                <div className={styles.cardTitleRow}>
+                  <span className={styles.cardTitle}>
+                    {!isAllowed ? '🔒 ' : ''}
+                    {item.label[lang]}
                   </span>
-                )}
-              </div>
+                  <span className={styles.cardBadge}>{item.badge[lang]}</span>
+                </div>
+                <p className={styles.cardDesc}>{item.description[lang]}</p>
+              </button>
+            );
+          })}
+        </div>
 
-              <div className={styles.cardBody}>
-                <span className={styles.formatTitle}>{titleText}</span>
-                <span className={styles.styleBadge}>{styleBadgeText}</span>
-                <p className={styles.formatDesc}>{format.description[lang]}</p>
-              </div>
-            </button>
-          );
-        })}
+        {narrationMode === 'custom' && canUseCustom && (
+          <div className={styles.customHookBox}>
+            <div className={styles.customHookMeta}>
+              <span>
+                {isSpanish
+                  ? 'Apertura o instrucción personalizada:'
+                  : 'Custom opening hook or note:'}
+              </span>
+              <span className={styles.hookCounter}>
+                {customNarrationHook.length} / {policy.maxCustomHookLength}
+              </span>
+            </div>
+            <input
+              type="text"
+              maxLength={policy.maxCustomHookLength}
+              value={customNarrationHook}
+              onChange={(e) => onCustomNarrationHookChange(e.target.value)}
+              placeholder={
+                isSpanish
+                  ? 'Ej. Empieza con una pregunta intrigante sobre el espacio...'
+                  : 'E.g. Start with an intriguing question about space...'
+              }
+              className={styles.customHookInput}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className={styles.sectionBlock}>
+        <h3 className={styles.sectionHeading}>
+          {isSpanish ? 'Modo visual de escenas' : 'Scene visual mode'}
+        </h3>
+
+        <div className={styles.narrationGrid}>
+          {MEDIA_MODE_OPTIONS.map((item) => {
+            const isLocked = isMediaModeLockedForPlan(item.id, planTier);
+            const isSelected = effectiveMediaMode === item.id && !isLocked;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled={isLocked}
+                onClick={() => {
+                  if (!isLocked) {
+                    onMediaModeChange?.(item.id);
+                  }
+                }}
+                className={`${styles.optionCard} ${
+                  isSelected ? styles.optionCardSelected : ''
+                } ${isLocked ? styles.optionCardLocked : ''}`}
+              >
+                <div className={styles.cardTitleRow}>
+                  <span className={styles.cardTitle}>
+                    {isLocked ? '🔒 ' : ''}
+                    {item.label[lang]}
+                  </span>
+                  <span className={styles.cardBadge}>{item.badge[lang]}</span>
+                </div>
+                <p className={styles.cardDesc}>{item.description[lang]}</p>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={styles.twoCols}>
+        <div className={styles.sectionBlock}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? 'Duración del video' : 'Video duration'}
+          </h3>
+          <div className={styles.pillRow}>
+            {DURATIONS.map((sec) => {
+              const allowed = policy.allowedDurationsSec.includes(sec);
+              const isSelected = durationSec === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  disabled={!allowed}
+                  onClick={() => onDurationChange(sec)}
+                  className={`${styles.pillBtn} ${
+                    isSelected ? styles.pillBtnActive : ''
+                  } ${!allowed ? styles.pillBtnLocked : ''}`}
+                >
+                  {!allowed ? '🔒 ' : ''}
+                  {sec}s
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className={styles.sectionBlock}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? 'Relación de aspecto' : 'Aspect ratio'}
+          </h3>
+          <div className={styles.pillRow}>
+            {ASPECT_RATIOS.map((ratio) => {
+              const allowed = policy.allowedAspectRatios.includes(ratio);
+              const isSelected = aspectRatio === ratio;
+              return (
+                <button
+                  key={ratio}
+                  type="button"
+                  disabled={!allowed}
+                  onClick={() => onAspectRatioChange(ratio)}
+                  className={`${styles.pillBtn} ${
+                    isSelected ? styles.pillBtnActive : ''
+                  } ${!allowed ? styles.pillBtnLocked : ''}`}
+                >
+                  {!allowed ? '🔒 ' : ''}
+                  {ratio}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className={styles.previewStrip}>
+        <div className={`${styles.aspectBox} ${previewClass}`} aria-hidden="true" />
+        <div className={styles.previewCopy}>
+          <span className={styles.previewTitle}>
+            {isSpanish
+              ? `Lienzo ${aspectRatio} · ${durationSec} segundos · Resolución ${policy.defaultResolution}`
+              : `Canvas ${aspectRatio} · ${durationSec} seconds · ${policy.defaultResolution} resolution`}
+          </span>
+          <span className={styles.previewSub}>
+            {isSpanish
+              ? `Modo visual: ${
+                  effectiveMediaMode === 'short_video_clips'
+                    ? 'Solo video clips cortos'
+                    : effectiveMediaMode === 'image_motion'
+                    ? 'Imagen con movimiento'
+                    : 'Escenas con movimiento'
+                }`
+              : `Visual mode: ${
+                  effectiveMediaMode === 'short_video_clips'
+                    ? 'Short video clips only'
+                    : effectiveMediaMode === 'image_motion'
+                    ? 'Image + camera motion'
+                    : 'Motion scenes'
+                }`}
+          </span>
+        </div>
       </div>
     </div>
   );
 }
 
-export { WizardStep3, type WizardStep3Props };
+export { WizardStep3 };
 export default WizardStep3;

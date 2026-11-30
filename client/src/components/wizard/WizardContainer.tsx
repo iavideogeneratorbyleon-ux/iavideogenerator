@@ -1,105 +1,135 @@
-import { type ReactNode } from 'react';
-import { useTranslation } from '../../hooks/useTranslations';
-import styles from './WizardContainer.module.css';
+import { type ReactNode } from "react";
+import { useTranslation } from "../../hooks/useTranslations";
+import styles from "./WizardContainer.module.css";
 
 export type WizardStepNumber = 1 | 2 | 3 | 4 | 5;
 
 interface WizardContainerProps {
   currentStep: WizardStepNumber;
-  planLabel: string;
+  planLabel?: string;
   isProcessing?: boolean;
+  canAdvance?: boolean;
   onSelectStep: (step: WizardStepNumber) => void;
   onBack: () => void;
   onNextOrGenerate: () => void;
   children: ReactNode;
 }
 
-const STEP_LABELS: Record<WizardStepNumber, { en: string; es: string }> = {
-  1: { en: 'Prompt', es: 'Prompt' },
-  2: { en: 'Preset', es: 'Preset' },
-  3: { en: 'Format', es: 'Formato' },
-  4: { en: 'Voice & Frame', es: 'Voz y Marco' },
-  5: { en: 'Summary', es: 'Resumen' },
-};
+const STEP_ITEMS: Array<{
+  step: WizardStepNumber;
+  en: string;
+  es: string;
+}> = [
+  { step: 1, en: "Idea & Script", es: "Idea y Guion" },
+  { step: 2, en: "Narrative Preset", es: "Preset Narrativo" },
+  { step: 3, en: "Visual Format", es: "Formato Visual" },
+  { step: 4, en: "Voice & Format", es: "Voz y Formato" },
+  { step: 5, en: "Review & Generate", es: "Revisar y Generar" },
+];
 
 function WizardContainer({
   currentStep,
   planLabel,
   isProcessing = false,
+  canAdvance = true,
   onSelectStep,
   onBack,
   onNextOrGenerate,
   children,
 }: WizardContainerProps) {
   const { t, language } = useTranslation();
-  const lang = language === 'es' ? 'es' : 'en';
+  const isSpanish = language === "es";
+  const isLastStep = currentStep === 5;
+  const activeItem =
+    STEP_ITEMS.find((item) => item.step === currentStep) ?? STEP_ITEMS[0];
 
   return (
     <section
-      className={styles.workspaceShell}
-      aria-label={t.studioLite.title}
+      className={styles.wizardFrame}
+      aria-label={isSpanish ? "Asistente Studio Lite" : "Studio Lite Wizard"}
     >
-      <header className={styles.header}>
-        <div>
-          <span className={styles.eyebrow}>STUDIO LITE · WORKSPACE</span>
-          <h2 className={styles.title}>{t.studioLite.title}</h2>
-          <p className={styles.subtitle}>{t.studioLite.subtitle}</p>
+      <div className={styles.topHeader}>
+        <div className={styles.brandMeta}>
+          <span className={styles.brandMark}>
+            <span aria-hidden="true">✦</span>
+            <span>CEMPA · STUDIO LITE</span>
+          </span>
+          <span className={styles.stepCounter}>
+            {isSpanish
+              ? `Paso ${currentStep} de 5 · ${activeItem.es}`
+              : `Step ${currentStep} of 5 · ${activeItem.en}`}
+          </span>
         </div>
 
-        <span className={styles.planBadge}>{planLabel}</span>
-      </header>
+        {planLabel && <span className={styles.planBadge}>{planLabel}</span>}
+      </div>
 
-      {!isProcessing && (
-        <nav className={styles.stepper} aria-label="Wizard steps">
-          {([1, 2, 3, 4, 5] as WizardStepNumber[]).map((stepNum) => {
-            const isActive = currentStep === stepNum;
-            const isDone = currentStep > stepNum;
+      <nav
+        className={styles.stepNav}
+        aria-label={isSpanish ? "Pasos del asistente" : "Wizard steps"}
+      >
+        {STEP_ITEMS.map((item) => {
+          const isActive = item.step === currentStep;
+          const isCompleted = item.step < currentStep;
+          const isClickable = !isProcessing && item.step <= currentStep;
 
-            return (
-              <button
-                key={stepNum}
-                type="button"
-                onClick={() => onSelectStep(stepNum)}
-                className={`${styles.stepBtn} ${
-                  isActive
-                    ? styles.stepBtnActive
-                    : isDone
-                    ? styles.stepBtnDone
-                    : ''
-                }`}
-              >
-                <span className={styles.stepIndex}>0{stepNum}</span>
-                <span className={styles.stepName}>
-                  {STEP_LABELS[stepNum][lang]}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
+          return (
+            <button
+              key={item.step}
+              type="button"
+              disabled={!isClickable}
+              aria-current={isActive ? "step" : undefined}
+              onClick={() => onSelectStep(item.step)}
+              className={`${styles.stepTab} ${
+                isActive ? styles.stepTabActive : ""
+              } ${isCompleted ? styles.stepTabCompleted : ""}`}
+            >
+              <span className={styles.stepIndex}>
+                {isCompleted ? "✓" : item.step}
+              </span>
+              <span className={styles.stepLabel}>
+                {isSpanish ? item.es : item.en}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
-      <div className={styles.contentArea}>{children}</div>
+      <div className={styles.stepBody}>{children}</div>
 
       {!isProcessing && (
         <footer className={styles.footerBar}>
-          <button
-            type="button"
-            disabled={currentStep === 1}
-            onClick={onBack}
-            className={styles.backBtn}
-          >
-            {t.common.back}
-          </button>
+          <span className={styles.footerHint}>
+            {isSpanish
+              ? "Tus cambios se guardan automáticamente en tu borrador."
+              : "Your selections are saved automatically in your draft."}
+          </span>
 
-          <button
-            type="button"
-            onClick={onNextOrGenerate}
-            className={styles.nextBtn}
-          >
-            {currentStep < 5
-              ? t.common.continue
-              : t.studioLite.generateButton}
-          </button>
+          <div className={styles.footerActions}>
+            <button
+              type="button"
+              onClick={onBack}
+              disabled={isProcessing}
+              className={styles.backButton}
+            >
+              {isSpanish ? "Atrás" : "Back"}
+            </button>
+
+            <button
+              type="button"
+              onClick={onNextOrGenerate}
+              disabled={isProcessing}
+              className={isLastStep ? styles.generateButton : styles.nextButton}
+            >
+              {isLastStep
+                ? isSpanish
+                  ? "Generar Video"
+                  : "Generate Video"
+                : isSpanish
+                ? "Siguiente"
+                : "Next"}
+            </button>
+          </div>
         </footer>
       )}
     </section>

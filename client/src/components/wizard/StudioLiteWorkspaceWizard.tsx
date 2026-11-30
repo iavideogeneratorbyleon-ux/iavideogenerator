@@ -1,3 +1,4 @@
+//StudioLiteWorkspaceWizard
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useTranslation } from "../../hooks/useTranslations";
@@ -10,11 +11,17 @@ import WizardStep3 from "./WizardStep3";
 import WizardStep4 from "./WizardStep4";
 import WizardStep5 from "./WizardStep5";
 import {
+  PRESET_CATEGORY_ITEMS,
+  PRESET_VARIANT_ITEMS,
   getOptionAccessState,
   getPlanWizardPolicy,
   normalizePlanTier,
   type AllowedDurationSec,
   type PlanTier,
+  type ResolutionOption,
+  type WizardInputMode,
+  type WizardMediaMode,
+  type WizardNarrationMode,
 } from "./wizardPlanConfig";
 import {
   clearWizardStorage,
@@ -24,7 +31,6 @@ import {
   type PersistedWizardState,
   type StudioLiteDraft,
   type WizardAspectRatio,
-  type WizardInputMode,
 } from "./wizardStorage";
 
 import styles from "./StudioLiteWorkspaceWizard.module.css";
@@ -34,6 +40,11 @@ const API_BASE_URL = import.meta.env?.VITE_API_URL || "http://localhost:3030";
 const PIPELINE_ENDPOINT =
   import.meta.env?.VITE_PIPELINE_ENDPOINT ||
   "/api/pipeline/generate-video-project";
+
+const USE_MOCK_MOTION =
+  String(import.meta.env?.VITE_USE_MOCK_MOTION || "").toLowerCase() === "true";
+
+const MOCK_MOTION_VIDEO_URL = "/videos/ann_frank_motion.mp4";
 
 interface StudioLiteWorkspaceWizardProps {
   initialPrompt?: string;
@@ -257,13 +268,12 @@ export const PRESET_OPTIONS: PresetOptionItem[] = [
   },
   {
     id: "documentary",
-    badge: { en: "Plan+", es: "Plan+" },
+    badge: { en: "Free Trial", es: "Prueba Gratis" },
     label: { en: "documentary", es: "documentary" },
     description: {
       en: "Investigative, grounded narrative pacing (speed 0.95, stability 0.52).",
       es: "Ritmo narrativo documental e investigativo (velocidad 0.95, estabilidad 0.52).",
     },
-    isPaidOnly: true,
   },
   {
     id: "cinematic",
@@ -339,15 +349,6 @@ export const PRESET_OPTIONS: PresetOptionItem[] = [
 
 export const VISUAL_FORMATS: VisualFormatItem[] = [
   {
-    id: "realistic",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "Realistic", es: "Realistic" },
-    description: {
-      en: "Photorealistic cinematic live-action photography, natural textures, authentic lighting.",
-      es: "Fotografía fotorrealista, texturas naturales e iluminación auténtica.",
-    },
-  },
-  {
     id: "minimalist_flat",
     badge: { en: "Free Trial", es: "Prueba Gratis" },
     label: { en: "Minimalist Editorial", es: "Minimalist Editorial" },
@@ -357,12 +358,30 @@ export const VISUAL_FORMATS: VisualFormatItem[] = [
     },
   },
   {
-    id: "comic",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Comic", es: "Comic" },
+    id: "realistic",
+    badge: { en: "Free Trial", es: "Prueba Gratis" },
+    label: { en: "Realistic", es: "Realistic" },
     description: {
-      en: "Graphic novel comic art style, bold ink outlines, halftone shading.",
-      es: "Estilo cómic con contornos de tinta marcados y sombreado de semitonos.",
+      en: "Photorealistic cinematic live-action photography, natural textures, authentic lighting.",
+      es: "Fotografía fotorrealista, texturas naturales e iluminación auténtica.",
+    },
+  },
+  {
+    id: "cartoon_2d",
+    badge: { en: "Free Trial", es: "Prueba Gratis" },
+    label: { en: "2D Cartoon", es: "2D Cartoon" },
+    description: {
+      en: "Expressive 2D cartoon illustration, clean ink outlines, vibrant cel shading.",
+      es: "Ilustración 2D expresiva con contornos limpios y sombreado vibrante.",
+    },
+  },
+  {
+    id: "3d_animation",
+    badge: { en: "Plan+", es: "Plan+" },
+    label: { en: "3D Animation", es: "3D Animation" },
+    description: {
+      en: "Stylized 3D animated studio look with smooth surfaces and soft global illumination.",
+      es: "Estilo animado 3D de estudio con superficies suaves e iluminación cuidada.",
     },
     isPaidOnly: true,
   },
@@ -393,6 +412,16 @@ export const VISUAL_FORMATS: VisualFormatItem[] = [
     description: {
       en: "High-craft Japanese anime illustration style, expressive lighting, clean linework.",
       es: "Ilustración estilo anime japonés con iluminación expresiva y línea limpia.",
+    },
+    isPaidOnly: true,
+  },
+  {
+    id: "comic",
+    badge: { en: "Plan+", es: "Plan+" },
+    label: { en: "Comic", es: "Comic" },
+    description: {
+      en: "Graphic novel comic art style, bold ink outlines, halftone shading.",
+      es: "Estilo cómic con contornos de tinta marcados y sombreado de semitonos.",
     },
     isPaidOnly: true,
   },
@@ -565,13 +594,13 @@ export const VOICE_OPTIONS: VoiceOptionItem[] = [
   },
 ];
 
-const STYLE_ALIAS_TO_GLOBALS: Record<string, string> = {
-  "cempasuchil-editorial": "minimalist_flat",
+const STYLE_ALIAS_TO_CANONICAL: Record<string, string> = {
   "3d-render": "3d_render",
   cempasuchil: "minimalist_flat",
+  "cempasuchil-editorial": "minimalist_flat",
 };
 
-const PRESET_ALIAS_TO_GLOBALS: Record<string, string> = {
+const PRESET_ALIAS_TO_CANONICAL: Record<string, string> = {
   "short-hook": "tiktok_viral",
   "luxury-brand": "luxury_brand",
   "tech-modern": "tech_modern",
@@ -590,22 +619,78 @@ const PRESET_ALIAS_TO_GLOBALS: Record<string, string> = {
   explainer: "educational",
 };
 
-type DraftWithSubtitles = StudioLiteDraft & {
+type DraftWithOptions = StudioLiteDraft & {
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
+  mediaMode?: WizardMediaMode;
+  resolution?: ResolutionOption;
 };
 
 function sanitizeDraftForPolicy(
-  draft: DraftWithSubtitles,
+  draft: DraftWithOptions,
   planTier: PlanTier,
   lang: "es" | "en"
-): DraftWithSubtitles {
+): DraftWithOptions {
   const policy = getPlanWizardPolicy(planTier);
 
-  const nextMode: WizardInputMode = draft.mode === "script" ? "script" : "idea";
+  const requestedScriptMode =
+    draft.mode === "custom_script" || (draft.mode as string) === "script";
+  const nextMode: WizardInputMode =
+    requestedScriptMode && policy.allowCustomScript ? "custom_script" : "idea";
 
+  // 1. Categoría
+  const matchedCategory = PRESET_CATEGORY_ITEMS.find(
+    (c) => c.id === draft.categoryId
+  );
+  const categoryAccess = matchedCategory
+    ? getOptionAccessState(
+        policy.categories,
+        matchedCategory.id,
+        matchedCategory.isPaidOnly
+      )
+    : { enabled: false, locked: true };
+  const nextCategoryId = categoryAccess.enabled
+    ? matchedCategory!.id
+    : policy.defaultCategoryId;
+  const activeCategoryDef =
+    PRESET_CATEGORY_ITEMS.find((c) => c.id === nextCategoryId) ??
+    PRESET_CATEGORY_ITEMS[0];
+
+  // 2. Variante del preset
+  const matchedVariant = PRESET_VARIANT_ITEMS.find(
+    (v) => v.id === draft.presetVariant
+  );
+  const variantAccess = matchedVariant
+    ? getOptionAccessState(
+        policy.variants,
+        matchedVariant.id,
+        matchedVariant.isPaidOnly
+      )
+    : { enabled: false, locked: true };
+
+  const validVariantForCategory =
+    variantAccess.enabled && matchedVariant!.categoryId === nextCategoryId
+      ? matchedVariant!
+      : PRESET_VARIANT_ITEMS.find(
+          (v) =>
+            v.id === activeCategoryDef.defaultVariantId &&
+            getOptionAccessState(policy.variants, v.id, v.isPaidOnly).enabled
+        ) ||
+        PRESET_VARIANT_ITEMS.find(
+          (v) =>
+            v.categoryId === nextCategoryId &&
+            getOptionAccessState(policy.variants, v.id, v.isPaidOnly).enabled
+        ) ||
+        PRESET_VARIANT_ITEMS[0];
+
+  // 3. Preset base
+  const rawPresetCandidate =
+    validVariantForCategory?.basePreset ||
+    PRESET_ALIAS_TO_CANONICAL[draft.presetId] ||
+    draft.presetId ||
+    activeCategoryDef.basePreset;
   const mappedPreset =
-    PRESET_ALIAS_TO_GLOBALS[draft.presetId] || draft.presetId;
+    PRESET_ALIAS_TO_CANONICAL[rawPresetCandidate] || rawPresetCandidate;
   const presetAccess = getOptionAccessState(
     policy.presets,
     mappedPreset,
@@ -615,8 +700,9 @@ function sanitizeDraftForPolicy(
     ? mappedPreset
     : policy.defaultPresetId;
 
+  // 4. Estilo visual
   const mappedStyle =
-    STYLE_ALIAS_TO_GLOBALS[draft.visualFormatId] || draft.visualFormatId;
+    STYLE_ALIAS_TO_CANONICAL[draft.visualFormatId] || draft.visualFormatId;
   const formatAccess = getOptionAccessState(
     policy.styleFormats,
     mappedStyle,
@@ -626,6 +712,22 @@ function sanitizeDraftForPolicy(
     ? mappedStyle
     : policy.defaultStyleFormatId;
 
+  // 5. Estructura de narración y hook personalizado
+  const nextNarrationMode: WizardNarrationMode =
+    draft.narrationMode &&
+    policy.allowedNarrationModes.includes(draft.narrationMode)
+      ? draft.narrationMode
+      : policy.defaultNarrationMode;
+
+  const maxHookLen = policy.allowCustomNarrationHooks
+    ? policy.maxCustomHookLength
+    : 0;
+  const nextCustomNarrationHook =
+    nextNarrationMode === "custom" && maxHookLen > 0
+      ? String(draft.customNarrationHook || "").slice(0, maxHookLen)
+      : "";
+
+  // 6. Aspect ratio, duración, resolución y voz
   const nextAspectRatio: WizardAspectRatio =
     policy.allowedAspectRatios.includes(draft.aspectRatio)
       ? draft.aspectRatio
@@ -636,8 +738,13 @@ function sanitizeDraftForPolicy(
       ? (draft.durationSec as AllowedDurationSec)
       : policy.defaultDurationSec;
 
+  const nextResolution: ResolutionOption =
+    draft.resolution && policy.allowedResolutions.includes(draft.resolution)
+      ? draft.resolution
+      : policy.defaultResolution;
+
   const matchedVoice = VOICE_OPTIONS.find((v) => v.id === draft.voice);
-  const allowProVoices = planTier !== "free_trial";
+  const allowProVoices = policy.allowProVoices;
   const fallbackVoiceId = lang === "es" ? "es_voice_1" : "en_voice_1";
   const nextVoice =
     matchedVoice && (matchedVoice.tier === "free" || allowProVoices)
@@ -645,28 +752,44 @@ function sanitizeDraftForPolicy(
       : fallbackVoiceId;
 
   const subtitlesEnabled =
-    typeof draft.subtitlesEnabled === "boolean" ? draft.subtitlesEnabled : true;
+    typeof draft.subtitlesEnabled === "boolean"
+      ? draft.subtitlesEnabled
+      : policy.allowSubtitles;
 
   const validSubtitleStyleIds = new Set(
     SUBTITLE_STYLE_OPTIONS.map((s) => s.id)
   );
   const subtitleStyle =
-    allowProVoices &&
+    policy.subtitleMode === "preset_styled" &&
     draft.subtitleStyle &&
     validSubtitleStyleIds.has(draft.subtitleStyle)
       ? draft.subtitleStyle
       : "auto";
 
+  const mediaMode: WizardMediaMode =
+    draft.mediaMode === "motion" ||
+    draft.mediaMode === "image_motion" ||
+    draft.mediaMode === "stock" ||
+    (draft.mediaMode as string) === "short_video_clips"
+      ? draft.mediaMode
+      : "motion";
+
   return {
     ...draft,
     mode: nextMode,
+    categoryId: nextCategoryId,
+    presetVariant: validVariantForCategory.id,
     presetId: nextPresetId,
     visualFormatId: nextVisualFormatId,
+    narrationMode: nextNarrationMode,
+    customNarrationHook: nextCustomNarrationHook,
     aspectRatio: nextAspectRatio,
     durationSec: nextDurationSec,
+    resolution: nextResolution,
     voice: nextVoice,
     subtitlesEnabled,
     subtitleStyle,
+    mediaMode,
   };
 }
 
@@ -678,7 +801,7 @@ function StudioLiteWorkspaceWizard({
 }: StudioLiteWorkspaceWizardProps) {
   const { language } = useTranslation();
   const { isAuthenticated, planTier, user } = useAuth();
-  const lang = language === "es" ? "es" : "en";
+  const lang: "es" | "en" = language === "es" ? "es" : "en";
   const normalizedPlan = normalizePlanTier(planTier);
   const planPolicy = useMemo(
     () => getPlanWizardPolicy(normalizedPlan),
@@ -690,7 +813,7 @@ function StudioLiteWorkspaceWizard({
     return {
       ...loaded,
       draft: sanitizeDraftForPolicy(
-        loaded.draft as DraftWithSubtitles,
+        loaded.draft as DraftWithOptions,
         normalizePlanTier(planTier),
         lang
       ),
@@ -711,10 +834,10 @@ function StudioLiteWorkspaceWizard({
   const [isTermsModalOpen, setIsTermsModalOpen] = useState<boolean>(false);
 
   const updateDraft = useCallback(
-    (updater: (prev: DraftWithSubtitles) => DraftWithSubtitles) => {
+    (updater: (prev: DraftWithOptions) => DraftWithOptions) => {
       setWizardState((prev) => {
         const nextDraft = sanitizeDraftForPolicy(
-          updater(prev.draft as DraftWithSubtitles),
+          updater(prev.draft as DraftWithOptions),
           normalizedPlan,
           lang
         );
@@ -734,7 +857,7 @@ function StudioLiteWorkspaceWizard({
   useEffect(() => {
     setWizardState((prev) => {
       const sanitized = sanitizeDraftForPolicy(
-        prev.draft as DraftWithSubtitles,
+        prev.draft as DraftWithOptions,
         normalizedPlan,
         lang
       );
@@ -757,8 +880,85 @@ function StudioLiteWorkspaceWizard({
     }
   }, [initialPrompt, updateDraft]);
 
+  const handleCategorySelect = useCallback(
+    (categoryId: string) => {
+      const catDef = PRESET_CATEGORY_ITEMS.find((c) => c.id === categoryId);
+      updateDraft((prev) => {
+        if (prev.categoryId === categoryId) return prev;
+        const firstVariantForCat =
+          PRESET_VARIANT_ITEMS.find(
+            (v) =>
+              v.id === catDef?.defaultVariantId &&
+              v.categoryId === categoryId &&
+              getOptionAccessState(planPolicy.variants, v.id, v.isPaidOnly)
+                .enabled
+          ) ||
+          PRESET_VARIANT_ITEMS.find(
+            (v) =>
+              v.categoryId === categoryId &&
+              getOptionAccessState(planPolicy.variants, v.id, v.isPaidOnly)
+                .enabled
+          ) ||
+          PRESET_VARIANT_ITEMS.find((v) => v.categoryId === categoryId);
+
+        const nextStyle =
+          firstVariantForCat?.suggestedVisualStyle &&
+          getOptionAccessState(
+            planPolicy.styleFormats,
+            firstVariantForCat.suggestedVisualStyle,
+            VISUAL_FORMATS.find(
+              (f) => f.id === firstVariantForCat.suggestedVisualStyle
+            )?.isPaidOnly
+          ).enabled
+            ? firstVariantForCat.suggestedVisualStyle
+            : prev.visualFormatId;
+
+        return {
+          ...prev,
+          categoryId,
+          presetVariant: firstVariantForCat?.id ?? prev.presetVariant,
+          presetId:
+            firstVariantForCat?.basePreset ??
+            catDef?.basePreset ??
+            prev.presetId,
+          visualFormatId: nextStyle,
+        };
+      });
+    },
+    [planPolicy.styleFormats, planPolicy.variants, updateDraft]
+  );
+
+  const handleVariantSelect = useCallback(
+    (variantId: string) => {
+      const varDef = PRESET_VARIANT_ITEMS.find((v) => v.id === variantId);
+      if (!varDef) return;
+
+      updateDraft((prev) => {
+        const suggestedAllowed =
+          varDef.suggestedVisualStyle &&
+          getOptionAccessState(
+            planPolicy.styleFormats,
+            varDef.suggestedVisualStyle,
+            VISUAL_FORMATS.find((f) => f.id === varDef.suggestedVisualStyle)
+              ?.isPaidOnly
+          ).enabled;
+
+        return {
+          ...prev,
+          categoryId: varDef.categoryId,
+          presetVariant: varDef.id,
+          presetId: varDef.basePreset,
+          visualFormatId: suggestedAllowed
+            ? varDef.suggestedVisualStyle
+            : prev.visualFormatId,
+        };
+      });
+    },
+    [planPolicy.styleFormats, updateDraft]
+  );
+
   const startGenerationFlow = useCallback(
-    async (draftToRun: DraftWithSubtitles) => {
+    async (draftToRun: DraftWithOptions) => {
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
         setValidationError(
@@ -776,21 +976,35 @@ function StudioLiteWorkspaceWizard({
       const videoTitle =
         trimmedPrompt.slice(0, 48) ||
         (lang === "es" ? "Video Studio Lite" : "Studio Lite Video");
-      const resolvedResolution = planPolicy.defaultResolution || "720p";
+      const resolvedResolution: ResolutionOption =
+        draftToRun.resolution &&
+        planPolicy.allowedResolutions.includes(draftToRun.resolution)
+          ? draftToRun.resolution
+          : planPolicy.defaultResolution || "720p";
+
       const chosenVoice =
         VOICE_OPTIONS.find((v) => v.id === draftToRun.voice) ||
         VOICE_OPTIONS.find((v) => v.language === lang && v.tier === "free") ||
         VOICE_OPTIONS[0];
 
-      const isPaidPlan = normalizedPlan !== "free_trial";
       const subtitlesEnabled =
         typeof draftToRun.subtitlesEnabled === "boolean"
           ? draftToRun.subtitlesEnabled
-          : true;
+          : planPolicy.allowSubtitles;
+
       const resolvedSubtitleStyle =
-        isPaidPlan && subtitlesEnabled
+        planPolicy.subtitleMode === "preset_styled" && subtitlesEnabled
           ? draftToRun.subtitleStyle || "auto"
           : "auto";
+
+      const resolvedMediaMode: WizardMediaMode =
+        draftToRun.mediaMode || "motion";
+      const resolvedNarrationMode: WizardNarrationMode =
+        draftToRun.narrationMode || "hook_and_cta";
+      const trimmedCustomHook =
+        resolvedNarrationMode === "custom"
+          ? String(draftToRun.customNarrationHook || "").trim()
+          : "";
 
       try {
         const token = localStorage.getItem("cempa_token");
@@ -809,6 +1023,10 @@ function StudioLiteWorkspaceWizard({
           headers.Authorization = `Bearer ${token}`;
         }
 
+        const includeNativeAudio = false;
+        const isShortVideoClipsMode =
+          (resolvedMediaMode as string) === "short_video_clips";
+
         const masterPayload = {
           jobId,
           userId,
@@ -818,9 +1036,15 @@ function StudioLiteWorkspaceWizard({
           language: lang,
           prompt: trimmedPrompt,
           mode: draftToRun.mode,
+          category: draftToRun.categoryId,
           preset: draftToRun.presetId,
+          presetVariant: draftToRun.presetVariant,
           visualStyle: draftToRun.visualFormatId,
           styleFormat: draftToRun.visualFormatId,
+          narrationMode: resolvedNarrationMode,
+          customNarrationHook: trimmedCustomHook,
+          mediaMode: resolvedMediaMode,
+          includeNativeAudio,
           aspectRatio: draftToRun.aspectRatio,
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
@@ -828,6 +1052,7 @@ function StudioLiteWorkspaceWizard({
           subtitlesEnabled,
           subtitleStyle: resolvedSubtitleStyle,
           plan: normalizedPlan,
+          useMockMotion: USE_MOCK_MOTION,
           acceptedTerms: true,
           acceptedAiDisclaimer: true,
           meta: {
@@ -836,27 +1061,50 @@ function StudioLiteWorkspaceWizard({
             email,
             userPlan: normalizedPlan,
             product: "studio_lite",
+            category: draftToRun.categoryId,
             preset: draftToRun.presetId,
+            presetVariant: draftToRun.presetVariant,
+            narrationMode: resolvedNarrationMode,
+            customNarrationHook: trimmedCustomHook,
             targetDurationSeconds: draftToRun.durationSec,
             language: lang,
+            mediaMode: resolvedMediaMode,
+            includeNativeAudio,
+            resolution: resolvedResolution,
             subtitlesEnabled,
             subtitleStyle: resolvedSubtitleStyle,
+            useMockMotion: USE_MOCK_MOTION,
           },
           userInputs: {
             rawContent: trimmedPrompt,
             prompt: trimmedPrompt,
             topic: videoTitle,
-            script: draftToRun.mode === "script" ? trimmedPrompt : "",
+            script: draftToRun.mode === "custom_script" ? trimmedPrompt : "",
             inputMode: draftToRun.mode,
             mode: draftToRun.mode,
+            category: draftToRun.categoryId,
             preset: draftToRun.presetId,
+            presetVariant: draftToRun.presetVariant,
             visualStyle: draftToRun.visualFormatId,
+            narrationMode: resolvedNarrationMode,
+            customNarrationHook: trimmedCustomHook,
             language: lang,
           },
           videoConfig: {
+            category: draftToRun.categoryId,
             preset: draftToRun.presetId,
+            presetVariant: draftToRun.presetVariant,
             visualStyle: draftToRun.visualFormatId,
             styleFormat: draftToRun.visualFormatId,
+            narrationMode: resolvedNarrationMode,
+            customNarrationHook: trimmedCustomHook,
+            mediaMode: resolvedMediaMode,
+            includeNativeAudio,
+            mediaGeneration: {
+              mode: resolvedMediaMode,
+              includeNativeAudio,
+              useShortVideoClipsService: isShortVideoClipsMode,
+            },
             aspectRatio: draftToRun.aspectRatio,
             resolution: resolvedResolution,
             durationSec: draftToRun.durationSec,
@@ -913,7 +1161,7 @@ function StudioLiteWorkspaceWizard({
           pipelineResult?.video?.videoUrl ||
           pipelineResult?.renderResult?.videoUrl ||
           data?.videoUrl ||
-          undefined;
+          (USE_MOCK_MOTION ? MOCK_MOTION_VIDEO_URL : undefined);
 
         const updatedCredits =
           typeof data?.creditsRemaining === "number"
@@ -923,8 +1171,6 @@ function StudioLiteWorkspaceWizard({
             : typeof data?.credits === "number"
             ? data.credits
             : undefined;
-
-        clearWizardStorage();
 
         clearWizardStorage();
         const freshInitial = createInitialWizardState("");
@@ -937,7 +1183,7 @@ function StudioLiteWorkspaceWizard({
               prompt: "",
               subtitlesEnabled: true,
               subtitleStyle: "auto",
-            } as DraftWithSubtitles,
+            } as DraftWithOptions,
             normalizedPlan,
             lang
           ),
@@ -982,7 +1228,10 @@ function StudioLiteWorkspaceWizard({
       lang,
       normalizedPlan,
       onGenerationCompleted,
+      planPolicy.allowSubtitles,
+      planPolicy.allowedResolutions,
       planPolicy.defaultResolution,
+      planPolicy.subtitleMode,
       user,
     ]
   );
@@ -993,7 +1242,7 @@ function StudioLiteWorkspaceWizard({
       wizardState.pendingGenerateAfterAuth &&
       !isProcessing
     ) {
-      const draftSnapshot = wizardState.draft as DraftWithSubtitles;
+      const draftSnapshot = wizardState.draft as DraftWithOptions;
       const clearedPendingState: PersistedWizardState = {
         ...wizardState,
         pendingGenerateAfterAuth: false,
@@ -1077,8 +1326,18 @@ function StudioLiteWorkspaceWizard({
       return;
     }
 
-    void startGenerationFlow(wizardState.draft as DraftWithSubtitles);
+    void startGenerationFlow(wizardState.draft as DraftWithOptions);
   };
+
+  const selectedCategory =
+    PRESET_CATEGORY_ITEMS.find(
+      (item) => item.id === wizardState.draft.categoryId
+    ) || PRESET_CATEGORY_ITEMS[0];
+
+  const selectedVariant =
+    PRESET_VARIANT_ITEMS.find(
+      (item) => item.id === wizardState.draft.presetVariant
+    ) || PRESET_VARIANT_ITEMS[0];
 
   const selectedPreset =
     PRESET_OPTIONS.find((item) => item.id === wizardState.draft.presetId) ||
@@ -1101,13 +1360,13 @@ function StudioLiteWorkspaceWizard({
     ) ||
     VOICE_OPTIONS[0];
 
-  const draftWithSubs = wizardState.draft as DraftWithSubtitles;
+  const draftWithOpts = wizardState.draft as DraftWithOptions;
   const subtitlesEnabled =
-    typeof draftWithSubs.subtitlesEnabled === "boolean"
-      ? draftWithSubs.subtitlesEnabled
+    typeof draftWithOpts.subtitlesEnabled === "boolean"
+      ? draftWithOpts.subtitlesEnabled
       : true;
-  const subtitleStyle = draftWithSubs.subtitleStyle || "auto";
-  const canChooseSubtitleStyle = normalizedPlan !== "free_trial";
+  const subtitleStyle = draftWithOpts.subtitleStyle || "auto";
+  const canChooseSubtitleStyle = planPolicy.subtitleMode === "preset_styled";
 
   return (
     <div className={styles.wizardShell}>
@@ -1138,6 +1397,8 @@ function StudioLiteWorkspaceWizard({
                 key={`step1-${resetNonce}`}
                 mode={wizardState.draft.mode}
                 prompt={wizardState.draft.prompt}
+                categoryId={wizardState.draft.categoryId}
+                categories={PRESET_CATEGORY_ITEMS}
                 planTier={normalizedPlan}
                 onModeChange={(mode) =>
                   updateDraft((prev) => ({ ...prev, mode }))
@@ -1145,6 +1406,7 @@ function StudioLiteWorkspaceWizard({
                 onPromptChange={(prompt) =>
                   updateDraft((prev) => ({ ...prev, prompt }))
                 }
+                onSelectCategory={handleCategorySelect}
                 onLockedScriptMode={() =>
                   setValidationError(
                     lang === "es"
@@ -1157,45 +1419,56 @@ function StudioLiteWorkspaceWizard({
 
             {currentStep === 2 && (
               <WizardStep2
-                selectedPresetId={wizardState.draft.presetId}
-                planTier={normalizedPlan}
-                presets={PRESET_OPTIONS}
-                onSelectPreset={(presetId) =>
-                  updateDraft((prev) => ({ ...prev, presetId }))
-                }
-              />
-            )}
-
-            {currentStep === 3 && (
-              <WizardStep3
+                categoryId={wizardState.draft.categoryId}
+                selectedVariantId={wizardState.draft.presetVariant}
                 selectedFormatId={wizardState.draft.visualFormatId}
                 planTier={normalizedPlan}
+                variants={PRESET_VARIANT_ITEMS}
                 formats={VISUAL_FORMATS}
+                onSelectVariant={handleVariantSelect}
                 onSelectFormat={(visualFormatId) =>
                   updateDraft((prev) => ({ ...prev, visualFormatId }))
                 }
               />
             )}
 
+            {currentStep === 3 && (
+              <WizardStep3
+                narrationMode={wizardState.draft.narrationMode}
+                customNarrationHook={wizardState.draft.customNarrationHook}
+                aspectRatio={wizardState.draft.aspectRatio}
+                durationSec={wizardState.draft.durationSec}
+                planTier={normalizedPlan}
+                onNarrationModeChange={(narrationMode) =>
+                  updateDraft((prev) => ({ ...prev, narrationMode }))
+                }
+                onCustomNarrationHookChange={(customNarrationHook) =>
+                  updateDraft((prev) => ({ ...prev, customNarrationHook }))
+                }
+                onAspectRatioChange={(aspectRatio) =>
+                  updateDraft((prev) => ({ ...prev, aspectRatio }))
+                }
+                onDurationChange={(durationSec) =>
+                  updateDraft((prev) => ({ ...prev, durationSec }))
+                }
+                mediaMode={wizardState.draft.mediaMode || "motion"}
+                onMediaModeChange={(mediaMode) =>
+                  updateDraft((prev) => ({ ...prev, mediaMode }))
+                }
+              />
+            )}
+
             {currentStep === 4 && (
               <WizardStep4
-                aspectRatio={wizardState.draft.aspectRatio}
                 voice={wizardState.draft.voice}
-                durationSec={wizardState.draft.durationSec}
                 planTier={normalizedPlan}
                 promptText={wizardState.draft.prompt}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}
                 subtitleStyles={SUBTITLE_STYLE_OPTIONS}
-                onAspectRatioChange={(aspectRatio) =>
-                  updateDraft((prev) => ({ ...prev, aspectRatio }))
-                }
                 onVoiceChange={(voice) =>
                   updateDraft((prev) => ({ ...prev, voice }))
-                }
-                onDurationChange={(durationSec) =>
-                  updateDraft((prev) => ({ ...prev, durationSec }))
                 }
                 onSubtitlesEnabledChange={(enabled) =>
                   updateDraft((prev) => ({
@@ -1218,6 +1491,8 @@ function StudioLiteWorkspaceWizard({
             {currentStep === 5 && (
               <WizardStep5
                 draft={wizardState.draft}
+                categoryLabel={selectedCategory.label[lang]}
+                variantLabel={selectedVariant.label[lang]}
                 presetLabel={selectedPreset.label[lang]}
                 visualFormatLabel={selectedFormat.label[lang]}
                 subtitlesEnabled={subtitlesEnabled}

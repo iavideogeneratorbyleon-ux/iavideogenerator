@@ -1,204 +1,228 @@
+//WizardStep1
 import { useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
-import { getPlanWizardPolicy, type PlanTier } from './wizardPlanConfig';
-import { type WizardInputMode } from './wizardStorage';
+import {
+  getOptionAccessState,
+  getPlanWizardPolicy,
+  type PlanTier,
+  type PresetCategoryDefinition,
+  type WizardInputMode,
+} from './wizardPlanConfig';
 import styles from './WizardStep1.module.css';
 
 interface WizardStep1Props {
   mode: WizardInputMode;
   prompt: string;
-  planTier?: PlanTier;
+  categoryId: string;
+  categories: PresetCategoryDefinition[];
+  planTier: PlanTier;
   onModeChange: (mode: WizardInputMode) => void;
-  onPromptChange: (value: string) => void;
+  onPromptChange: (prompt: string) => void;
+  onSelectCategory: (categoryId: string) => void;
   onLockedScriptMode?: () => void;
 }
 
-interface PromptSuggestion {
-  id: string;
-  tag: { es: string; en: string };
-  ideaText: { es: string; en: string };
-  scriptText: { es: string; en: string };
-}
-
-const PROMPT_SUGGESTIONS: PromptSuggestion[] = [
+const SAMPLE_IDEAS: Array<{
+  en: string;
+  es: string;
+  promptEn: string;
+  promptEs: string;
+}> = [
   {
-    id: 'history',
-    tag: { es: 'Historia breve', en: 'Quick history' },
-    ideaText: {
-      es: 'Crea un video corto sobre por qué la flor de cempasúchil simboliza luz y memoria en la cultura mexicana.',
-      en: 'Create a short video on why the marigold symbolizes light and memory in Mexican culture.',
-    },
-    scriptText: {
-      es: 'Durante siglos, el tono dorado del cempasúchil ha guiado historias de memoria y luz. Hoy ese mismo contraste inspira creaciones visuales con IA en segundos.',
-      en: 'For centuries, golden marigold tones have carried stories of memory and light. Today that same contrast inspires AI visual creation in seconds.',
-    },
+    en: 'Space & Black Holes',
+    es: 'Espacio y Agujeros Negros',
+    promptEn:
+      'Explain how event horizons and gravity bend light around a black hole in clear, engaging steps.',
+    promptEs:
+      'Explica de forma clara cómo el horizonte de sucesos y la gravedad desvían la luz cerca de un agujero negro.',
   },
   {
-    id: 'tech',
-    tag: { es: 'Tech en 30s', en: 'Tech in 30s' },
-    ideaText: {
-      es: 'Explica de forma visual y sencilla cómo funcionan los modelos de lenguaje y generación de video en el día a día.',
-      en: 'Explain simply and visually how language models and video generation work in everyday workflows.',
-    },
-    scriptText: {
-      es: 'Pasar de una idea suelta a una pieza audiovisual lista para publicar ya no requiere semanas de edición. Solo define el mensaje, el ritmo y el estilo.',
-      en: 'Going from a rough idea to a ready-to-publish video no longer takes weeks of editing. Just set the message, pacing, and visual style.',
-    },
+    en: 'Smart Habits',
+    es: 'Hábitos Inteligentes',
+    promptEn:
+      'Share three practical daily habits that improve focus and energy without burnout.',
+    promptEs:
+      'Comparte tres hábitos diarios prácticos para mejorar el enfoque y la energía sin agotarte.',
   },
   {
-    id: 'storytelling',
-    tag: { es: 'Storytelling', en: 'Storytelling' },
-    ideaText: {
-      es: 'Relato motivacional sobre dar el primer paso en un proyecto creativo a pesar de la incertidumbre.',
-      en: 'Motivational story about taking the first step on a creative project despite uncertainty.',
-    },
-    scriptText: {
-      es: 'Cada gran proyecto empieza con un borrador imperfecto. No esperes a tenerlo todo resuelto: da el primer paso y refina en el camino.',
-      en: 'Every major project starts with an imperfect draft. Do not wait until everything is solved—take the first step and refine along the way.',
-    },
+    en: 'History Snapshot',
+    es: 'Crónica Histórica',
+    promptEn:
+      'Tell the story of an overlooked invention that quietly transformed everyday life.',
+    promptEs:
+      'Cuenta la historia de un invento poco conocido que transformó la vida cotidiana.',
   },
 ];
+
+function CategoryCardImage({
+  categoryId,
+  label,
+}: {
+  categoryId: string;
+  label: string;
+}) {
+  const [hidden, setHidden] = useState(false);
+  if (hidden) return null;
+
+  return (
+    <img
+      src={`/images/wizard/categories/${categoryId}.png`}
+      alt={label}
+      loading="lazy"
+      onError={() => setHidden(true)}
+      className={styles.cardImage}
+    />
+  );
+}
 
 function WizardStep1({
   mode,
   prompt,
-  planTier = 'free_trial',
+  categoryId,
+  categories,
+  planTier,
   onModeChange,
   onPromptChange,
+  onSelectCategory,
   onLockedScriptMode,
 }: WizardStep1Props) {
-  const { t, language } = useTranslation();
+  const { language } = useTranslation();
   const isSpanish = language === 'es';
   const lang = isSpanish ? 'es' : 'en';
   const policy = getPlanWizardPolicy(planTier);
-  const isScriptLocked = !policy.allowCustomScript;
-  const [videoLoadFailed, setVideoLoadFailed] = useState(false);
 
-  const handleSelectScript = () => {
-    if (isScriptLocked) {
+  const handleScriptClick = () => {
+    if (!policy.allowCustomScript) {
       onLockedScriptMode?.();
       return;
     }
-    onModeChange('script');
-  };
-
-  const handleApplySuggestion = (item: PromptSuggestion) => {
-    const nextText = mode === 'script' ? item.scriptText[lang] : item.ideaText[lang];
-    onPromptChange(nextText);
+    onModeChange('custom_script');
   };
 
   return (
-    <div className={styles.stepLayout}>
-      <div className={styles.mainColumn}>
-        <div className={styles.headerBlock}>
-          <h3 className={styles.stepTitle}>
+    <div className={styles.stepStack}>
+      <div className={styles.headerRow}>
+        <div>
+          <h2 className={styles.stepTitle}>
             {isSpanish
-              ? '1. Define tu idea o guion inicial'
-              : '1. Define your starting idea or script'}
-          </h3>
-          <p className={styles.stepHint}>
+              ? '1. Idea o Guion y Categoría Narrativa'
+              : '1. Idea or Script & Narrative Category'}
+          </h2>
+          <p className={styles.stepSubtitle}>
             {isSpanish
-              ? 'Empieza con una idea rápida, elige una sugerencia o pega tu guion.'
-              : 'Start with a quick idea, pick a suggestion, or paste your script.'}
+              ? 'Escribe tu concepto o guion y elige visualmente la categoría.'
+              : 'Write your concept or script and visually pick the category.'}
           </p>
         </div>
 
-        <div className={styles.modeGroup} role="group" aria-label="Input mode">
+        <div
+          className={styles.modeToggleGroup}
+          role="group"
+          aria-label={isSpanish ? 'Modo de entrada' : 'Input mode'}
+        >
           <button
             type="button"
             onClick={() => onModeChange('idea')}
-            className={`${styles.modeButton} ${
-              mode === 'idea' ? styles.modeButtonActive : ''
+            className={`${styles.modeBtn} ${
+              mode === 'idea' ? styles.modeBtnActive : ''
             }`}
           >
-            {t.studioLite.modeIdea}
+            {isSpanish ? 'Idea rápida' : 'Quick Idea'}
           </button>
+
           <button
             type="button"
-            aria-disabled={isScriptLocked}
-            onClick={handleSelectScript}
-            className={`${styles.modeButton} ${
-              mode === 'script' ? styles.modeButtonActive : ''
-            }`}
+            onClick={handleScriptClick}
+            aria-disabled={!policy.allowCustomScript}
+            className={`${styles.modeBtn} ${
+              mode === 'custom_script' ? styles.modeBtnActive : ''
+            } ${!policy.allowCustomScript ? styles.modeBtnLocked : ''}`}
           >
-            {t.studioLite.modeScript}
-            {isScriptLocked ? ' (Plan+)' : ''}
+            {isSpanish ? 'Guion propio' : 'Custom Script'}{' '}
+            {!policy.allowCustomScript ? '🔒' : ''}
           </button>
-        </div>
-
-        <div className={styles.editorBlock}>
-          <label htmlFor="wizard-step1-prompt" className={styles.fieldLabel}>
-            {mode === 'idea'
-              ? t.studioLite.promptPlaceholderIdea
-              : t.studioLite.promptPlaceholderScript}
-          </label>
-          <textarea
-            id="wizard-step1-prompt"
-            value={prompt}
-            onChange={(e) => onPromptChange(e.target.value)}
-            placeholder={
-              mode === 'idea'
-                ? t.studioLite.promptPlaceholderIdea
-                : t.studioLite.promptPlaceholderScript
-            }
-            className={styles.promptInput}
-          />
-        </div>
-
-        <div className={styles.suggestionsBlock}>
-          <span className={styles.suggestionsLabel}>
-            {isSpanish ? 'Ideas rápidas:' : 'Quick ideas:'}
-          </span>
-          <div className={styles.chipsRow}>
-            {PROMPT_SUGGESTIONS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleApplySuggestion(item)}
-                className={styles.suggestionChip}
-                title={mode === 'script' ? item.scriptText[lang] : item.ideaText[lang]}
-              >
-                + {item.tag[lang]}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
-      <aside
-        className={styles.showcasePanel}
-        aria-label={isSpanish ? 'Muestra visual de Cempa.ai' : 'Cempa.ai visual showcase'}
-      >
-        <div className={styles.showcaseFrame}>
-          {!videoLoadFailed ? (
-            <video
-              className={styles.showcaseVideo}
-              src="/studio-lite-sample.mp4"
-              autoPlay
-              muted
-              loop
-              playsInline
-              onError={() => setVideoLoadFailed(true)}
-            />
-          ) : (
-            <div className={styles.ambientFallback} aria-hidden="true">
-              <div className={styles.ambientOrb} />
-              <span className={styles.ambientTag}>CEMPA.AI · STUDIO LITE</span>
-            </div>
-          )}
+      <div className={styles.inputSection}>
+        <textarea
+          value={prompt}
+          onChange={(e) => onPromptChange(e.target.value)}
+          placeholder={
+            mode === 'custom_script'
+              ? isSpanish
+                ? 'Pega o escribe aquí tu guion listo para narrar...'
+                : 'Paste or write your ready-to-narrate script here...'
+              : isSpanish
+              ? 'Ej. Explica cómo funcionan los agujeros negros en un tono claro y visual...'
+              : 'E.g. Explain how black holes work in a clear, engaging tone...'
+          }
+          className={styles.promptTextarea}
+        />
+
+        <div className={styles.samplesRow}>
+          <span className={styles.samplesLabel}>
+            {isSpanish ? 'Ideas rápidas:' : 'Quick ideas:'}
+          </span>
+          {SAMPLE_IDEAS.map((sample) => (
+            <button
+              key={sample.en}
+              type="button"
+              onClick={() =>
+                onPromptChange(isSpanish ? sample.promptEs : sample.promptEn)
+              }
+              className={styles.sampleChip}
+            >
+              {isSpanish ? sample.es : sample.en}
+            </button>
+          ))}
         </div>
-        <div className={styles.showcaseCaption}>
-          <span className={styles.showcaseBadge}>9:16 SAMPLE</span>
-          <p className={styles.showcaseText}>
-            {isSpanish
-              ? 'De una idea o guion a piezas verticales listas para publicar.'
-              : 'From idea or script to vertical videos ready to publish.'}
-          </p>
+      </div>
+
+      <div className={styles.categorySection}>
+        <h3 className={styles.sectionHeading}>
+          {isSpanish ? 'Categoría de preset' : 'Preset category'}
+        </h3>
+
+        <div className={styles.categoryGrid}>
+          {categories.map((cat) => {
+            const access = getOptionAccessState(
+              policy.categories,
+              cat.id,
+              cat.isPaidOnly
+            );
+            const isSelected = categoryId === cat.id;
+
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                disabled={!access.enabled}
+                onClick={() => onSelectCategory(cat.id)}
+                className={`${styles.categoryCard} ${
+                  isSelected ? styles.categoryCardSelected : ''
+                } ${access.locked ? styles.categoryCardLocked : ''}`}
+              >
+                <CategoryCardImage
+                  categoryId={cat.id}
+                  label={cat.label[lang]}
+                />
+                <div className={styles.cardTopRow}>
+                  <span className={styles.cardTitle}>
+                    {access.locked ? '🔒 ' : ''}
+                    {cat.label[lang]}
+                  </span>
+                  <span className={styles.cardBadge}>{cat.badge[lang]}</span>
+                </div>
+                <p className={styles.cardDesc}>{cat.description[lang]}</p>
+              </button>
+            );
+          })}
         </div>
-      </aside>
+      </div>
     </div>
   );
 }
 
-export { WizardStep1, type WizardStep1Props };
+export { WizardStep1 };
 export default WizardStep1;
