@@ -712,7 +712,7 @@ function sanitizeDraftForPolicy(
     ? mappedStyle
     : policy.defaultStyleFormatId;
 
-  // 5. Estructura de narración y hook personalizado
+  // 5. Estructura de narración y hook/CTA personalizados
   const nextNarrationMode: WizardNarrationMode =
     draft.narrationMode &&
     policy.allowedNarrationModes.includes(draft.narrationMode)
@@ -725,6 +725,10 @@ function sanitizeDraftForPolicy(
   const nextCustomNarrationHook =
     nextNarrationMode === "custom" && maxHookLen > 0
       ? String(draft.customNarrationHook || "").slice(0, maxHookLen)
+      : "";
+  const nextCustomOutroCta =
+    nextNarrationMode === "custom" && maxHookLen > 0
+      ? String(draft.customOutroCta || "").slice(0, maxHookLen)
       : "";
 
   // 6. Aspect ratio, duración, resolución y voz
@@ -783,6 +787,7 @@ function sanitizeDraftForPolicy(
     visualFormatId: nextVisualFormatId,
     narrationMode: nextNarrationMode,
     customNarrationHook: nextCustomNarrationHook,
+    customOutroCta: nextCustomOutroCta,
     aspectRatio: nextAspectRatio,
     durationSec: nextDurationSec,
     resolution: nextResolution,
@@ -1005,6 +1010,10 @@ function StudioLiteWorkspaceWizard({
         resolvedNarrationMode === "custom"
           ? String(draftToRun.customNarrationHook || "").trim()
           : "";
+      const trimmedCustomOutroCta =
+        resolvedNarrationMode === "custom"
+          ? String(draftToRun.customOutroCta || "").trim()
+          : "";
 
       try {
         const token = localStorage.getItem("cempa_token");
@@ -1043,6 +1052,7 @@ function StudioLiteWorkspaceWizard({
           styleFormat: draftToRun.visualFormatId,
           narrationMode: resolvedNarrationMode,
           customNarrationHook: trimmedCustomHook,
+          customOutroCta: trimmedCustomOutroCta,
           mediaMode: resolvedMediaMode,
           includeNativeAudio,
           aspectRatio: draftToRun.aspectRatio,
@@ -1066,6 +1076,7 @@ function StudioLiteWorkspaceWizard({
             presetVariant: draftToRun.presetVariant,
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
+            customOutroCta: trimmedCustomOutroCta,
             targetDurationSeconds: draftToRun.durationSec,
             language: lang,
             mediaMode: resolvedMediaMode,
@@ -1088,6 +1099,7 @@ function StudioLiteWorkspaceWizard({
             visualStyle: draftToRun.visualFormatId,
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
+            customOutroCta: trimmedCustomOutroCta,
             language: lang,
           },
           videoConfig: {
@@ -1098,6 +1110,7 @@ function StudioLiteWorkspaceWizard({
             styleFormat: draftToRun.visualFormatId,
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
+            customOutroCta: trimmedCustomOutroCta,
             mediaMode: resolvedMediaMode,
             includeNativeAudio,
             mediaGeneration: {
@@ -1436,6 +1449,7 @@ function StudioLiteWorkspaceWizard({
               <WizardStep3
                 narrationMode={wizardState.draft.narrationMode}
                 customNarrationHook={wizardState.draft.customNarrationHook}
+                customOutroCta={wizardState.draft.customOutroCta}
                 aspectRatio={wizardState.draft.aspectRatio}
                 durationSec={wizardState.draft.durationSec}
                 planTier={normalizedPlan}
@@ -1444,6 +1458,9 @@ function StudioLiteWorkspaceWizard({
                 }
                 onCustomNarrationHookChange={(customNarrationHook) =>
                   updateDraft((prev) => ({ ...prev, customNarrationHook }))
+                }
+                onCustomOutroCtaChange={(customOutroCta) =>
+                  updateDraft((prev) => ({ ...prev, customOutroCta }))
                 }
                 onAspectRatioChange={(aspectRatio) =>
                   updateDraft((prev) => ({ ...prev, aspectRatio }))

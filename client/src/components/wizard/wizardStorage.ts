@@ -27,6 +27,7 @@ export interface StudioLiteDraft {
   visualFormatId: string;
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
+  customOutroCta: string;
   aspectRatio: WizardAspectRatio;
   voice: string;
   durationSec: number;
@@ -53,6 +54,7 @@ export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   visualFormatId: 'minimalist_flat',
   narrationMode: 'hook_and_cta',
   customNarrationHook: '',
+  customOutroCta: '',
   aspectRatio: '9:16',
   voice: 'en_voice_1',
   durationSec: 30,
@@ -125,6 +127,10 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
       customNarrationHook:
         typeof parsed.draft?.customNarrationHook === 'string'
           ? parsed.draft.customNarrationHook
+          : '',
+      customOutroCta:
+        typeof parsed.draft?.customOutroCta === 'string'
+          ? parsed.draft.customOutroCta
           : '',
       currentStep: (parsed.draft?.currentStep as WizardStepNumber) || 1,
       prompt:

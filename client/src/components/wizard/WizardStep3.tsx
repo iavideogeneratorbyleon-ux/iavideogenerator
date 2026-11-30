@@ -14,12 +14,14 @@ import styles from './WizardStep3.module.css';
 interface WizardStep3Props {
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
+  customOutroCta: string;
   aspectRatio: WizardAspectRatio;
   durationSec: number;
   planTier: PlanTier;
   mediaMode?: WizardMediaMode;
   onNarrationModeChange: (mode: WizardNarrationMode) => void;
   onCustomNarrationHookChange: (hook: string) => void;
+  onCustomOutroCtaChange: (cta: string) => void;
   onAspectRatioChange: (ratio: WizardAspectRatio) => void;
   onDurationChange: (duration: AllowedDurationSec) => void;
   onMediaModeChange?: (mode: WizardMediaMode) => void;
@@ -55,10 +57,10 @@ const NARRATION_OPTIONS: Array<{
   {
     id: 'custom',
     badge: { en: 'Plan+', es: 'Plan+' },
-    label: { en: 'Custom Hook / Direction', es: 'Gancho / Dirección Custom' },
+    label: { en: 'Custom Hook / Outro CTA', es: 'Gancho / Outro CTA Custom' },
     description: {
-      en: 'Specify your own opening hook or framing note within your plan character limit.',
-      es: 'Define tu propia apertura o enfoque inicial según el límite de tu plan.',
+      en: 'Specify your own opening hook and closing call to action within your plan character limit.',
+      es: 'Define tu propia apertura y llamado a la acción final según el límite de tu plan.',
     },
   },
 ];
@@ -116,12 +118,14 @@ const ASPECT_RATIOS: WizardAspectRatio[] = ['9:16', '1:1', '16:9'];
 function WizardStep3({
   narrationMode,
   customNarrationHook,
+  customOutroCta,
   aspectRatio,
   durationSec,
   planTier,
   mediaMode,
   onNarrationModeChange,
   onCustomNarrationHookChange,
+  onCustomOutroCtaChange,
   onAspectRatioChange,
   onDurationChange,
   onMediaModeChange,
@@ -203,8 +207,8 @@ function WizardStep3({
             <div className={styles.customHookMeta}>
               <span>
                 {isSpanish
-                  ? 'Apertura o instrucción personalizada:'
-                  : 'Custom opening hook or note:'}
+                  ? 'Apertura o instrucción personalizada (Intro Hook):'
+                  : 'Custom opening hook or note (Intro Hook):'}
               </span>
               <span className={styles.hookCounter}>
                 {customNarrationHook.length} / {policy.maxCustomHookLength}
@@ -219,6 +223,29 @@ function WizardStep3({
                 isSpanish
                   ? 'Ej. Empieza con una pregunta intrigante sobre el espacio...'
                   : 'E.g. Start with an intriguing question about space...'
+              }
+              className={styles.customHookInput}
+            />
+
+            <div className={styles.customHookMeta}>
+              <span>
+                {isSpanish
+                  ? 'Cierre o llamado a la acción personalizado (Outro CTA):'
+                  : 'Custom closing call to action (Outro CTA):'}
+              </span>
+              <span className={styles.hookCounter}>
+                {customOutroCta.length} / {policy.maxCustomHookLength}
+              </span>
+            </div>
+            <input
+              type="text"
+              maxLength={policy.maxCustomHookLength}
+              value={customOutroCta}
+              onChange={(e) => onCustomOutroCtaChange(e.target.value)}
+              placeholder={
+                isSpanish
+                  ? 'Ej. Guarda este video o visita nuestro enlace...'
+                  : 'E.g. Save this video or visit our link...'
               }
               className={styles.customHookInput}
             />
