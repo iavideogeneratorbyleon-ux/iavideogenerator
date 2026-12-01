@@ -477,6 +477,7 @@ async function generateStructuredScript(rawPayload) {
   const masterPayload =
     rawPayload?.payload || rawPayload?.data || rawPayload || {};
   const { meta = {}, userInputs = {}, orchestration = {} } = masterPayload;
+  const settings = masterPayload?.settings || rawPayload?.settings || {};
   const resolvedParams =
     masterPayload.resolvedParams || resolvePipelineParameters(masterPayload);
 
@@ -564,7 +565,24 @@ async function generateStructuredScript(rawPayload) {
   const formatCfg = resolvedParams.format || null;
   const visualFormatCfg = resolvedParams.visualFormat || null;
   const visualStyle = resolveVisualStyle(meta, userInputs, visualFormatCfg);
-  const mediaModeCfg = visualFormatCfg?.mediaMode || null;
+
+  const explicitMediaMode =
+    settings.mediaMode ||
+    masterPayload?.videoConfig?.mediaMode ||
+    userInputs.mediaMode ||
+    meta.mediaMode ||
+    null;
+
+  const effectiveMediaModeKey =
+    explicitMediaMode ||
+    visualFormatCfg?.mediaMode?.key ||
+    LLM_DEFAULTS.defaultMediaMode;
+
+  const mediaModeCfg = {
+    ...(visualFormatCfg?.mediaMode || {}),
+    key: effectiveMediaModeKey
+  };
+
   const sfxDirective = resolvedParams.voiceAndScript?.sfxDirective || {
     enabled: false,
     maxCuesPerVideo: 0,
@@ -630,17 +648,33 @@ async function generateStructuredScript(rawPayload) {
     resolvedParams?.voiceAndScript?.narration ||
     null;
 
-  const openingMode = narrationCfg?.opening?.mode || 'narration';
-  const openingText =
-    openingMode === 'custom'
-      ? String(narrationCfg?.opening?.text || userInputs.hook || '').trim()
-      : '';
+  const rawCustomHook =
+    narrationCfg?.opening?.text ??
+    narrationCfg?.customNarrationHook ??
+    userInputs.customNarrationHook ??
+    userInputs.introHookText ??
+    userInputs.hook ??
+    '';
 
-  const closingMode = narrationCfg?.closing?.mode || 'narration';
+  const rawCustomCta =
+    narrationCfg?.closing?.text ??
+    narrationCfg?.customOutroCta ??
+    userInputs.customOutroCta ??
+    userInputs.outroText ??
+    userInputs.cta ??
+    '';
+
+  const openingMode =
+    narrationCfg?.opening?.mode ||
+    (String(rawCustomHook).trim() ? 'custom' : 'narration');
+  const openingText =
+    openingMode === 'custom' ? stripAudioTags(rawCustomHook) : '';
+
+  const closingMode =
+    narrationCfg?.closing?.mode ||
+    (String(rawCustomCta).trim() ? 'custom' : 'narration');
   const closingText =
-    closingMode === 'custom'
-      ? String(narrationCfg?.closing?.text || userInputs.cta || '').trim()
-      : '';
+    closingMode === 'custom' ? stripAudioTags(rawCustomCta) : '';
 
   const systemInstruction = `You are an expert short-form video director for Cempai.ai.
 MANDATORY RULES:
@@ -651,20 +685,20 @@ MANDATORY RULES:
      openingMode === 'none'
        ? 'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".'
        : openingMode === 'custom' && openingText
-         ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening text ("${openingText}") without altering its meaning.`
+         ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening hook ("${openingText}") without altering its meaning.`
          : `OPENING (${openingMode.toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`
    }
    - ${
      closingMode === 'none'
        ? 'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".'
        : closingMode === 'custom' && closingText
-         ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing text ("${closingText}") without altering its meaning.`
+         ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing CTA ("${closingText}") without altering its meaning.`
          : `CLOSING (${closingMode.toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`
    }
    - Tag every middle scene with "role": "body".
 4. FORMAT, VISUAL & CHARACTER CONSISTENCY:
    - Target aspect ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''}
-   - Visual media mode: "${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear motion/action/camera movement in "visualPrompt"; when "static_image", focus on a strong composition ready for subtle camera motion.
+   - Visual media mode: "${effectiveMediaModeKey}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear, silent camera or subject motion in "visualPrompt" (no audio or sound cues); when "static_image", focus on a strong composition ready for subtle silent camera motion.
    - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${
      visualStyle
        ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${
@@ -720,7 +754,7 @@ Generate the structured video script using these inputs:
 - Tone: ${scriptTone}
 - Preset Style: ${presetKey}${presetVariant ? ` (Variant: ${presetVariant})` : ''}
 - Aspect Ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}
-- Visual Media Mode: ${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}
+- Visual Media Mode: ${effectiveMediaModeKey}
 - Visual Style Override: ${visualStyle ? visualStyle.key : 'preset_default'}
 - SFX Enabled: ${sfxDirective.enabled} (Max Cues: ${sfxDirective.maxCuesPerVideo})
 - Voice Model ID: ${resolvedVoiceModelId}
@@ -733,15 +767,15 @@ ${
   openingMode === 'none'
     ? '- Opening hook: NONE (do not generate an intro hook; dive straight into the topic in Scene 1).'
     : openingMode === 'custom' && openingText
-      ? `- User-provided opening line (CUSTOM): ${openingText}`
+      ? `- User-provided opening hook (CUSTOM): ${openingText}`
       : `- Opening hook (${openingMode}): Let Gemini AI write a natural opening line in ${languageLabel} matching mode "${openingMode}".`
 }
 ${
   closingMode === 'none'
-    ? '- Closing line (CTA): NONE (do not generate a CTA or sign-off; end directly on the final point).'
+    ? '- Closing CTA: NONE (do not generate a CTA or sign-off; end directly on the final point).'
     : closingMode === 'custom' && closingText
-      ? `- User-provided closing line (CUSTOM): ${closingText}`
-      : `- Closing line (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
+      ? `- User-provided closing CTA (CUSTOM): ${closingText}`
+      : `- Closing CTA (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
 }
 - Target Duration Seconds: ${planConfig.targetDurationSeconds}
 - Ending Buffer Seconds: ${endingBufferSeconds}
@@ -750,7 +784,7 @@ ${
 
   try {
     console.log(
-      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Ratio: [${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}] | MediaMode: [${mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s`
+      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Ratio: [${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}] | MediaMode: [${effectiveMediaModeKey}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s`
     );
 
     const response = await aiClient.models.generateContent({
@@ -900,22 +934,36 @@ ${
         resolvedRole = 'body';
       }
 
-      const resolvedMediaType = resolveSceneMediaType(
-        mediaModeCfg || {},
-        resolvedRole,
-        scene.mediaType || null
-      );
+      const resolvedMediaType =
+        effectiveMediaModeKey === 'video_clip' ||
+        effectiveMediaModeKey === 'short_video_clips'
+          ? 'video_clip'
+          : resolveSceneMediaType(
+              mediaModeCfg,
+              resolvedRole,
+              scene.mediaType || null
+            );
 
-      const cleanVoiceoverText = stripAudioTags(
+      let cleanVoiceoverText = stripAudioTags(
         scene.voiceoverText || scene.spokenText || ''
       );
+
+      if (isFirstScene && openingMode === 'custom' && openingText) {
+        cleanVoiceoverText = openingText;
+      }
+      if (isLastScene && closingMode === 'custom' && closingText) {
+        cleanVoiceoverText = closingText;
+      }
+
       const normalizedDirection = normalizeVoiceDirection(
         scene.voiceDirection,
         resolvedRole
       );
       const rawSpokenCandidate = String(scene.spokenText || '').trim();
       const finalSpokenText = supportsTags
-        ? rawSpokenCandidate
+        ? rawSpokenCandidate &&
+          !(isFirstScene && openingMode === 'custom' && openingText) &&
+          !(isLastScene && closingMode === 'custom' && closingText)
           ? alignSpokenToVoiceover(cleanVoiceoverText, rawSpokenCandidate)
           : buildFallbackSpokenText({
               cleanText: cleanVoiceoverText,
@@ -983,6 +1031,31 @@ ${
     structuredScript.totalDurationSeconds = Number(cursorSec.toFixed(2));
     structuredScript.endingBufferSeconds = endingBufferSeconds;
 
+    if (openingMode === 'none') {
+      structuredScript.hook = {
+        text: '',
+        durationSeconds: 0
+      };
+    } else if (openingMode === 'custom' && openingText) {
+      structuredScript.hook = {
+        text: openingText,
+        durationSeconds: Number(validatedScenes[0]?.durationSeconds || 4)
+      };
+    }
+
+    if (closingMode === 'none') {
+      structuredScript.cta = {
+        text: '',
+        durationSeconds: 0
+      };
+    } else if (closingMode === 'custom' && closingText) {
+      const lastScene = validatedScenes[validatedScenes.length - 1];
+      structuredScript.cta = {
+        text: closingText,
+        durationSeconds: Number(lastScene?.durationSeconds || 4)
+      };
+    }
+
     const enrichedScript = attachVisualConsistency(structuredScript, {
       visualStyle,
       format: formatCfg,
@@ -1002,7 +1075,7 @@ ${
         preset: presetKey,
         presetVariant,
         aspectRatio: formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio,
-        mediaMode: mediaModeCfg?.key || LLM_DEFAULTS.defaultMediaMode,
+        mediaMode: effectiveMediaModeKey,
         visualStyle: visualStyle?.key || null,
         sfxEnabled: sfxDirective.enabled,
         voiceModelId: resolvedVoiceModelId,

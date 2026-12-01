@@ -78,7 +78,11 @@ const PLAN_POLICIES = {
     defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 0,
     watermarkRequired: true,
-    allowedDurations: [30], allowCustomNarrationHooks: false, maxCustomHookLength: 0
+    allowedDurations: [30],
+    allowCustomNarrationHooks: false,
+    maxCustomHookLength: 0,
+    allowCustomOutroCta: false,
+    maxCustomOutroLength: 0
   },
   pay_per_video: {
     key: 'pay_per_video',
@@ -100,7 +104,11 @@ const PLAN_POLICIES = {
     defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 2,
     watermarkRequired: false,
-    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 150
+    allowedDurations: [30, 60, 90],
+    allowCustomNarrationHooks: true,
+    maxCustomHookLength: 150,
+    allowCustomOutroCta: true,
+    maxCustomOutroLength: 150
   },
   pro: {
     key: 'pro',
@@ -118,11 +126,15 @@ const PLAN_POLICIES = {
     defaultAspectRatio: '9:16',
     allowedResolutions: ['720p', '1080p'],
     defaultResolution: '1080p',
-    allowedMediaModes: ['static_only', 'motion_image'],
+    allowedMediaModes: ['static_only', 'motion_image', 'video_clip'],
     defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: 4,
     watermarkRequired: false,
-    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 220
+    allowedDurations: [30, 60, 90],
+    allowCustomNarrationHooks: true,
+    maxCustomHookLength: 220,
+    allowCustomOutroCta: true,
+    maxCustomOutroLength: 220
   },
   unlimited: {
     key: 'unlimited',
@@ -144,11 +156,13 @@ const PLAN_POLICIES = {
     defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: null,
     watermarkRequired: false,
-    allowedDurations: [30, 60, 90], allowCustomNarrationHooks: true, maxCustomHookLength: 220
+    allowedDurations: [30, 60, 90],
+    allowCustomNarrationHooks: true,
+    maxCustomHookLength: 220,
+    allowCustomOutroCta: true,
+    maxCustomOutroLength: 220
   }
 };
-
-
 
 // Centralized global configuration for all AI models across the pipeline.
 const AI_MODELS = {
@@ -195,8 +209,21 @@ const AI_MODELS = {
     fallbackModelId: process.env.GEMINI_MOTION_IMAGE_FALLBACK_MODEL || 'gemini-omni-1.2-flash',
     byPreset: {},
     byPlan: {}
+  },
+  videoClip: {
+    provider: 'google-gemini',
+    defaultModelId:
+      process.env.GEMINI_VIDEO_CLIP_MODEL ||
+      process.env.GEMINI_MOTION_IMAGE_MODEL ||
+      'gemini-omni-1.2-flash',
+    fallbackModelId:
+      process.env.GEMINI_VIDEO_CLIP_FALLBACK_MODEL ||
+      process.env.GEMINI_MOTION_IMAGE_FALLBACK_MODEL ||
+      'gemini-omni-1.2-flash',
+    includeNativeAudio: false,
+    byPreset: {},
+    byPlan: {}
   }
-
 };
 
 // Backward compatibility for existing code reading VOICE_MODEL_CONFIG directly
@@ -376,6 +403,7 @@ const TONE_ALIASES = {
   professional: 'direct',
   casual: 'storytelling'
 };
+
 // Merged 10 preset categories and sub-preset variants aligned with base presets
 const PRESET_CATEGORIES = {
   cinematographic: {
@@ -1023,7 +1051,6 @@ const PLAN_PRESET_POLICIES = {
   }
 };
 
-
 const PRESET_ALIASES = {
   tiktok: 'tiktok_viral',
   viral: 'tiktok_viral',
@@ -1361,7 +1388,6 @@ const VISUAL_STYLES = {
   }
 };
 
-
 // Optional fine-tuning overrides per voice when a specific voice needs adjustment for a preset
 const VOICE_PRESET_OVERRIDES = {
   // --- SPANISH (es) ---
@@ -1494,6 +1520,9 @@ const GLOBALS = {
   PRODUCTS,
   CREDIT_CONFIG,
   PLAN_POLICIES,
+  PLAN_PRESET_POLICIES,
+  CUSTOM_HOOK_MAX_LENGTH_BY_PLAN,
+  NARRATION_DEFAULTS,
   AI_MODELS,
   VOICE_MODEL_CONFIG,
   VOICE_CATALOG,
@@ -1533,6 +1562,8 @@ module.exports = {
   VOICE_PRESET_OVERRIDES,
   SAFETY_LIMITS,
   PLAN_PRESET_POLICIES,
+  CUSTOM_HOOK_MAX_LENGTH_BY_PLAN,
+  NARRATION_DEFAULTS,
   getStudioLiteVoices,
   resolveAiModelId,
   resolveVoiceModelId,

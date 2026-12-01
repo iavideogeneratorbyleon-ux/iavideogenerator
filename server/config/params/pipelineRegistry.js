@@ -29,7 +29,15 @@ const ALLOWED_MEDIA_MODES =
   Array.isArray(GLOBAL_PIPELINE.allowedMediaModes) &&
     GLOBAL_PIPELINE.allowedMediaModes.length > 0
     ? GLOBAL_PIPELINE.allowedMediaModes
-    : ['static_only', 'motion_image', 'motion_only', 'motion_images_only', 'hybrid_motion'];
+    : [
+      'static_only',
+      'motion_image',
+      'motion_only',
+      'motion_images_only',
+      'video_clip',
+      'short_video_clips',
+      'hybrid_motion'
+    ];
 
 const ALLOWED_SCENE_ROLES =
   Array.isArray(GLOBAL_PIPELINE.allowedSceneRoles) &&
@@ -222,10 +230,10 @@ function resolveResolution(
     : PIPELINE_REGISTRY_DEFAULTS.defaultResolution;
 }
 
-// In server/config/params/pipelineRegistry.js
 const MEDIA_MODE_ALIASES = {
-  motion_image: 'motion_only',
-  motion_images_only: 'motion_only',
+  motion_only: 'motion_image',
+  motion_images_only: 'motion_image',
+  short_video_clips: 'video_clip',
   hybrid_motion: 'mixed'
 };
 
@@ -234,20 +242,14 @@ function normalizeMediaModeToken(rawMode) {
   return MEDIA_MODE_ALIASES[token] || token;
 }
 
-function normalizeMediaModeToken(rawMode) {
-  const token = String(rawMode || '').trim().toLowerCase();
-  if (token === 'motion_only' || token === 'motion_images_only') {
-    return 'motion_image';
-  }
-  return token;
-}
-
 function resolveMediaMode(
   rawMediaMode,
   fallbackMode = PIPELINE_REGISTRY_DEFAULTS.fallbackMediaMode
 ) {
   const candidate = normalizeMediaModeToken(rawMediaMode);
-  const normalizedAllowed = ALLOWED_MEDIA_MODES.map(normalizeMediaModeToken);
+  const normalizedAllowed = Array.from(
+    new Set([...ALLOWED_MEDIA_MODES.map(normalizeMediaModeToken), 'video_clip'])
+  );
   if (normalizedAllowed.includes(candidate)) {
     return candidate;
   }
@@ -257,16 +259,16 @@ function resolveMediaMode(
     : normalizeMediaModeToken(PIPELINE_REGISTRY_DEFAULTS.fallbackMediaMode);
 }
 
-
 function resolveSceneMediaType(
   mediaModeOrObj = {},
   role = 'body',
   requestedMediaType = null
 ) {
-  const modeKey =
+  const rawModeKey =
     typeof mediaModeOrObj === 'string'
-      ? resolveMediaMode(mediaModeOrObj)
-      : resolveMediaMode(mediaModeOrObj?.key || mediaModeOrObj?.mediaMode);
+      ? mediaModeOrObj
+      : mediaModeOrObj?.key || mediaModeOrObj?.mediaMode || '';
+  const modeKey = resolveMediaMode(rawModeKey);
 
   const normalizedRole = ALLOWED_SCENE_ROLES.includes(
     String(role || '').toLowerCase()
@@ -278,20 +280,17 @@ function resolveSceneMediaType(
     .trim()
     .toLowerCase();
 
-  if (
-    modeKey === 'motion_image' ||
-    modeKey === 'motion_only' ||
-    modeKey === 'motion_images_only'
-  ) {
+  if (modeKey === 'video_clip') {
+    return 'video_clip';
+  }
+
+  if (modeKey === 'motion_image') {
     return 'motion_image';
   }
 
-  if (modeKey === 'motion_only' || modeKey === 'motion_images_only') {
-    return 'motion_image';
-  }
-
-  if (modeKey === 'mixed' || modeKey === 'hybrid_motion') {
+  if (modeKey === 'mixed') {
     if (
+      normalizedRequested === 'video_clip' ||
       normalizedRequested === 'static_image' ||
       normalizedRequested === 'motion_image'
     ) {
@@ -301,6 +300,8 @@ function resolveSceneMediaType(
       ? 'motion_image'
       : 'static_image';
   }
+
+  return 'static_image';
 }
 
 function resolvePipelineParameters(rawInput = {}, adminOverrides = {}) {
@@ -739,23 +740,19 @@ function resolvePlanConstrainedFormat(rawInput, overrides, plan) {
     .trim()
     .toLowerCase();
 
+  const normalizedRawMode = normalizeMediaModeToken(rawMediaMode);
   const mediaModeAllowed =
     plan.allowedMediaModes === 'all' ||
     !Array.isArray(plan.allowedMediaModes) ||
-    plan.allowedMediaModes.some((m) => {
-      const normM = String(m).toLowerCase();
-      const normR =
-        rawMediaMode === 'motion_image' ? 'motion_images_only' : rawMediaMode;
-      const normMAlt = normM === 'motion_image' ? 'motion_images_only' : normM;
-      return normM === rawMediaMode || normMAlt === normR;
-    });
+    plan.allowedMediaModes.some((m) => normalizeMediaModeToken(m) === normalizedRawMode);
 
   const maxMotion = Number(plan.maxMotionImagesPerVideo ?? 0);
   const mediaModeKey =
     mediaModeAllowed &&
       (plan.maxMotionImagesPerVideo === null ||
         maxMotion > 0 ||
-        rawMediaMode === fallbackMediaModeKey)
+        normalizedRawMode === 'video_clip' ||
+        normalizedRawMode === normalizeMediaModeToken(fallbackMediaModeKey))
       ? resolveMediaMode(rawMediaMode, plan.defaultMediaMode || fallbackMediaModeKey)
       : fallbackMediaModeKey;
 

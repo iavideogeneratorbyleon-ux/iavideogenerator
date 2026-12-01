@@ -516,7 +516,8 @@ async function applyBackgroundMusic(rawPayload) {
         ...masterPayload,
         music: {
           enabled: false,
-          applied: false
+          applied: false,
+          deferredUntilRender: false
         }
       }
     };
@@ -588,6 +589,7 @@ async function applyBackgroundMusic(rawPayload) {
 
   if (
     fs.existsSync(finalOutputPath) &&
+    fs.statSync(finalOutputPath).size > 0 &&
     fs.existsSync(inputVideoPath) &&
     path.resolve(inputVideoPath) !== path.resolve(finalOutputPath)
   ) {
@@ -602,6 +604,7 @@ async function applyBackgroundMusic(rawPayload) {
     music: {
       enabled: true,
       applied: true,
+      deferredUntilRender: false,
       userId: resolvedConfig.userId,
       preset: resolvedConfig.preset,
       trackKey: resolvedConfig.trackKey,

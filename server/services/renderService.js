@@ -1,3 +1,4 @@
+// services/renderService.js
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -77,6 +78,13 @@ function resolveSceneMediaTypeSafe(
         DEFAULT_PLAN_POLICY.defaultMediaMode ||
         'static_only';
 
+  if (
+    modeKey === 'short_video_clips' ||
+    modeKey === 'video_clip' ||
+    explicitSceneMedia === 'video_clip'
+  ) {
+    return 'video_clip';
+  }
   if (modeKey === 'static_only') {
     return 'static_image';
   }
@@ -361,7 +369,7 @@ function renderSubtitleWithCanvas({
 
     const bottomRatio = isPaidStyled
       ? (aspectRatio === '9:16' ? paidStyle.bottomRatio9x16 : paidStyle.bottomRatioDefault) ||
-      (aspectRatio === '9:16' ? 0.84 : 0.88)
+        (aspectRatio === '9:16' ? 0.84 : 0.88)
       : aspectRatio === '9:16'
         ? 0.84
         : 0.88;
@@ -681,7 +689,7 @@ function renderSubtitleSegmentPng({
 
   const bottomRatio = isPaidStyled
     ? (aspectRatio === '9:16' ? paidStyle.bottomRatio9x16 : paidStyle.bottomRatioDefault) ||
-    (aspectRatio === '9:16' ? 0.84 : 0.88)
+      (aspectRatio === '9:16' ? 0.84 : 0.88)
     : aspectRatio === '9:16'
       ? 0.84
       : 0.88;
@@ -926,6 +934,7 @@ function resolveRenderConfig(masterPayload = {}) {
     visualStyleConfig,
     mediaMode: resolvedVisualFormat?.mediaMode || {
       key:
+        settings.mediaMode ||
         payloadWithParams?.videoConfig?.mediaMode ||
         payloadWithParams?.userInputs?.mediaMode ||
         payloadWithParams?.meta?.mediaMode ||
@@ -1172,8 +1181,40 @@ function resolveSceneSfxFile(sfxCue, sfxDirective = {}) {
   return null;
 }
 
+function resolveClipCandidatePath(scene = {}, jobId = '') {
+  if (scene?.video?.filePath && fs.existsSync(scene.video.filePath)) {
+    return scene.video.filePath;
+  }
+
+  const relClip =
+    scene?.video?.clipUrl ||
+    scene?.video?.videoUrl ||
+    scene?.video?.url ||
+    scene?.clipUrl ||
+    null;
+
+  if (relClip) {
+    const resolvedFromRel = path.join(PUBLIC_DIR, String(relClip).replace(/^\/+/, ''));
+    if (fs.existsSync(resolvedFromRel)) {
+      return resolvedFromRel;
+    }
+  }
+
+  const sceneNum = scene?.sceneNumber;
+  if (jobId && sceneNum) {
+    for (const suffix of ['_clip.mp4', '_motion.mp4']) {
+      const candidate = path.join(VIDEO_OUTPUT_DIR, `${jobId}_scene_${sceneNum}${suffix}`);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  return null;
+}
+
 function runFfmpegClip({
-  imagePath,
+  imagePath = null,
   videoClipPath = null,
   audioPath,
   duration,
@@ -1189,9 +1230,11 @@ function runFfmpegClip({
     const usesPreRenderedClip = Boolean(videoClipPath && fs.existsSync(videoClipPath));
 
     if (usesPreRenderedClip) {
-      cmd.input(videoClipPath).inputOptions(['-stream_loop', '-1']);
-    } else {
+      cmd.input(videoClipPath).inputOptions(['-stream_loop', '-1', '-an']);
+    } else if (imagePath && fs.existsSync(imagePath)) {
       cmd.input(imagePath).inputOptions(['-loop', '1']);
+    } else {
+      return reject(new Error('No se encontró ni clip de video ni imagen base para renderizar la escena.'));
     }
 
     cmd.input(audioPath);
@@ -1289,7 +1332,7 @@ function runFfmpegClip({
 }
 
 async function renderSceneClip({
-  imagePath,
+  imagePath = null,
   videoClipPath = null,
   resolvedMediaType = null,
   audioPath,
@@ -1417,7 +1460,7 @@ async function renderSceneClip({
     const fallbackFilter = `fps=${renderConfig.fps},scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
     await runFfmpegClip({
       imagePath,
-      videoClipPath: null,
+      videoClipPath: usesPreRenderedClip ? videoClipPath : null,
       audioPath,
       duration,
       outputClipPath,
@@ -1516,48 +1559,49 @@ async function renderFinalVideo(rawPayload) {
       scene?.audio?.fileUrl ||
       scene?.audioUrl ||
       null;
-    const relClip =
-      scene?.video?.clipUrl ||
-      scene?.video?.videoUrl ||
-      scene?.video?.url ||
-      scene?.clipUrl ||
-      null;
 
-    if (!relImage || !relAudio) {
-      console.error('🔍 [Debug Escena Render]', {
-        sceneNumber: scene?.sceneNumber,
-        relImage,
-        relAudio,
-        visual: scene?.visual,
-        audio: scene?.audio
-      });
-      throw new Error(
-        `Faltan visual.imageUrl o audio.audioUrl en la escena ${scene?.sceneNumber}.`
-      );
-    }
-
-    const imagePath = path.join(PUBLIC_DIR, relImage.replace(/^\/+/, ''));
-    const audioPath = path.join(PUBLIC_DIR, relAudio.replace(/^\/+/, ''));
-    const clipCandidatePath = relClip
-      ? path.join(PUBLIC_DIR, String(relClip).replace(/^\/+/, ''))
-      : null;
-
-    if (!fs.existsSync(imagePath) || !fs.existsSync(audioPath)) {
-      throw new Error(
-        `No existen en disco los archivos de la escena ${scene.sceneNumber}: ${imagePath} o ${audioPath}`
-      );
-    }
+    const clipCandidatePath = resolveClipCandidatePath(scene, jobId);
 
     const resolvedMediaType = resolveSceneMediaTypeSafe(
       renderConfig.mediaMode || {},
       scene.role || 'body',
-      scene.mediaType || scene?.visual?.mediaType || null
+      scene.mediaType || scene?.video?.mediaType || scene?.visual?.mediaType || null
     );
+
+    const hasValidClipOnDisk = Boolean(clipCandidatePath && fs.existsSync(clipCandidatePath));
+    const imagePath = relImage
+      ? path.join(PUBLIC_DIR, String(relImage).replace(/^\/+/, ''))
+      : null;
+    const hasValidImageOnDisk = Boolean(imagePath && fs.existsSync(imagePath));
+    const audioPath = relAudio
+      ? path.join(PUBLIC_DIR, String(relAudio).replace(/^\/+/, ''))
+      : null;
+
+    if (!relAudio || (!hasValidClipOnDisk && !hasValidImageOnDisk)) {
+      console.error('🔍 [Debug Escena Render]', {
+        sceneNumber: scene?.sceneNumber,
+        resolvedMediaType,
+        relImage,
+        clipCandidatePath,
+        relAudio,
+        video: scene?.video,
+        visual: scene?.visual,
+        audio: scene?.audio
+      });
+      throw new Error(
+        `Faltan archivos visuales o audio en la escena ${scene?.sceneNumber} (audio: ${relAudio}, clip: ${clipCandidatePath}, imagen: ${relImage}).`
+      );
+    }
+
+    if (!fs.existsSync(audioPath)) {
+      throw new Error(
+        `No existe en disco el archivo de audio de la escena ${scene.sceneNumber}: ${audioPath}`
+      );
+    }
 
     const useClipInput =
       (resolvedMediaType === 'video_clip' || resolvedMediaType === 'motion_image') &&
-      clipCandidatePath &&
-      fs.existsSync(clipCandidatePath);
+      hasValidClipOnDisk;
 
     const sfxAsset = resolveSceneSfxFile(scene.sfxCue, renderConfig.sfxDirective);
 
@@ -1573,7 +1617,7 @@ async function renderFinalVideo(rawPayload) {
     preparedScenes.push({
       scene,
       isLastScene,
-      imagePath,
+      imagePath: hasValidImageOnDisk ? imagePath : null,
       videoClipPath: useClipInput ? clipCandidatePath : null,
       resolvedMediaType,
       audioPath,

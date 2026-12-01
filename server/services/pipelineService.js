@@ -44,6 +44,27 @@ const ALLOWED_ASPECT_RATIOS = new Set(
   )
 );
 
+const VIDEO_CLIP_MODES = new Set(['video_clip', 'short_video_clips']);
+
+function resolveEffectiveMediaMode({ rawInput = {}, jobSettings = {}, resolvedParams = {} } = {}) {
+  const candidates = [
+    rawInput?.mediaMode,
+    rawInput?.videoConfig?.mediaMode,
+    rawInput?.userInputs?.mediaMode,
+    rawInput?.meta?.mediaMode,
+    jobSettings?.mediaMode,
+    resolvedParams?.visualFormat?.mediaMode?.key
+  ];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && VIDEO_CLIP_MODES.has(candidate.trim())) {
+      return candidate.trim();
+    }
+  }
+
+  return jobSettings?.mediaMode || resolvedParams?.visualFormat?.mediaMode?.key || 'static_only';
+}
+
 function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
     return pipelineRegistry.resolvePipelineParameters(payload, adminOverrides);
@@ -112,6 +133,11 @@ function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
     userInputs: {
       ...(base.userInputs || {}),
       ...(base.contentPurpose !== undefined ? { contentPurpose: base.contentPurpose } : {}),
+      ...(base.narrationMode !== undefined ? { narrationMode: base.narrationMode } : {}),
+      ...(base.customNarrationHook !== undefined
+        ? { customNarrationHook: base.customNarrationHook }
+        : {}),
+      ...(base.customOutroCta !== undefined ? { customOutroCta: base.customOutroCta } : {}),
       ...(base.openingMode !== undefined ? { openingMode: base.openingMode } : {}),
       ...(base.closingMode !== undefined ? { closingMode: base.closingMode } : {}),
       ...(base.introHookText !== undefined ? { introHookText: base.introHookText } : {}),
@@ -334,16 +360,26 @@ async function runCompletePipeline(masterPayload = {}) {
   const planPolicy = resolvePlanPolicy(normalizedPlan);
 
   const {
-    settings: jobSettings,
+    settings: rawJobSettings,
     capabilities: jobCapabilities,
     diagnostics: jobDiagnostics
   } = buildJobSettings(rawInput, planPolicy);
 
+  const effectiveMediaMode = resolveEffectiveMediaMode({
+    rawInput,
+    jobSettings: rawJobSettings,
+    resolvedParams
+  });
+
+  const jobSettings = {
+    ...rawJobSettings,
+    mediaMode: effectiveMediaMode
+  };
+
   const normalizedPreset = jobSettings?.presetKey || resolvedParams?.preset?.key || 'default';
   const normalizedVisualStyle =
     jobSettings?.visualStyle || resolvedParams?.visualFormat?.style?.key || 'minimalist_flat';
-  const normalizedMediaMode =
-    jobSettings?.mediaMode || resolvedParams?.visualFormat?.mediaMode?.key || 'static_only';
+  const normalizedMediaMode = effectiveMediaMode;
 
   const resolvedAspectRatio = normalizeAspectRatio(
     jobSettings?.aspectRatio ||
@@ -375,6 +411,14 @@ async function runCompletePipeline(masterPayload = {}) {
     });
 
   const resolvedMotionModelId = String(
+    resolveAiModelId('videoClip', {
+      explicitModelId:
+        resolvedParams?.models?.videoClip ||
+        normalizedBase?.visualConfig?.videoClipModelId ||
+        null,
+      preset: normalizedPreset,
+      userPlan: normalizedPlan
+    }) ||
     resolveAiModelId('motion', {
       explicitModelId:
         resolvedParams?.models?.motion ||
@@ -384,7 +428,8 @@ async function runCompletePipeline(masterPayload = {}) {
         null,
       preset: normalizedPreset,
       userPlan: normalizedPlan
-    }) || ''
+    }) ||
+    ''
   )
     .trim()
     .replace(/^models\//, '');
@@ -392,6 +437,7 @@ async function runCompletePipeline(masterPayload = {}) {
   let currentPayload = {
     ...normalizedBase,
     aspectRatio: resolvedAspectRatio,
+    mediaMode: normalizedMediaMode,
     meta: {
       ...normalizedBase.meta,
       jobId,
@@ -410,8 +456,17 @@ async function runCompletePipeline(masterPayload = {}) {
       resolution: jobSettings.resolution,
       fps: jobSettings.fps,
       visualStyle: normalizedVisualStyle,
-      mediaMode: normalizedMediaMode
+      mediaMode: normalizedMediaMode,
+      includeNativeAudio: false
     },
+    ...(VIDEO_CLIP_MODES.has(normalizedMediaMode)
+      ? {
+        mediaGeneration: {
+          ...(normalizedBase.mediaGeneration || {}),
+          useShortVideoClipsService: true
+        }
+      }
+      : {}),
     voiceConfig: {
       ...(normalizedBase.voiceConfig || {}),
       modelId: defaultVoiceModelId
@@ -539,8 +594,8 @@ async function runCompletePipeline(masterPayload = {}) {
     mediaMode: jobSettings.mediaMode
   };
 
-  // 3. Paso Visual: Generar imágenes y movimiento
-  console.log(`3️⃣ Ejecutando Gemini (Generación de visuales y movimiento)...`);
+  // 3. Paso Visual: Generar imágenes, clips o movimiento silencioso
+  console.log(`3️⃣ Ejecutando Gemini (Generación de visuales y movimiento silencioso)...`);
   const visualStart = Date.now();
   currentPayload = mergePipelineStepResult(
     currentPayload,
@@ -552,6 +607,10 @@ async function runCompletePipeline(masterPayload = {}) {
     currentPayload?.llmDirective?.structuredScript?.scenes ||
     currentPayload?.scenes ||
     [];
+  const generatedClipsCount = visualScenes.filter(
+    (sc) => sc?.mediaType === 'video_clip' || sc?.mediaType === 'motion_image'
+  ).length;
+
   recordStepUsage(jobId, 'visual_generation', {
     provider: GLOBALS?.AI_MODELS?.image?.provider || 'google-gemini',
     model: currentPayload?.visual?.model || resolvedImageModelId,
@@ -560,7 +619,11 @@ async function runCompletePipeline(masterPayload = {}) {
   });
 
   const motionSummary = currentPayload?.visual?.motionUsageSummary;
-  const motionClipsCount = Number(currentPayload?.visual?.motionClipsGenerated || 0);
+  const motionClipsCount = Number(
+    currentPayload?.visual?.motionClipsGenerated ??
+    currentPayload?.visual?.videoClipsGenerated ??
+    generatedClipsCount
+  );
   if (motionClipsCount > 0 && motionSummary) {
     recordStepUsage(jobId, 'motion_generation', {
       provider: currentPayload?.visual?.motionMockUsed
@@ -593,7 +656,7 @@ async function runCompletePipeline(masterPayload = {}) {
     recordStepUsage(jobId, 'video_generation', {
       provider: currentPayload?.video?.provider || 'video-generator',
       model: currentPayload?.video?.model || 'default',
-      videoClipsGenerated: visualScenes.length,
+      videoClipsGenerated: motionClipsCount || visualScenes.length,
       latencyMs: Date.now() - videoGenStart
     });
   }
@@ -645,7 +708,7 @@ async function runCompletePipeline(masterPayload = {}) {
       jobSettings.resolution ||
       DEFAULT_PLAN_POLICY.defaultResolution ||
       '720p',
-    videoClipsGenerated: visualScenes.length,
+    videoClipsGenerated: motionClipsCount || visualScenes.length,
     renderDurationSeconds: estimatedRenderSeconds,
     latencyMs: Date.now() - renderStart,
     estimatedCostUsd: 0
@@ -821,6 +884,8 @@ async function runCompletePipeline(masterPayload = {}) {
       const clipAsset = sc?.video
         ? {
           ...sc.video,
+          includeNativeAudio: false,
+          nativeAudio: false,
           provider: sc.video.provider || motionProvider,
           model: sc.video.model || motionModel
         }
@@ -870,6 +935,10 @@ async function runCompletePipeline(masterPayload = {}) {
         jobUsage?.totalCostUsd ??
         0
       ) || 0;
+
+    const totalClipsGenerated = sceneAssets.filter(
+      (s) => s.mediaType === 'video_clip' || s.mediaType === 'motion_image' || Boolean(s.clip)
+    ).length;
 
     const nowIso = new Date().toISOString();
 
@@ -930,6 +999,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
       settings: {
         ...jobSettings,
+        mediaMode: currentPayload?.mediaMode || jobSettings?.mediaMode || 'static_only',
         aspectRatio: resolvedAspectRatio
       },
 
@@ -947,7 +1017,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
       metrics: {
         scenesCount: scenes.length,
-        motionClipsGenerated: Number(currentPayload?.visual?.motionClipsGenerated || 0),
+        motionClipsGenerated: totalClipsGenerated,
         musicApplied,
         usage: jobUsage || null
       },
@@ -975,7 +1045,9 @@ async function runCompletePipeline(masterPayload = {}) {
           provider: imageProvider,
           model: imageModel,
           motionProvider,
-          motionModel
+          motionModel,
+          includeNativeAudio: false,
+          nativeAudio: false
         },
         music: musicAsset,
         scenes: sceneAssets

@@ -12,6 +12,7 @@ const {
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { normalizeKey, retryWithBackoff } = require('../utils/sharedHelpers');
 const { generateMotionBatch } = require('./motionService');
+const { generateShortVideoClipsBatch } = require('./videoClipService');
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const IMAGE_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'images');
@@ -26,6 +27,10 @@ const DEFAULT_MOTION_MODEL =
   GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
   '';
+const DEFAULT_VIDEO_CLIP_MODEL =
+  GLOBALS?.AI_MODELS?.videoClip?.defaultModelId ||
+  process.env.GEMINI_VIDEO_CLIP_MODEL ||
+  DEFAULT_MOTION_MODEL;
 const DEFAULT_ASPECT_RATIO = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16';
 const DEFAULT_MEDIA_MODE = DEFAULT_PLAN_POLICY.defaultMediaMode || 'static_only';
 const DEFAULT_VISUAL_STYLE =
@@ -48,6 +53,10 @@ const ALLOWED_ASPECT_RATIOS = new Set(
     ])
   )
 );
+
+function isVideoClipModeKey(modeKey = '') {
+  return modeKey === 'video_clip' || modeKey === 'short_video_clips';
+}
 
 function resolveMimeType(filePath) {
   const ext = path.extname(filePath || '').toLowerCase();
@@ -90,6 +99,10 @@ function resolveSceneMediaTypeSafe(
     typeof mediaModeConfig === 'string'
       ? mediaModeConfig
       : mediaModeConfig?.key || mediaModeConfig?.mode || DEFAULT_MEDIA_MODE;
+
+  if (isVideoClipModeKey(modeKey) || explicitSceneMedia === 'video_clip') {
+    return 'video_clip';
+  }
 
   if (modeKey === 'static_only') {
     return 'static_image';
@@ -139,10 +152,14 @@ function applyPlanMotionBudgetSafe(
   }
 
   const list = Array.isArray(scenes) ? scenes : [];
-  if (mediaModeKey === 'static_only') {
+  if (mediaModeKey === 'static_only' || isVideoClipModeKey(mediaModeKey)) {
     return list.map((sc) => ({
       ...sc,
-      mediaType: sc.mediaType === 'motion_image' ? 'static_image' : sc.mediaType
+      mediaType: isVideoClipModeKey(mediaModeKey)
+        ? 'video_clip'
+        : sc.mediaType === 'motion_image'
+          ? 'static_image'
+          : sc.mediaType
     }));
   }
 
@@ -275,12 +292,16 @@ function buildSceneImagePrompt(
     scene?.visualPrompt || scene?.imagePrompt || ''
   ).trim();
 
+  const fullBleedGuard =
+    'full-bleed edge-to-edge artwork filling 100% of the canvas with zero white bars, zero letterbox margins, zero blank strips, and zero borders';
+
   if (compactRetry) {
     return [
       styleModifier || stylePrefix,
       bibleSummary ? `Identity: ${bibleSummary}` : '',
       sceneCharSpec ? `Outfit & hair: ${sceneCharSpec}` : '',
       sceneAction || `Scene ${scene?.sceneNumber || ''}`,
+      fullBleedGuard,
       'no text, no words, no captions'
     ]
       .filter(Boolean)
@@ -317,11 +338,11 @@ function buildSceneImagePrompt(
 
   if (mediaType === 'motion_image') {
     parts.push(
-      'Composition ready for smooth subtle camera motion or parallax while keeping key subjects intact'
+      'Composition ready for smooth silent camera motion or parallax while keeping key subjects intact'
     );
   } else if (mediaType === 'video_clip') {
     parts.push(
-      'Strong keyframe composition with clear subject posture and room for natural action'
+      'Strong keyframe composition with clear subject posture and room for natural silent motion'
     );
   }
 
@@ -333,13 +354,16 @@ function buildSceneImagePrompt(
 
   if (!allowsText) {
     parts.push(
-      'Visual composition rule: purely visual scene with no text, no words, no letters, no captions, no banners, and no UI overlays inside the image'
+      `Visual composition rule: ${fullBleedGuard}; purely visual scene with no text, no words, no letters, no captions, no banners, and no UI overlays inside the image`
     );
+  } else {
+    parts.push(`Visual composition rule: ${fullBleedGuard}`);
   }
 
   const combinedAvoid = [
     effectiveNegativeGuard,
-    structuredScript?.styleGuide?.avoidStyles
+    structuredScript?.styleGuide?.avoidStyles,
+    'white bottom bar, white strip, white margin, letterbox, pillarbox, frame border, blank footer'
   ]
     .filter(Boolean)
     .join('; ');
@@ -352,18 +376,6 @@ function buildSceneImagePrompt(
 }
 
 function buildMotionPromptFromScene(scene = {}, structuredScript = {}, options = {}) {
-  const explicitMotion = String(scene?.motionPrompt || '').trim();
-  if (explicitMotion) {
-    return explicitMotion;
-  }
-
-  const baseAction = String(
-    scene?.visualPrompt || scene?.imagePrompt || scene?.imageDescription || ''
-  ).trim();
-  const styleAnchor = String(
-    options?.styleAnchor || structuredScript?.styleGuide?.styleAnchor || ''
-  ).trim();
-  const negativeStyleGuard = String(options?.negativeStyleGuard || '').trim();
   const BLOCKED_NAME_PATTERNS = [
     /\b(?:ana|anne)\s+frank\b/gi,
     /\b(?:otto|margot|edith)\s+frank\b/gi,
@@ -373,62 +385,40 @@ function buildMotionPromptFromScene(scene = {}, structuredScript = {}, options =
 
   function sanitizeMotionSubjectText(rawText = '') {
     if (!rawText || typeof rawText !== 'string') return '';
-
     let cleaned = rawText;
-
     for (const pattern of BLOCKED_NAME_PATTERNS) {
       cleaned = cleaned.replace(pattern, 'the person');
     }
-
-    // Evita construcciones posesivas o referencias directas que activan filtros de identidad
-    cleaned = cleaned
+    return cleaned
       .replace(/\b(?:the person's|their)\s+(?:diary|journal)\b/gi, 'a handwritten notebook')
       .replace(/\b(?:the person|they)\b/gi, 'a character in the scene')
       .replace(/\s{2,}/g, ' ')
       .trim();
-
-    return cleaned;
   }
 
-  function buildMotionPromptFromScene({
-    scene = {},
-    aspectRatio = '16:9',
-    visualStyle = 'comic'
-  }) {
-    const baseVisual =
-      scene.visualPrompt ||
-      scene.imagePrompt ||
-      scene.sceneDescription ||
-      scene.description ||
-      scene.voiceoverText ||
-      '';
-
-    const safeSceneAction = sanitizeMotionSubjectText(baseVisual);
-    const safeStyle = sanitizeMotionSubjectText(visualStyle || 'comic') || 'comic';
-
-    const cameraMotion =
-      scene.cameraMotion ||
-      scene.motionHint ||
-      'subtle slow camera push-in with gentle ambient depth and soft lighting shift';
-
-    const motionParts = [
-      `Animate this ${aspectRatio} still illustration in ${safeStyle} style.`,
-      safeSceneAction
-        ? `Scene action and environment: ${safeSceneAction}.`
-        : 'Scene action and environment: atmospheric interior setting with subtle natural movement.',
-      `Motion direction: ${cameraMotion}.`,
-      'Keep character appearance, proportions, and art style consistent with the reference image. No text overlays or watermarks.'
-    ];
-
-    return motionParts.join(' ').replace(/\s{2,}/g, ' ').trim();
+  const explicitMotion = sanitizeMotionSubjectText(String(scene?.motionPrompt || '').trim());
+  if (explicitMotion) {
+    return `${explicitMotion}. Silent motion clip only, no audio, no sound effects, no dialogue, no background music, no text overlays.`;
   }
+
+  const baseAction = sanitizeMotionSubjectText(
+    String(
+      scene?.visualPrompt || scene?.imagePrompt || scene?.imageDescription || scene?.voiceoverText || ''
+    ).trim()
+  );
+  const styleAnchor = sanitizeMotionSubjectText(
+    String(options?.styleAnchor || structuredScript?.styleGuide?.styleAnchor || '').trim()
+  );
+  const negativeStyleGuard = String(options?.negativeStyleGuard || '').trim();
+  const aspectRatio = options?.aspectRatio || '9:16';
 
   return [
-    'Animate this exact reference image with smooth, natural motion inside the frame',
+    `Animate this exact ${aspectRatio} reference image with smooth, natural, silent motion inside the frame`,
     baseAction
       ? `Motion focus: ${baseAction}`
       : 'Subtle environmental movement, shifting light, and natural subject motion',
     styleAnchor ? `Keep visual style consistent: ${styleAnchor}` : '',
+    'Strictly silent visual output with no audio track, no sound effects, no background music, no spoken voice, and no text overlays',
     negativeStyleGuard ? `Avoid: ${negativeStyleGuard}` : ''
   ]
     .filter(Boolean)
@@ -493,7 +483,7 @@ async function generateSceneImage({
           }
         });
         contents.push({
-          text: `Reference character & visual anchor: preserve the exact same person's facial identity, age, build, and visual style, while applying this scene's exact clothing, hair state, props, and framing:\n${promptToUse}`
+          text: `Reference character & visual anchor: preserve the exact same person's facial identity, age, build, and visual style, while applying this scene's exact clothing, hair state, props, and full-bleed framing with zero white bars or borders:\n${promptToUse}`
         });
       } else {
         contents.push({ text: promptToUse });
@@ -595,6 +585,12 @@ async function generateAllScenesVisuals(rawPayload) {
     Number(resolvedFormat?.height) ||
     (aspectRatio === '16:9' ? 720 : aspectRatio === '1:1' ? 720 : 1280);
 
+  const resolution =
+    settings.resolution ||
+    resolvedFormat?.resolution ||
+    masterPayload?.videoConfig?.resolution ||
+    '720p';
+
   const styleAnchor =
     settings.styleAnchor ||
     styleEntry.styleAnchor ||
@@ -615,6 +611,9 @@ async function generateAllScenesVisuals(rawPayload) {
     DEFAULT_MEDIA_MODE;
 
   const effectiveMediaModeKey = mediaMode;
+  const isShortVideoClipsMode =
+    isVideoClipModeKey(effectiveMediaModeKey) ||
+    Boolean(masterPayload?.mediaGeneration?.useShortVideoClipsService);
 
   const structuredScript =
     masterPayload?.llmDirective?.structuredScript ||
@@ -678,6 +677,155 @@ async function generateAllScenesVisuals(rawPayload) {
     }),
     DEFAULT_MOTION_MODEL
   );
+
+  const explicitVideoClipOverride = extractModelString(
+    masterPayload?.visualConfig?.videoClipModelId ||
+    masterPayload?.mediaGeneration?.videoClipModelId ||
+    masterPayload?.visual?.videoClipModelId,
+    ''
+  );
+  const resolvedVideoClipModel = extractModelString(
+    resolveAiModelId('videoClip', {
+      explicitModelId: explicitVideoClipOverride || null,
+      preset: normalizedPreset,
+      userPlan
+    }),
+    DEFAULT_VIDEO_CLIP_MODEL || resolvedMotionModel
+  );
+
+  if (isShortVideoClipsMode) {
+    console.log(
+      `🚀 [Visuals -> videoClipService] Generando ${structuredScript.scenes.length} short video clips SILENCIOSOS (includeNativeAudio=false | Aspect Ratio: ${aspectRatio} | Style: ${visualStyle}) para Job: ${jobId}...`
+    );
+
+    const clipBatch = await generateShortVideoClipsBatch({
+      jobId,
+      scenes: structuredScript.scenes,
+      structuredScript,
+      aspectRatio,
+      resolution,
+      styleAnchor,
+      negativeStyleGuard,
+      includeNativeAudio: false,
+      concurrency: Number(process.env.VIDEO_CLIP_CONCURRENCY || 2),
+      modelId: resolvedVideoClipModel,
+      preset: normalizedPreset,
+      userPlan
+    });
+
+    const updatedClipScenes = [];
+    for (const scene of structuredScript.scenes) {
+      const clipRes = clipBatch?.resultsBySceneNumber?.[scene.sceneNumber] || null;
+      const hasValidClip = Boolean(clipRes && (clipRes.videoUrl || clipRes.filePath));
+
+      if (hasValidClip) {
+        updatedClipScenes.push({
+          ...scene,
+          mediaType: 'video_clip',
+          video: {
+            ...(scene.video || {}),
+            ...clipRes,
+            includeNativeAudio: false,
+            nativeAudio: false,
+            mediaType: 'video_clip'
+          }
+        });
+      } else {
+        const fallbackPrompt = buildSceneImagePrompt(scene, structuredScript, {
+          styleModifier,
+          styleAnchor,
+          negativeStyleGuard,
+          presetKey: visualStyle || presetKey,
+          resolvedStyle: styleEntry,
+          resolvedFormat: { ...(resolvedFormat || {}), width, height, aspectRatio },
+          mediaType: 'static_image',
+          compactRetry: true
+        });
+        const imgFallback = await generateSceneImage({
+          prompt: fallbackPrompt,
+          aspectRatio,
+          jobId,
+          sceneNumber: scene.sceneNumber,
+          modelId: resolvedImageModel
+        });
+        updatedClipScenes.push({
+          ...scene,
+          imageUrl: imgFallback?.imageUrl || null,
+          mediaType: 'static_image',
+          visual: {
+            ...(masterPayload.visual || {}),
+            ...(scene?.visual || {}),
+            imageUrl: imgFallback?.imageUrl || null,
+            url: imgFallback?.imageUrl || null,
+            fileName: imgFallback?.fileName || null,
+            filePath: imgFallback?.filePath || null,
+            provider: resolvedImageModel,
+            jobId,
+            aspectRatio,
+            width,
+            height,
+            visualStyle,
+            mediaMode: effectiveMediaModeKey
+          },
+          clip: null
+        });
+      }
+    }
+
+    return {
+      ...masterPayload,
+      aspectRatio,
+      meta: {
+        ...(masterPayload.meta || {}),
+        jobId,
+        aspectRatio,
+        visualStyle,
+        mediaMode: effectiveMediaModeKey
+      },
+      videoConfig: {
+        ...(masterPayload.videoConfig || {}),
+        aspectRatio,
+        visualStyle,
+        mediaMode: effectiveMediaModeKey
+      },
+      visual: {
+        ...(masterPayload.visual || {}),
+        provider: resolvedImageModel,
+        motionModel: resolvedMotionModel,
+        videoClipModel: resolvedVideoClipModel,
+        jobId,
+        aspectRatio,
+        visualStyle,
+        mediaMode: effectiveMediaModeKey,
+        includeNativeAudio: false,
+        nativeAudio: false,
+        videoClipsGenerated: clipBatch?.succeeded || 0,
+        motionClipsGenerated: clipBatch?.succeeded || 0,
+        motionMockUsed: false,
+        motionUsageSummary: clipBatch?.usageCostSummary || null
+      },
+      ...(masterPayload.llmDirective
+        ? {
+          llmDirective: {
+            ...masterPayload.llmDirective,
+            structuredScript: {
+              ...structuredScript,
+              scenes: updatedClipScenes
+            }
+          }
+        }
+        : {}),
+      ...(masterPayload.structuredScript
+        ? {
+          structuredScript: {
+            ...structuredScript,
+            scenes: updatedClipScenes
+          }
+        }
+        : {}),
+      ...(Array.isArray(masterPayload.scenes) ? { scenes: updatedClipScenes } : {})
+    };
+  }
 
   const normalizedInputScenes = structuredScript.scenes.map((sc) => ({
     ...sc,
@@ -753,7 +901,8 @@ async function generateAllScenesVisuals(rawPayload) {
       resolvedMediaType === 'motion_image'
         ? buildMotionPromptFromScene(scene, structuredScript, {
           styleAnchor,
-          negativeStyleGuard
+          negativeStyleGuard,
+          aspectRatio
         })
         : '';
 
@@ -762,6 +911,8 @@ async function generateAllScenesVisuals(rawPayload) {
         sceneNumber: scene.sceneNumber,
         imagePath: path.join(IMAGE_OUTPUT_DIR, visualResult.fileName),
         motionPrompt,
+        includeNativeAudio: false,
+        nativeAudio: false,
         modelId: resolvedMotionModel,
         preset: normalizedPreset,
         userPlan
@@ -782,6 +933,8 @@ async function generateAllScenesVisuals(rawPayload) {
         jobId,
         scenes: motionQueue,
         aspectRatio,
+        includeNativeAudio: false,
+        nativeAudio: false,
         concurrency: Number(process.env.MOTION_CONCURRENCY || 2),
         maxRetries: 1,
         modelId: resolvedMotionModel,
@@ -813,6 +966,8 @@ async function generateAllScenesVisuals(rawPayload) {
         ? {
           ...(scene.video || {}),
           ...motionClipResult,
+          includeNativeAudio: false,
+          nativeAudio: false,
           mediaType: 'motion_image'
         }
         : null;
@@ -837,6 +992,8 @@ async function generateAllScenesVisuals(rawPayload) {
           height,
           visualStyle,
           mediaMode: effectiveMediaModeKey,
+          includeNativeAudio: false,
+          nativeAudio: false,
           styleModifier: styleModifier || null,
           styleAnchor: styleAnchor || structuredScript?.styleGuide?.styleAnchor || null,
           negativeStyleGuard: negativeStyleGuard || null,
@@ -878,6 +1035,8 @@ async function generateAllScenesVisuals(rawPayload) {
       aspectRatio,
       visualStyle,
       mediaMode: effectiveMediaModeKey,
+      includeNativeAudio: false,
+      nativeAudio: false,
       styleModifier: styleModifier || null,
       styleAnchor: structuredScript?.styleGuide?.styleAnchor || styleAnchor || null,
       avoidStyles: structuredScript?.styleGuide?.avoidStyles || null,

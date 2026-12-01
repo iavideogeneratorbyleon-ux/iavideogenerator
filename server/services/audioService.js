@@ -1,3 +1,4 @@
+// server/services/audioService.js
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
@@ -56,6 +57,56 @@ const SUBTITLE_DEFAULTS = GLOBALS.SUBTITLE_DEFAULTS || {
   minWordsForBreak: 3,
   minWordsForComma: 4
 };
+
+const DISALLOWED_VOCAL_ARTIFACT_REGEX =
+  /\b(throat[\s_-]*clear(?:ing)?|carraspeo|cough(?:s|ing)?|tos(?:er)?|breath(?:e|ing|s)?|respir(?:ar|ación)|sigh(?:s|ing)?|suspir(?:o|ar)|gasp(?:s|ing)?|jadeo|grunt(?:s|ing)?|groan(?:s|ing)?|yawn(?:s|ing)?|bostezo|sniff(?:s|ing)?|rasp(?:y|ing)?|snort(?:s|ing)?|clear\s+throat|voice\s+clear)\b/i;
+
+const CLEAN_NARRATION_GUARDRAILS = [
+  'Clear professional narration.',
+  'No throat clearing.',
+  'No coughs.',
+  'No breathing sounds.',
+  'Clean audio.',
+  'Consistent tone.'
+].join(' ');
+
+function isVocalArtifactTag(rawTag = '') {
+  const inner = String(rawTag || '')
+    .replace(/^\[+|\]+$/g, '')
+    .trim();
+  if (!inner) return false;
+  return DISALLOWED_VOCAL_ARTIFACT_REGEX.test(inner);
+}
+
+function sanitizeAudioTagsInText(text = '', { preserveTags = true } = {}) {
+  const input = String(text || '');
+  if (!preserveTags) {
+    return input
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+  }
+
+  return input
+    .replace(/\[[^\]]*\]/g, (fullTag) => {
+      if (isVocalArtifactTag(fullTag)) {
+        return ' ';
+      }
+
+      const inner = fullTag.slice(1, -1).trim();
+      if (!inner) return ' ';
+
+      const parts = inner
+        .split(',')
+        .map((p) => p.trim())
+        .filter((p) => p && !DISALLOWED_VOCAL_ARTIFACT_REGEX.test(p));
+
+      if (!parts.length) return ' ';
+      return `[${parts.join(', ')}]`;
+    })
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function ensurePayloadResolvedParams(payload = {}) {
   const base = payload && typeof payload === 'object' ? { ...payload } : {};
@@ -132,7 +183,7 @@ function cleanSubtitleTokenText(text = '') {
 }
 
 function normalizeTextForSpeech(text = '', { preserveTags = true } = {}) {
-  const raw = String(text || '');
+  const raw = sanitizeAudioTagsInText(String(text || ''), { preserveTags });
   if (!preserveTags) {
     return sanitizePlainText(stripBracketTags(raw));
   }
@@ -150,7 +201,7 @@ function normalizeTextForSpeech(text = '', { preserveTags = true } = {}) {
     restored = restored.replace(new RegExp(`__ELEVEN_TAG_${idx}__`, 'g'), tag);
   });
 
-  return restored.replace(/\s{2,}/g, ' ').trim();
+  return sanitizeAudioTagsInText(restored, { preserveTags: true });
 }
 
 function buildSubtitleSegmentsFromAlignment(
@@ -646,7 +697,26 @@ function applyVoiceDirectionToScene({
       .trim();
   }
 
+  spokenText = sanitizeAudioTagsInText(spokenText, { preserveTags });
+
   return { spokenText, voiceSettings: nextSettings };
+}
+
+function buildElevenLabsTtsRequestBody({
+  text,
+  modelId,
+  voiceSettings
+}) {
+  const safeText = sanitizeAudioTagsInText(text, {
+    preserveTags: modelSupportsAudioTags(modelId)
+  });
+
+  return {
+    text: safeText,
+    model_id: modelId,
+    voice_settings: voiceSettings,
+    delivery_guardrails: CLEAN_NARRATION_GUARDRAILS
+  };
 }
 
 function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoiceObj = null }) {
@@ -960,6 +1030,12 @@ async function generateSceneAudio({
   const fileName = `${jobId}_scene_${sceneNumber}.mp3`;
   const filePath = path.join(AUDIO_OUTPUT_DIR, fileName);
 
+  const requestBody = buildElevenLabsTtsRequestBody({
+    text: spokenText,
+    modelId: resolvedModelId,
+    voiceSettings: safeVoiceSettings
+  });
+
   const timestampsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${selectedVoiceId}/with-timestamps`;
   let buffer = null;
   let subtitleSegments = [];
@@ -974,11 +1050,7 @@ async function generateSceneAudio({
         'xi-api-key': apiKey
       },
       signal,
-      body: JSON.stringify({
-        text: spokenText,
-        model_id: resolvedModelId,
-        voice_settings: safeVoiceSettings
-      })
+      body: JSON.stringify(requestBody)
     });
 
     if (tsResponse.ok) {
@@ -1009,11 +1081,7 @@ async function generateSceneAudio({
         'xi-api-key': apiKey
       },
       signal,
-      body: JSON.stringify({
-        text: spokenText,
-        model_id: resolvedModelId,
-        voice_settings: safeVoiceSettings
-      })
+      body: JSON.stringify(requestBody)
     });
 
     if (!response.ok) {

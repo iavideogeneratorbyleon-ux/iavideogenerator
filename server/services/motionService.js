@@ -2,8 +2,12 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const { GoogleGenAI } = require('@google/genai');
 const { GLOBALS, PLAN_POLICIES, resolveAiModelId } = require('../config/globals');
+
+const execFileAsync = promisify(execFile);
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -11,6 +15,7 @@ const ai = new GoogleGenAI({
 });
 
 const VIDEO_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'videos');
+const IMAGE_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'images');
 const MOCK_VIDEO_DIR = path.join(__dirname, '..', 'public', 'mock-videos');
 const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
 
@@ -21,6 +26,7 @@ const MOTION_DEFAULTS = GLOBALS?.MOTION_DEFAULTS || {
   maxConcurrency: 4,
   defaultMaxRetries: 1,
   retryDelayMs: 2000,
+  includeNativeAudio: false,
   pricingPer1M: {
     inputTextImage: 0.30,
     outputTextThought: 2.50,
@@ -33,7 +39,7 @@ const DEFAULT_MOTION_MODEL =
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
   '';
 
-[VIDEO_OUTPUT_DIR, MOCK_VIDEO_DIR].forEach((dir) => {
+[VIDEO_OUTPUT_DIR, IMAGE_OUTPUT_DIR, MOCK_VIDEO_DIR].forEach((dir) => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -88,11 +94,29 @@ function isIdentityBlockError(err) {
   );
 }
 
+function ensureSilentMotionPrompt(rawPrompt = '', aspectRatio = '9:16') {
+  const base = String(rawPrompt || '').trim();
+  const silentSuffix =
+    'Silent visual motion clip only, no audio track, no sound effects, no background music, no spoken dialogue, no text overlays.';
+  if (!base) {
+    return (
+      `Animate this ${aspectRatio} illustration with a gentle slow camera push-in, ` +
+      `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
+      `Preserve the exact visual composition and art style of the input image. ${silentSuffix}`
+    );
+  }
+  if (/silent|no audio|without audio/i.test(base)) {
+    return base;
+  }
+  return `${base} ${silentSuffix}`;
+}
+
 function buildSafeCameraFallbackPrompt(aspectRatio = '16:9') {
-  return (
+  return ensureSilentMotionPrompt(
     `Animate this ${aspectRatio} illustration with a gentle slow camera push-in, ` +
-    `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
-    `Preserve the exact visual composition and art style of the input image. No text overlays.`
+      `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
+      `Preserve the exact visual composition and art style of the input image.`,
+    aspectRatio
   );
 }
 
@@ -200,11 +224,11 @@ function extractVideoOutput(response) {
   return null;
 }
 
+// Solo busca en carpetas dedicadas a mocks (nunca en VIDEO_OUTPUT_DIR para no reusar corridas previas)
 function findAvailableMockClips() {
   const candidateDirs = [
     process.env.MOCK_MOTION_SOURCE_DIR,
-    MOCK_VIDEO_DIR,
-    VIDEO_OUTPUT_DIR
+    MOCK_VIDEO_DIR
   ].filter(Boolean);
 
   for (const dir of candidateDirs) {
@@ -212,7 +236,6 @@ function findAvailableMockClips() {
     const files = fs
       .readdirSync(dir)
       .filter((f) => f.toLowerCase().endsWith('.mp4'))
-      .filter((f) => dir !== VIDEO_OUTPUT_DIR || f.includes('_motion.mp4'))
       .map((f) => path.join(dir, f));
 
     if (files.length > 0) {
@@ -222,28 +245,115 @@ function findAvailableMockClips() {
   return [];
 }
 
+function resolveSceneImageCandidate(imagePath, jobId, sceneNumber) {
+  if (imagePath && fs.existsSync(imagePath)) {
+    return imagePath;
+  }
+  if (jobId && sceneNumber) {
+    const fallbackImg = path.join(IMAGE_OUTPUT_DIR, `${jobId}_scene_${sceneNumber}.jpg`);
+    if (fs.existsSync(fallbackImg)) {
+      return fallbackImg;
+    }
+  }
+  return null;
+}
+
+function getDimensionsForAspectRatio(aspectRatio = '9:16') {
+  if (aspectRatio === '16:9') return { w: 1280, h: 720 };
+  if (aspectRatio === '1:1') return { w: 720, h: 720 };
+  return { w: 720, h: 1280 };
+}
+
+async function renderMockClipFromImage({
+  sourceImagePath,
+  outputFilePath,
+  aspectRatio = '9:16',
+  sceneNumber = 1,
+  durationSec = 5
+}) {
+  const { w, h } = getDimensionsForAspectRatio(aspectRatio);
+  const fps = 30;
+  const totalFrames = Math.max(30, Math.round(durationSec * fps));
+
+  // Alterna dirección de paneo/zoom suave por escena para que cada escena se vea distinta
+  const motionExpr =
+    sceneNumber % 2 === 1
+      ? `zoom='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${fps}`
+      : `zoom='1.08-0.0006*on':x='(iw-iw/zoom)*(on/${totalFrames})':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${fps}`;
+
+  await execFileAsync('ffmpeg', [
+    '-y',
+    '-loop', '1',
+    '-i', sourceImagePath,
+    '-an',
+    '-vf', `${motionExpr},format=yuv420p`,
+    '-t', String(durationSec),
+    '-c:v', 'libx264',
+    '-pix_fmt', 'yuv420p',
+    outputFilePath
+  ]);
+}
+
 async function generateMockMotionClip({
   jobId,
   sceneNumber,
+  imagePath = null,
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
   motionPrompt = ''
 }) {
+  const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
+  const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
+  const resolvedImg = resolveSceneImageCandidate(imagePath, jobId, sceneNumber);
+
+  if (resolvedImg) {
+    try {
+      await renderMockClipFromImage({
+        sourceImagePath: resolvedImg,
+        outputFilePath: filePath,
+        aspectRatio,
+        sceneNumber,
+        durationSec: 5
+      });
+
+      console.log(
+        `   🧪 [MOCK Motion] Escena ${sceneNumber} animada desde imagen actual (${path.basename(resolvedImg)}) -> ${fileName} ($0.00)`
+      );
+
+      return {
+        fileName,
+        filePath,
+        clipUrl: `/videos/${fileName}`,
+        videoUrl: `/videos/${fileName}`,
+        provider: 'mock-ffmpeg-motion',
+        model: 'mock-ffmpeg-motion',
+        aspectRatio,
+        includeNativeAudio: false,
+        nativeAudio: false,
+        motionPromptUsed: ensureSilentMotionPrompt(motionPrompt, aspectRatio),
+        isMock: true,
+        usageCost: buildZeroUsageCost()
+      };
+    } catch (ffmpegErr) {
+      console.warn(
+        `   ⚠️ [MOCK Motion] FFmpeg falló en escena ${sceneNumber}, buscando clip de muestra dedicado:`,
+        ffmpegErr?.message || ffmpegErr
+      );
+    }
+  }
+
   const mockPool = findAvailableMockClips();
   if (!mockPool.length) {
     throw new Error(
-      `USE_MOCK_MOTION=true está activo pero no hay clips .mp4 de muestra en ${MOCK_VIDEO_DIR} ni en MOCK_MOTION_SOURCE_DIR.`
+      `USE_MOCK_MOTION=true está activo pero no hay imagen de escena ${sceneNumber} ni clips .mp4 en ${MOCK_VIDEO_DIR} / MOCK_MOTION_SOURCE_DIR.`
     );
   }
 
   const idx = (Math.max(1, Number(sceneNumber) || 1) - 1) % mockPool.length;
   const sourceClip = mockPool[idx];
-  const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
-  const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
-
   fs.copyFileSync(sourceClip, filePath);
 
   console.log(
-    `   🧪 [MOCK Motion] Escena ${sceneNumber} usando clip local (${path.basename(sourceClip)}) -> ${fileName} ($0.00)`
+    `   🧪 [MOCK Motion] Escena ${sceneNumber} usando clip mock (${path.basename(sourceClip)}) -> ${fileName} ($0.00)`
   );
 
   return {
@@ -254,7 +364,9 @@ async function generateMockMotionClip({
     provider: 'mock-motion-cache',
     model: 'mock-motion-cache',
     aspectRatio,
-    motionPromptUsed: motionPrompt,
+    includeNativeAudio: false,
+    nativeAudio: false,
+    motionPromptUsed: ensureSilentMotionPrompt(motionPrompt, aspectRatio),
     isMock: true,
     usageCost: buildZeroUsageCost()
   };
@@ -266,6 +378,7 @@ async function generateMotionClipFromImage({
   imagePath,
   motionPrompt,
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
+  includeNativeAudio = false,
   jobId,
   sceneNumber,
   modelId = null,
@@ -274,10 +387,13 @@ async function generateMotionClipFromImage({
   maxRetries = MOTION_DEFAULTS.defaultMaxRetries,
   retryDelayMs = MOTION_DEFAULTS.retryDelayMs
 }) {
+  const silentAudio = Boolean(includeNativeAudio) ? false : false;
+
   if (isMockMotionEnabled()) {
     return generateMockMotionClip({
       jobId,
       sceneNumber,
+      imagePath,
       aspectRatio,
       motionPrompt
     });
@@ -303,7 +419,7 @@ async function generateMotionClipFromImage({
   const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
   const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
 
-  let activeMotionPrompt = motionPrompt;
+  let activeMotionPrompt = ensureSilentMotionPrompt(motionPrompt, aspectRatio);
   const effectiveMaxRetries = Math.max(1, Number(maxRetries) || 0);
 
   let lastError;
@@ -311,7 +427,7 @@ async function generateMotionClipFromImage({
     try {
       if (attempt === 0) {
         console.log(
-          `   🎞️ [${cleanModel}] Animando motion_image escena ${sceneNumber} (${aspectRatio})...`
+          `   🎞️ [${cleanModel}] Animando motion_image SIN audio escena ${sceneNumber} (${aspectRatio})...`
         );
       } else {
         console.log(
@@ -372,6 +488,8 @@ async function generateMotionClipFromImage({
         model: cleanModel,
         interactionId: response?.id || null,
         aspectRatio,
+        includeNativeAudio: silentAudio,
+        nativeAudio: silentAudio,
         motionPromptUsed: activeMotionPrompt,
         isMock: false,
         usageCost
@@ -397,6 +515,7 @@ async function generateMotionBatch({
   jobId,
   scenes = [],
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
+  includeNativeAudio = false,
   concurrency = Number(
     process.env.MOTION_CONCURRENCY || MOTION_DEFAULTS.defaultConcurrency
   ),
@@ -405,6 +524,8 @@ async function generateMotionBatch({
   preset = null,
   userPlan = null
 }) {
+  const silentAudio = Boolean(includeNativeAudio) ? false : false;
+
   if (!Array.isArray(scenes) || scenes.length === 0) {
     return {
       jobId,
@@ -412,6 +533,7 @@ async function generateMotionBatch({
       succeeded: 0,
       failed: 0,
       elapsedMs: 0,
+      includeNativeAudio: silentAudio,
       isMock: isMockMotionEnabled(),
       usageCostSummary: {
         tokens: { input: 0, outputVideo: 0, thought: 0, total: 0 },
@@ -450,6 +572,7 @@ async function generateMotionBatch({
           imagePath: scene.imagePath,
           motionPrompt: scene.motionPrompt,
           aspectRatio,
+          includeNativeAudio: false,
           jobId,
           sceneNumber,
           modelId: scene.modelId || batchMotionModel,
@@ -517,6 +640,7 @@ async function generateMotionBatch({
     failed: scenes.length - succeededItems.length,
     concurrencyUsed: safeConcurrency,
     elapsedMs: Date.now() - startedAt,
+    includeNativeAudio: silentAudio,
     isMock: isMockMotionEnabled(),
     usageCostSummary,
     resultsBySceneNumber

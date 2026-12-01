@@ -56,6 +56,14 @@ const JOB_SETTINGS_DEFAULTS = {
     ...(CUSTOM_HOOK_MAX_LENGTH_BY_PLAN || {}),
     ...(GLOBAL_JOB_SETTINGS.hookMaxLengthByPlan || {})
   },
+  outroMaxLengthByPlan: {
+    free_trial: 0,
+    pay_per_video: 150,
+    pro: 220,
+    unlimited: 220,
+    ...(CUSTOM_HOOK_MAX_LENGTH_BY_PLAN || {}),
+    ...(GLOBAL_JOB_SETTINGS.outroMaxLengthByPlan || {})
+  },
   fallbackPlanPresetPolicy: {
     allowAllCategories: false,
     allowAllVariants: false,
@@ -115,6 +123,20 @@ const RESOLUTION_DIMENSIONS = mergeResolutionDimensions(
 );
 
 const HOOK_MAX_LENGTH_MAP = JOB_SETTINGS_DEFAULTS.hookMaxLengthByPlan;
+const OUTRO_MAX_LENGTH_MAP = JOB_SETTINGS_DEFAULTS.outroMaxLengthByPlan;
+
+const ALL_MEDIA_MODES = Array.from(
+  new Set([
+    'static_only',
+    'motion_image',
+    'motion_only',
+    'motion_images_only',
+    'short_video_clips',
+    'mixed',
+    'hybrid_motion',
+    ...(Array.isArray(GLOBALS?.ALL_MEDIA_MODES) ? GLOBALS.ALL_MEDIA_MODES : [])
+  ])
+);
 
 const DEFAULTS = {
   defaultContentPurpose: JOB_SETTINGS_DEFAULTS.defaultContentPurpose,
@@ -158,6 +180,20 @@ function normalizePurpose(rawPurpose) {
   return DEFAULTS.defaultContentPurpose;
 }
 
+function inferBlockModeFromNarrationMode(narrationMode, kind) {
+  const normalized = String(narrationMode || '').trim().toLowerCase();
+  if (normalized === 'continuous' || normalized === 'no_hook_cta' || normalized === 'no_hook') {
+    return 'none';
+  }
+  if (normalized === 'custom') {
+    return 'custom';
+  }
+  if (normalized === 'hook_and_cta') {
+    return kind === 'opening' ? 'hook_social' : 'social_cta';
+  }
+  return undefined;
+}
+
 function resolveNarrationBlock({
   kind,
   rawMode,
@@ -198,8 +234,9 @@ function resolveNarrationBlock({
         `${kind}.mode (${planApplied}): custom -> ${defaultMode} (custom hooks not allowed on plan)`
       );
     } else if (trimmedCustom) {
+      const lengthMap = kind === 'closing' ? OUTRO_MAX_LENGTH_MAP : HOOK_MAX_LENGTH_MAP;
       const maxLen =
-        HOOK_MAX_LENGTH_MAP[planApplied] ??
+        lengthMap[planApplied] ??
         JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
       const finalText =
         trimmedCustom.length > maxLen
@@ -408,16 +445,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   const allowedResolutions = safePlanPolicy.allowedResolutions || [
     JOB_SETTINGS_DEFAULTS.defaultResolution
   ];
-  const ALL_MEDIA_MODES = [
-    'static_only',
-    'motion_image',
-    'motion_only',
-    'motion_images_only',
-    'mixed',
-    'hybrid_motion'
-  ];
 
-  // Inside buildJobSettings():
   const allowedMediaModes =
     safePlanPolicy.allowedMediaModes === 'all'
       ? ALL_MEDIA_MODES
@@ -538,13 +566,15 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     safeRawInput.mediaMode,
     userInputs.mediaMode,
     videoConfig.mediaMode,
+    videoConfig.mediaGeneration?.mode,
+    meta.mediaMode,
     incomingSettings.mediaMode
   );
   const mediaMode = allowedMediaModes.includes(rawMediaMode)
-    ? rawMediaMode
-    : (safePlanPolicy.defaultMediaMode ??
-      allowedMediaModes[0] ??
-      JOB_SETTINGS_DEFAULTS.defaultMediaMode);
+  ? rawMediaMode
+  : (safePlanPolicy.defaultMediaMode ??
+    allowedMediaModes[0] ??
+    JOB_SETTINGS_DEFAULTS.defaultMediaMode);
   if (rawMediaMode && rawMediaMode !== mediaMode) {
     overridesApplied.push(`mediaMode: ${rawMediaMode} -> ${mediaMode}`);
   }
@@ -559,6 +589,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     pickFirst(
       safeRawInput.rawContent,
       userInputs.rawContent,
+      safeRawInput.prompt,
+      userInputs.prompt,
       incomingSettings.rawContent,
       ''
     )
@@ -599,10 +631,29 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     safePlanPolicy.allowCustomNarrationHooks ??
     planApplied !== JOB_SETTINGS_DEFAULTS.defaultPlanKey;
 
+  const rawNarrationMode = pickFirst(
+    safeRawInput.narrationMode,
+    userInputs.narrationMode,
+    videoConfig.narrationMode,
+    meta.narrationMode
+  );
+
   const opening = resolveNarrationBlock({
     kind: 'opening',
-    rawMode: pickFirst(safeRawInput.openingMode, userInputs.openingMode),
-    customText: pickFirst(safeRawInput.introHookText, userInputs.introHookText),
+    rawMode: pickFirst(
+      safeRawInput.openingMode,
+      userInputs.openingMode,
+      inferBlockModeFromNarrationMode(rawNarrationMode, 'opening')
+    ),
+    customText: pickFirst(
+      safeRawInput.customNarrationHook,
+      userInputs.customNarrationHook,
+      videoConfig.customNarrationHook,
+      meta.customNarrationHook,
+      safeRawInput.introHookText,
+      userInputs.introHookText,
+      incomingSettings.narration?.opening?.text
+    ),
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
@@ -611,8 +662,20 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
 
   const closing = resolveNarrationBlock({
     kind: 'closing',
-    rawMode: pickFirst(safeRawInput.closingMode, userInputs.closingMode),
-    customText: pickFirst(safeRawInput.outroText, userInputs.outroText),
+    rawMode: pickFirst(
+      safeRawInput.closingMode,
+      userInputs.closingMode,
+      inferBlockModeFromNarrationMode(rawNarrationMode, 'closing')
+    ),
+    customText: pickFirst(
+      safeRawInput.customOutroCta,
+      userInputs.customOutroCta,
+      videoConfig.customOutroCta,
+      meta.customOutroCta,
+      safeRawInput.outroText,
+      userInputs.outroText,
+      incomingSettings.narration?.closing?.text
+    ),
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
@@ -725,6 +788,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     videoGeneration: Object.freeze({
       nativeAudio: Boolean(
         pickFirst(
+          safeRawInput.includeNativeAudio,
+          videoConfig.includeNativeAudio,
           safeRawInput.videoGeneration?.nativeAudio,
           incomingSettings.videoGeneration?.nativeAudio
         )

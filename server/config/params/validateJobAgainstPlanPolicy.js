@@ -54,8 +54,29 @@ const POLICY_VALIDATION_DEFAULTS = {
     unlimited: 220,
     ...(CUSTOM_HOOK_MAX_LENGTH_BY_PLAN || {}),
     ...(GLOBAL_POLICY_VALIDATION.hookMaxLengthByPlan || {})
+  },
+  outroMaxLengthByPlan: {
+    free_trial: 0,
+    pay_per_video: 150,
+    pro: 220,
+    unlimited: 220,
+    ...(CUSTOM_HOOK_MAX_LENGTH_BY_PLAN || {}),
+    ...(GLOBAL_POLICY_VALIDATION.outroMaxLengthByPlan || {})
   }
 };
+
+const ALL_MEDIA_MODES = Array.from(
+  new Set([
+    'static_only',
+    'motion_image',
+    'motion_only',
+    'motion_images_only',
+    'short_video_clips',
+    'mixed',
+    'hybrid_motion',
+    ...(Array.isArray(GLOBALS?.ALL_MEDIA_MODES) ? GLOBALS.ALL_MEDIA_MODES : [])
+  ])
+);
 
 function validateJobAgainstPlanPolicy({
   settings = {},
@@ -120,16 +141,6 @@ function validateJobAgainstPlanPolicy({
     });
   }
 
-  const ALL_MEDIA_MODES = [
-    'static_only',
-    'motion_image',
-    'motion_only',
-    'motion_images_only',
-    'mixed',
-    'hybrid_motion'
-  ];
-
-  // Inside validateJobAgainstPlanPolicy():
   const allowedMediaModes =
     safePolicy.allowedMediaModes === 'all'
       ? ALL_MEDIA_MODES
@@ -227,9 +238,6 @@ function validateJobAgainstPlanPolicy({
   }
 
   const allowCustomHooks = Boolean(safeCapabilities.allowCustomNarrationHooks);
-  const maxCustomLen =
-    POLICY_VALIDATION_DEFAULTS.hookMaxLengthByPlan[planKey] ?? 0;
-
   const opening = safeSettings.narration?.opening || {};
   const closing = safeSettings.narration?.closing || {};
 
@@ -255,6 +263,11 @@ function validateJobAgainstPlanPolicy({
           reason: `Custom ${blockName} narration is not allowed on plan ${planKey}`
         });
       }
+      const lengthMap =
+        blockName === 'closing'
+          ? POLICY_VALIDATION_DEFAULTS.outroMaxLengthByPlan
+          : POLICY_VALIDATION_DEFAULTS.hookMaxLengthByPlan;
+      const maxCustomLen = lengthMap[planKey] ?? 0;
       const textLen = String(block.text || '').trim().length;
       if (textLen > maxCustomLen) {
         violations.push({
