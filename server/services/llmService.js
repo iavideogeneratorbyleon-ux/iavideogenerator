@@ -1,31 +1,42 @@
 // server/services/llmService.js
 require('dotenv').config();
 const {
-  GLOBALS,
+  LLM_DEFAULTS: GLOBAL_LLM_DEFAULTS,
+  NARRATION_DEFAULTS,
+  PLAN_POLICIES,
+  AI_MODELS,
+  VOICE_CATALOG,
+  PRESETS,
+  PRESET_VARIANTS,
+  VISUAL_STYLES,
+  PRESET_VOICE_TAGS,
+  SAFETY_LIMITS,
   resolveAiModelId,
   resolveVoiceModelId,
-  modelSupportsAudioTags
+  modelSupportsAudioTags,
+  resolvePresetKey
 } = require('../config/globals');
+const { buildJobSettings } = require('../config/params/buildJobSettings');
+const { resolveSceneMediaType } = require('../config/params/visualFormatParams');
 const {
-  resolvePipelineParameters,
-  resolveSceneMediaType
-} = require('../config/params/pipelineRegistry');
-
-const { clampNumber, normalizeKey } = require('../utils/sharedHelpers');
+  clampNumber,
+  normalizeKey,
+  resolveUserInputMode
+} = require('../utils/sharedHelpers');
 
 const LLM_DEFAULTS = {
-  defaultPlanKey: GLOBALS?.LLM_DEFAULTS?.defaultPlanKey || 'free_trial',
-  defaultLanguage: GLOBALS?.LLM_DEFAULTS?.defaultLanguage || 'en',
-  defaultTone: GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging',
-  defaultPacing: GLOBALS?.LLM_DEFAULTS?.defaultPacing || 'balanced',
-  defaultPresetKey: GLOBALS?.LLM_DEFAULTS?.defaultPresetKey || 'default',
+  defaultPlanKey: GLOBAL_LLM_DEFAULTS?.defaultPlanKey || 'free_trial',
+  defaultLanguage: GLOBAL_LLM_DEFAULTS?.defaultLanguage || 'en',
+  defaultTone: NARRATION_DEFAULTS?.defaultTone || 'engaging',
+  defaultPacing: GLOBAL_LLM_DEFAULTS?.defaultPacing || 'balanced',
+  defaultPresetKey: GLOBAL_LLM_DEFAULTS?.defaultPresetKey || 'default',
   defaultMediaMode:
-    GLOBALS?.PLAN_POLICIES?.free_trial?.defaultMediaMode || 'static_only',
+    PLAN_POLICIES?.free_trial?.defaultMediaMode || 'static_only',
   defaultAspectRatio:
-    GLOBALS?.PLAN_POLICIES?.free_trial?.defaultAspectRatio || '9:16',
-  defaultTitle: GLOBALS?.LLM_DEFAULTS?.defaultTitle || 'Studio Lite Video',
-  defaultDialogueTitle: GLOBALS?.LLM_DEFAULTS?.defaultDialogueTitle || 'Dialogue',
-  provider: GLOBALS?.AI_MODELS?.llm?.provider || 'google-gemini'
+    PLAN_POLICIES?.free_trial?.defaultAspectRatio || '9:16',
+  defaultTitle: GLOBAL_LLM_DEFAULTS?.defaultTitle || 'Studio Lite Video',
+  defaultDialogueTitle: GLOBAL_LLM_DEFAULTS?.defaultDialogueTitle || 'Dialogue',
+  provider: AI_MODELS?.llm?.provider || 'google-gemini'
 };
 
 let aiClient = null;
@@ -38,6 +49,35 @@ async function getGeminiClient() {
     SchemaType = Type;
   }
   return { aiClient, Type: SchemaType };
+}
+
+function resolveTargetScenesCount(durationSeconds = 30, resolvedScript = null) {
+  if (Number(resolvedScript?.targetScenesCount) > 0) {
+    return Number(resolvedScript.targetScenesCount);
+  }
+  const sec = Number(durationSeconds) || 30;
+  if (sec <= 35) return 4;
+  if (sec <= 70) return 6;
+  return 8;
+}
+
+function collapseDuplicateAudioTags(text = '') {
+  return String(text || '')
+    .replace(/(?:\s*\[[^\]]+\]){2,}/g, (match) => {
+      const tags = match.match(/\[[^\]]+\]/g) || [];
+      const seen = new Set();
+      const unique = [];
+      for (const t of tags) {
+        const key = t.toLowerCase().trim();
+        if (!seen.has(key)) {
+          seen.add(key);
+          unique.push(t.trim());
+        }
+      }
+      return ` ${unique.join(' ')} `;
+    })
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 function resolveRequestedLanguage(masterPayload = {}, resolvedParams = {}) {
@@ -76,7 +116,7 @@ function resolveVoiceFromCatalog(
     };
   }
 
-  const catalog = GLOBALS.VOICE_CATALOG || {};
+  const catalog = VOICE_CATALOG || {};
   const requestedVoice = String(
     meta.voice || meta.voiceSlot || userInputs.voice || ''
   ).trim();
@@ -121,7 +161,7 @@ function resolveVoiceFromCatalog(
 
 function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
   const defaultPlanKey = LLM_DEFAULTS.defaultPlanKey;
-  const policies = GLOBALS.PLAN_POLICIES || {};
+  const policies = PLAN_POLICIES || {};
   const fallbackPolicy = policies[defaultPlanKey] || {
     key: defaultPlanKey,
     allowedDurationsSec: [30],
@@ -139,7 +179,8 @@ function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
   );
   const rule = policies[normalizedPlanKey] || fallbackPolicy;
   const allowedDurations =
-    Array.isArray(rule.allowedDurationsSec) && rule.allowedDurationsSec.length > 0
+    Array.isArray(rule.allowedDurationsSec) &&
+    rule.allowedDurationsSec.length > 0
       ? rule.allowedDurationsSec
       : [rule.maxDurationSeconds || 30];
   const maxAllowedDur = rule.maxDurationSeconds || Math.max(...allowedDurations);
@@ -158,13 +199,16 @@ function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
     }
   }
 
-  const sceneRange = resolvedScript?.recommendedScenes
-    ? `${resolvedScript.recommendedScenes.min} to ${resolvedScript.recommendedScenes.max}`
-    : rule.sceneRange;
+  const targetScenesCount = resolveTargetScenesCount(
+    targetDurationSeconds,
+    resolvedScript
+  );
+  const sceneRange = `${targetScenesCount} scenes`;
 
   return {
     ...rule,
     sceneRange,
+    targetScenesCount,
     allowedDurationsSec: allowedDurations,
     maxDurationSeconds: maxAllowedDur,
     defaultDurationSeconds: defaultDur,
@@ -173,11 +217,37 @@ function getPlanConfig(userPlan, requestedDuration, resolvedScript = null) {
 }
 
 function normalizePresetKey(rawPreset) {
-  return normalizeKey(
-    rawPreset,
-    GLOBALS.PRESET_ALIASES || {},
-    GLOBALS.BASE_PRESET_MODIFIERS || {},
-    LLM_DEFAULTS.defaultPresetKey
+  const resolved = resolvePresetKey(rawPreset || LLM_DEFAULTS.defaultPresetKey);
+  return PRESETS?.[resolved] ? resolved : LLM_DEFAULTS.defaultPresetKey;
+}
+
+function resolveValidPresetVariant(rawVariant) {
+  if (!rawVariant || typeof rawVariant !== 'string') return null;
+  const cleaned = rawVariant
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) return null;
+  const variants = PRESET_VARIANTS || {};
+  if (Object.prototype.hasOwnProperty.call(variants, cleaned)) {
+    return variants[cleaned]?.key || cleaned;
+  }
+  const underscored = cleaned.replace(/-/g, '_');
+  if (Object.prototype.hasOwnProperty.call(variants, underscored)) {
+    return variants[underscored]?.key || underscored;
+  }
+  return null;
+}
+
+function getPresetVoiceTags(presetKey) {
+  const key = normalizePresetKey(presetKey);
+  return (
+    PRESETS?.[key]?.voiceTags ||
+    (PRESET_VOICE_TAGS && PRESET_VOICE_TAGS[key]) ||
+    (PRESET_VOICE_TAGS && PRESET_VOICE_TAGS[LLM_DEFAULTS.defaultPresetKey]) ||
+    {}
   );
 }
 
@@ -193,20 +263,26 @@ function resolveVisualStyle(
   const rawStyle = String(meta.visualStyle || userInputs.visualStyle || '')
     .trim()
     .toLowerCase();
-  const styles = GLOBALS.VISUAL_STYLES || {};
+  const styles = VISUAL_STYLES || {};
   if (rawStyle && Object.prototype.hasOwnProperty.call(styles, rawStyle)) {
     return styles[rawStyle];
   }
   return null;
 }
 
-function normalizeVoiceDirection(rawDirection, fallbackIntent = 'steady_delivery') {
-  const src = rawDirection && typeof rawDirection === 'object' ? rawDirection : {};
+function normalizeVoiceDirection(
+  rawDirection,
+  fallbackIntent = 'steady_delivery'
+) {
+  const src =
+    rawDirection && typeof rawDirection === 'object' ? rawDirection : {};
   const emphasisList = Array.isArray(src.emphasisPhrases)
     ? src.emphasisPhrases.map((p) => String(p).trim()).filter(Boolean)
     : [];
 
-  const rawShift = String(src.energyShift || 'steady').toLowerCase().trim();
+  const rawShift = String(src.energyShift || 'steady')
+    .toLowerCase()
+    .trim();
   const energyShift = ['slight_up', 'slight_down', 'steady'].includes(rawShift)
     ? rawShift
     : 'steady';
@@ -254,9 +330,7 @@ function normalizeSfxCue(rawCue, sfxDirective = {}, allowActive = false) {
       ? sfxDirective.allowedTimings
       : ['on_enter', 'mid_scene', 'on_beat'];
   const rawTiming = String(rawCue.timing || 'on_enter').trim().toLowerCase();
-  const timing = allowedTimings.includes(rawTiming)
-    ? rawTiming
-    : 'on_enter';
+  const timing = allowedTimings.includes(rawTiming) ? rawTiming : 'on_enter';
 
   const gain = clampNumber(
     rawCue.gain ?? rawCue.volume ?? sfxDirective.defaultGain,
@@ -304,7 +378,7 @@ function alignSpokenToVoiceover(voiceoverText = '', spokenText = '') {
   const baseText = stripAudioTags(voiceoverText);
   const cleanSpoken = stripAudioTags(spokenText);
 
-  if (!baseText) return cleanSpoken;
+  if (!baseText) return collapseDuplicateAudioTags(cleanSpoken);
   if (!cleanSpoken) return baseText;
 
   const baseTokens = normalizeWordTokens(baseText);
@@ -315,7 +389,7 @@ function alignSpokenToVoiceover(voiceoverText = '', spokenText = '') {
     baseTokens.every((word, idx) => word === spokenTokens[idx]);
 
   if (exactMatch) {
-    return String(spokenText).replace(/\s+/g, ' ').trim();
+    return collapseDuplicateAudioTags(spokenText);
   }
 
   const leadingMatch = String(spokenText || '').match(
@@ -325,9 +399,9 @@ function alignSpokenToVoiceover(voiceoverText = '', spokenText = '') {
     ? leadingMatch[0].match(/\[[^\]]*\]/g) || []
     : [];
 
-  return leadingTags.length
-    ? `${leadingTags.join(' ')} ${baseText}`
-    : baseText;
+  return collapseDuplicateAudioTags(
+    leadingTags.length ? `${leadingTags.join(' ')} ${baseText}` : baseText
+  );
 }
 
 function buildFallbackSpokenText({
@@ -344,12 +418,7 @@ function buildFallbackSpokenText({
     return baseText;
   }
 
-  const presetTags =
-    (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS[presetKey]) ||
-    (GLOBALS.PRESET_VOICE_TAGS &&
-      GLOBALS.PRESET_VOICE_TAGS[LLM_DEFAULTS.defaultPresetKey]) ||
-    {};
-
+  const presetTags = getPresetVoiceTags(presetKey);
   const roleKey = role === 'hook' || role === 'cta' ? role : 'body';
   let result = baseText;
 
@@ -372,7 +441,46 @@ function buildFallbackSpokenText({
     result = `${result} [pause]`;
   }
 
-  return result.replace(/\s{2,}/g, ' ').trim();
+  return collapseDuplicateAudioTags(result);
+}
+
+function buildOpeningAndClosingInstructions({
+  openingMode,
+  openingText,
+  closingMode,
+  closingText,
+  scriptTone,
+  presetKey,
+  contentPurpose
+}) {
+  const isSocialMedia =
+    String(contentPurpose || '').trim().toLowerCase() === 'social_media';
+
+  let openingRule = '';
+  if (openingMode === 'none') {
+    openingRule =
+      'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".';
+  } else if (openingMode === 'custom' && openingText) {
+    openingRule = `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening hook ("${openingText}") without altering its meaning.`;
+  } else if (openingMode === 'hook_social' || isSocialMedia) {
+    openingRule = `OPENING (HOOK_SOCIAL): Write Scene 1 ("role": "hook") as a high-retention short-form social media hook for "${presetKey}" with tone "${scriptTone}". Open immediately in the first 1-2 seconds with an intriguing twist, paradox, high-stakes tension, or bold premise—never start with slow background exposition or a novel-like setting intro.`;
+  } else {
+    openingRule = `OPENING (${String(openingMode || 'narration').toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`;
+  }
+
+  let closingRule = '';
+  if (closingMode === 'none') {
+    closingRule =
+      'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".';
+  } else if (closingMode === 'custom' && closingText) {
+    closingRule = `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing CTA ("${closingText}") without altering its meaning.`;
+  } else if (closingMode === 'social_cta' || isSocialMedia) {
+    closingRule = `CLOSING (SOCIAL_CTA): End the final scene ("role": "cta") with a crisp social-media call to action tailored to "${presetKey}"—invite viewers to comment their choice or reaction, follow for more episodes/stories, or save/share—while keeping it natural and punchy rather than overly poetic.`;
+  } else {
+    closingRule = `CLOSING (${String(closingMode || 'narration').toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`;
+  }
+
+  return { openingRule, closingRule };
 }
 
 function extractUsageMetrics(usageMetadata = {}) {
@@ -400,12 +508,15 @@ function attachVisualConsistency(
     structuredScript.characterAndStyleBible || ''
   ).trim();
 
+  const negativeGuard = String(visualStyle?.negativeStyleGuard || '').trim();
+
   const styleParts = Array.from(
     new Set(
       [
-        visualStyle?.promptAnchor,
+        visualStyle?.styleAnchor || visualStyle?.promptAnchor,
         visualStyle?.lightingAndTexture,
-        format?.promptFraming
+        format?.promptFraming,
+        negativeGuard ? `Avoid: ${negativeGuard}` : ''
       ]
         .map((part) =>
           String(part || '')
@@ -439,12 +550,12 @@ function attachVisualConsistency(
         const promptSegments = Array.from(
           new Set(
             [
+              styleAnchor ? `Visual style: ${styleAnchor}` : '',
               characterBible ? `Character bible: ${characterBible}` : '',
               sceneSpecText
                 ? `Scene character & outfit: ${sceneSpecText}`
                 : '',
-              sceneVisual,
-              styleAnchor ? `Style & framing: ${styleAnchor}` : ''
+              sceneVisual
             ]
               .map((s) => s.trim())
               .filter(Boolean)
@@ -478,8 +589,10 @@ async function generateStructuredScript(rawPayload) {
     rawPayload?.payload || rawPayload?.data || rawPayload || {};
   const { meta = {}, userInputs = {}, orchestration = {} } = masterPayload;
   const settings = masterPayload?.settings || rawPayload?.settings || {};
+  const canonicalContext = masterPayload?.canonicalContext || {};
+
   const resolvedParams =
-    masterPayload.resolvedParams || resolvePipelineParameters(masterPayload);
+    masterPayload.resolvedParams || buildJobSettings(masterPayload);
 
   const sceneSpecs = Array.isArray(masterPayload.sceneSpecs)
     ? masterPayload.sceneSpecs
@@ -488,47 +601,76 @@ async function generateStructuredScript(rawPayload) {
       : null;
 
   const rawPlan =
-    resolvedParams.meta?.userPlan || meta.userPlan || defaultPlanKey;
+    canonicalContext.plan ||
+    resolvedParams.planKey ||
+    resolvedParams.meta?.userPlan ||
+    meta.userPlan ||
+    defaultPlanKey;
   const userPlan = normalizeKey(
     rawPlan,
     {},
-    GLOBALS.PLAN_POLICIES,
+    PLAN_POLICIES,
     defaultPlanKey
   );
-  const presetKey =
-    resolvedParams.preset?.key ||
-    normalizePresetKey(
-      meta.preset || userInputs.preset || LLM_DEFAULTS.defaultPresetKey
-    );
-  const presetVariant = resolvedParams.preset?.activeVariant || null;
+  const presetKey = normalizePresetKey(
+    userInputs.preset ||
+      resolvedParams.preset?.key ||
+      canonicalContext.preset ||
+      LLM_DEFAULTS.defaultPresetKey
+  );
+  const presetVariant = resolveValidPresetVariant(
+    userInputs.presetVariant ||
+      canonicalContext.presetVariant ||
+      resolvedParams.preset?.activeVariant ||
+      null
+  );
 
   const scriptModelId = resolveAiModelId('llm', {
     explicitModelId:
-      meta.scriptModelId || meta.llmModelId || userInputs.scriptModelId,
+      canonicalContext.models?.llm ||
+      meta.scriptModelId ||
+      meta.llmModelId ||
+      userInputs.scriptModelId,
     preset: presetKey,
     userPlan
   });
 
   const dialogueModelId = resolveAiModelId('llm', {
     explicitModelId:
-      meta.dialogueModelId ||
-      userInputs.dialogueModelId ||
-      scriptModelId,
+      meta.dialogueModelId || userInputs.dialogueModelId || scriptModelId,
     preset: presetKey,
     userPlan
   });
 
   const { aiClient, Type } = await getGeminiClient();
 
-  const planConfig = getPlanConfig(
-    userPlan,
-    meta.targetDurationSeconds,
-    resolvedParams.voiceAndScript?.script
+  const requestedDuration =
+    Number(
+      canonicalContext.targetDurationSeconds ||
+        settings.durationSeconds ||
+        masterPayload.targetDurationSeconds ||
+        meta.targetDurationSeconds ||
+        0
+    ) || null;
+
+  const planConfig = getPlanConfig(userPlan, requestedDuration, {
+    ...(resolvedParams.voiceAndScript?.script || {}),
+    durationSeconds:
+      requestedDuration || resolvedParams.voiceAndScript?.script?.durationSeconds,
+    targetScenesCount:
+      canonicalContext.targetScenesCount ||
+      settings.targetScenesCount ||
+      resolveTargetScenesCount(requestedDuration || 30)
+  });
+  const targetScenesCount = planConfig.targetScenesCount;
+
+  const effectiveMode = resolveUserInputMode(
+    userInputs.mode ?? resolvedParams.userInputs?.mode,
+    {
+      allowCustomScript: Boolean(planConfig.allowCustomScript),
+      fallback: 'idea'
+    }
   );
-  const effectiveMode =
-    planConfig.allowCustomScript && userInputs.mode === 'custom_script'
-      ? 'custom_script'
-      : 'idea';
 
   const targetLanguage = resolveRequestedLanguage(masterPayload, resolvedParams);
   const languageLabel =
@@ -545,11 +687,11 @@ async function generateStructuredScript(rawPayload) {
       : typeof orchestration.endingBufferSeconds === 'number'
         ? clampNumber(
             orchestration.endingBufferSeconds,
-            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.min,
-            GLOBALS.SAFETY_LIMITS.endingBufferSeconds.max,
+            SAFETY_LIMITS?.endingBufferSeconds?.min ?? 0,
+            SAFETY_LIMITS?.endingBufferSeconds?.max ?? 10,
             2
           )
-        : GLOBALS.SAFETY_LIMITS.endingBufferSeconds.defaultValue;
+        : (SAFETY_LIMITS?.endingBufferSeconds?.defaultValue ?? 1.5);
 
   const pacing =
     resolvedParams.voiceAndScript?.script?.pacing ||
@@ -567,6 +709,7 @@ async function generateStructuredScript(rawPayload) {
   const visualStyle = resolveVisualStyle(meta, userInputs, visualFormatCfg);
 
   const explicitMediaMode =
+    canonicalContext.mediaMode ||
     settings.mediaMode ||
     masterPayload?.videoConfig?.mediaMode ||
     userInputs.mediaMode ||
@@ -594,6 +737,7 @@ async function generateStructuredScript(rawPayload) {
   };
 
   const resolvedVoiceModelId =
+    canonicalContext.models?.voice ||
     resolvedParams.voiceAndScript?.voice?.modelId ||
     resolveVoiceModelId({
       explicitModelId: meta.voiceModelId || userInputs.voiceModelId,
@@ -606,11 +750,7 @@ async function generateStructuredScript(rawPayload) {
       : modelSupportsAudioTags(resolvedVoiceModelId);
 
   const presetTagGuide =
-    resolvedParams.voiceAndScript?.voice?.tags ||
-    (GLOBALS.PRESET_VOICE_TAGS && GLOBALS.PRESET_VOICE_TAGS[presetKey]) ||
-    (GLOBALS.PRESET_VOICE_TAGS &&
-      GLOBALS.PRESET_VOICE_TAGS[LLM_DEFAULTS.defaultPresetKey]) ||
-    {};
+    resolvedParams.voiceAndScript?.voice?.tags || getPresetVoiceTags(presetKey);
 
   const resolvedVoice = resolveVoiceFromCatalog(
     meta,
@@ -648,6 +788,12 @@ async function generateStructuredScript(rawPayload) {
     resolvedParams?.voiceAndScript?.narration ||
     null;
 
+  const contentPurpose =
+    narrationCfg?.contentPurpose ||
+    canonicalContext?.narration?.contentPurpose ||
+    NARRATION_DEFAULTS?.defaultContentPurpose ||
+    'general_narration';
+
   const rawCustomHook =
     narrationCfg?.opening?.text ??
     narrationCfg?.customNarrationHook ??
@@ -676,32 +822,34 @@ async function generateStructuredScript(rawPayload) {
   const closingText =
     closingMode === 'custom' ? stripAudioTags(rawCustomCta) : '';
 
+  const { openingRule, closingRule } = buildOpeningAndClosingInstructions({
+    openingMode,
+    openingText,
+    closingMode,
+    closingText,
+    scriptTone,
+    presetKey,
+    contentPurpose
+  });
+
   const systemInstruction = `You are an expert short-form video director for Cempai.ai.
 MANDATORY RULES:
-1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''}
-2. Divide the video into ${planConfig.sceneRange} scenes with "${pacing}" pacing and tone: "${scriptTone}".
+1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST equal approximately ${planConfig.targetDurationSeconds}s and MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''}
+2. Generate EXACTLY ${targetScenesCount} scenes (${planConfig.sceneRange}) with "${pacing}" pacing and tone: "${scriptTone}". Do NOT output fewer or more than ${targetScenesCount} scenes.
 3. OPENING & CLOSING STRUCTURE:
-   - ${
-     openingMode === 'none'
-       ? 'OPENING (NONE): Do NOT include an opening hook, teaser question, or social intro. Start Scene 1 directly with the core topic using "role": "body".'
-       : openingMode === 'custom' && openingText
-         ? `OPENING (CUSTOM): Start Scene 1 ("role": "hook") using the user's exact opening hook ("${openingText}") without altering its meaning.`
-         : `OPENING (${openingMode.toUpperCase()}): Author an organic opening scene ("role": "hook") aligned with "${openingMode}" mode and tone "${scriptTone}", without cliché marketing filler.`
-   }
-   - ${
-     closingMode === 'none'
-       ? 'CLOSING (NONE): Do NOT include a call-to-action (CTA), follow/subscribe prompt, or sign-off. End the final scene directly on the last substantive idea using "role": "body".'
-       : closingMode === 'custom' && closingText
-         ? `CLOSING (CUSTOM): End the final scene ("role": "cta") using the user's exact closing CTA ("${closingText}") without altering its meaning.`
-         : `CLOSING (${closingMode.toUpperCase()}): Author a cohesive closing scene ("role": "cta") aligned with "${closingMode}" mode and preset "${presetKey}".`
-   }
+   - ${openingRule}
+   - ${closingRule}
    - Tag every middle scene with "role": "body".
 4. FORMAT, VISUAL & CHARACTER CONSISTENCY:
    - Target aspect ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''}
    - Visual media mode: "${effectiveMediaModeKey}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear, silent camera or subject motion in "visualPrompt" (no audio or sound cues); when "static_image", focus on a strong composition ready for subtle silent camera motion.
    - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${
      visualStyle
-       ? `\n   - Apply visual style "${visualStyle.label}" (${visualStyle.promptAnchor}) consistently across the visual direction.${
+       ? `\n   - MANDATORY VISUAL STYLE: "${visualStyle.label}" (${visualStyle.styleAnchor || visualStyle.promptAnchor}). Apply this exact style across "characterAndStyleBible" and every scene's "visualPrompt".${
+           visualStyle.negativeStyleGuard
+             ? ` Do NOT use or describe elements from: ${visualStyle.negativeStyleGuard}.`
+             : ''
+         }${
            visualStyle.allowTextInImage === false
              ? ' Avoid text, watermarks, or random letters inside the visual scene.'
              : ''
@@ -721,7 +869,7 @@ MANDATORY RULES:
    - "voiceoverText" MUST be CLEAN plain text WITHOUT any bracketed audio tags like [whisper], [pause], or [emphasis] so subtitles stay clean and readable.
    - "spokenText" is for voice synthesis (${resolvedVoiceModelId}). ${
      supportsTags
-       ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Keep tags natural and concise so they never sound robotic or get read as raw words.`
+       ? `Include concise bracketed Eleven v4 delivery tags (e.g. [whisper], [slowly], [pause], [measured, steady], [low, eerie], [emphasis]) inline right before the phrases/shifts that need tone, pace, volume, or emphasis changes, guided by preset "${presetKey}" (suggested tags -> hook: ${presetTagGuide.hook || '[steady]'}, body: ${presetTagGuide.body || '[steady]'}, cta: ${presetTagGuide.cta || '[steady]'}). Never repeat the same tag back-to-back like [emphasis] [emphasis]. Keep tags natural and concise so they never sound robotic or get read as raw words.`
        : 'Keep "spokenText" clean without bracketed tags.'
    }
    - CRITICAL NARRATION & SUBTITLE SYNCHRONIZATION RULES (STRICT):
@@ -750,12 +898,13 @@ MANDATORY RULES:
 Generate the structured video script using these inputs:
 - Spoken Output Language: ${languageLabel} (${languageDirectiveText})
 - Plan Tier: ${userPlan}
+- Content Purpose: ${contentPurpose}
 - Mode: ${effectiveMode}
 - Tone: ${scriptTone}
 - Preset Style: ${presetKey}${presetVariant ? ` (Variant: ${presetVariant})` : ''}
 - Aspect Ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}
 - Visual Media Mode: ${effectiveMediaModeKey}
-- Visual Style Override: ${visualStyle ? visualStyle.key : 'preset_default'}
+- Visual Style Override: ${visualStyle ? `${visualStyle.key} (${visualStyle.styleAnchor || visualStyle.promptAnchor})` : 'preset_default'}
 - SFX Enabled: ${sfxDirective.enabled} (Max Cues: ${sfxDirective.maxCuesPerVideo})
 - Voice Model ID: ${resolvedVoiceModelId}
 - Voice Slot: ${voiceConfig.voiceSlot || 'default'}
@@ -778,13 +927,14 @@ ${
       : `- Closing CTA (${closingMode}): Let Gemini AI write a natural closing line in ${languageLabel} matching mode "${closingMode}".`
 }
 - Target Duration Seconds: ${planConfig.targetDurationSeconds}
+- Target Scenes Count: ${targetScenesCount}
 - Ending Buffer Seconds: ${endingBufferSeconds}
 - Pacing: ${pacing}
 `;
 
   try {
     console.log(
-      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Ratio: [${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}] | MediaMode: [${effectiveMediaModeKey}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s`
+      `🚀 [Pipeline LLM] Plan: [${userPlan}] | Mode: [${effectiveMode}] | Lang: [${targetLanguage.toUpperCase()}] | Preset: [${presetKey}${presetVariant ? `:${presetVariant}` : ''}] | Style: [${visualStyle?.key || 'none'}] | Ratio: [${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}] | MediaMode: [${effectiveMediaModeKey}] | SFX: [${sfxDirective.enabled ? `on(max=${sfxDirective.maxCuesPerVideo})` : 'off'}] | Target: ${planConfig.targetDurationSeconds}s / ${targetScenesCount} escenas`
     );
 
     const response = await aiClient.models.generateContent({
@@ -902,29 +1052,41 @@ ${
     const usageMetrics = extractUsageMetrics(response.usageMetadata);
     const structuredScript = JSON.parse(response.text);
 
+    const rawScenesList = Array.isArray(structuredScript.scenes)
+      ? structuredScript.scenes.slice(0, targetScenesCount)
+      : [];
+
     let cursorSec = 0;
     let activeSfxCount = 0;
     const maxSfx = Number(sfxDirective.maxCuesPerVideo || 0);
     const validatedScenes = [];
     const maxAllowed = planConfig.targetDurationSeconds;
 
-    for (let i = 0; i < (structuredScript.scenes || []).length; i++) {
-      const scene = structuredScript.scenes[i];
-      const rawDur = Number(scene.durationSeconds) || 4;
-      const remaining = Number((maxAllowed - cursorSec).toFixed(2));
-
-      if (remaining <= 0.5) break;
+    for (let i = 0; i < rawScenesList.length; i++) {
+      const scene = rawScenesList[i];
+      const remainingScenes = rawScenesList.length - i;
+      const remaining = Math.max(
+        0.5,
+        Number((maxAllowed - cursorSec).toFixed(2))
+      );
+      const fallbackEvenDur = Number((remaining / remainingScenes).toFixed(2));
+      const rawDur =
+        Number(scene.durationSeconds) > 0
+          ? Number(scene.durationSeconds)
+          : fallbackEvenDur;
 
       const finalDur =
-        rawDur <= remaining ? Number(rawDur.toFixed(2)) : remaining;
+        i === rawScenesList.length - 1
+          ? remaining
+          : Math.min(remaining, Math.max(1, Number(rawDur.toFixed(2))));
+
       const startSeconds = Number(cursorSec.toFixed(2));
       const endSeconds = Number((startSeconds + finalDur).toFixed(2));
       const isFirstScene = i === 0;
-      const isLastScene = i === structuredScript.scenes.length - 1;
+      const isLastScene = i === rawScenesList.length - 1;
 
       let resolvedRole =
-        scene.role ||
-        (isFirstScene ? 'hook' : isLastScene ? 'cta' : 'body');
+        scene.role || (isFirstScene ? 'hook' : isLastScene ? 'cta' : 'body');
 
       if (openingMode === 'none' && resolvedRole === 'hook') {
         resolvedRole = 'body';
@@ -1096,21 +1258,24 @@ async function generateDialogueScript(rawPayload) {
     rawPayload?.payload || rawPayload?.data || rawPayload || {};
   const { meta = {}, userInputs = {} } = masterPayload;
   const resolvedParams =
-    masterPayload.resolvedParams || resolvePipelineParameters(masterPayload);
+    masterPayload.resolvedParams || buildJobSettings(masterPayload);
 
   const rawPlan =
-    resolvedParams.meta?.userPlan || meta.userPlan || defaultPlanKey;
+    resolvedParams.planKey ||
+    resolvedParams.meta?.userPlan ||
+    meta.userPlan ||
+    defaultPlanKey;
   const userPlan = normalizeKey(
     rawPlan,
     {},
-    GLOBALS.PLAN_POLICIES,
+    PLAN_POLICIES,
     defaultPlanKey
   );
-  const presetKey =
-    resolvedParams.preset?.key ||
-    normalizePresetKey(
-      meta.preset || userInputs.preset || LLM_DEFAULTS.defaultPresetKey
-    );
+  const presetKey = normalizePresetKey(
+    userInputs.preset ||
+      resolvedParams.preset?.key ||
+      LLM_DEFAULTS.defaultPresetKey
+  );
   const dialogueModelId = resolveAiModelId('llm', {
     explicitModelId:
       meta.dialogueModelId ||

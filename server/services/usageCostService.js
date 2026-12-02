@@ -1,7 +1,17 @@
 // server/services/usageCostService.js
 require('dotenv').config();
-const { GLOBALS, PLAN_POLICIES, PRODUCTS } = require('../config/globals');
-const { clampNumber, normalizeKey, buildUsageRecord } = require('../utils/sharedHelpers');
+const {
+  USAGE_COST_DEFAULTS: GLOBAL_USAGE_COST_DEFAULTS,
+  PLAN_POLICIES,
+  PRODUCTS,
+  PRESET_VARIANTS,
+  resolvePresetKey
+} = require('../config/globals');
+const {
+  clampNumber,
+  normalizeKey,
+  buildUsageRecord
+} = require('../utils/sharedHelpers');
 
 const usageRecords = new Map();
 
@@ -10,12 +20,38 @@ const DEFAULT_PLAN_KEY =
 const DEFAULT_PRODUCT_KEY =
   (PRODUCTS && Object.keys(PRODUCTS)[0]) || 'studio_lite';
 
-const USAGE_COST_DEFAULTS = GLOBALS?.USAGE_COST_DEFAULTS || {
+function normalizeVariantKeySafe(rawVariant) {
+  if (!rawVariant || typeof rawVariant !== 'string') return null;
+  const cleaned = rawVariant
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) return null;
+  const variants = PRESET_VARIANTS || {};
+  if (Object.prototype.hasOwnProperty.call(variants, cleaned)) {
+    return variants[cleaned]?.key || cleaned;
+  }
+  const underscored = cleaned.replace(/-/g, '_');
+  if (Object.prototype.hasOwnProperty.call(variants, underscored)) {
+    return variants[underscored]?.key || underscored;
+  }
+  return null;
+}
+
+const SAFE_GLOBAL_USAGE =
+  GLOBAL_USAGE_COST_DEFAULTS && typeof GLOBAL_USAGE_COST_DEFAULTS === 'object'
+    ? GLOBAL_USAGE_COST_DEFAULTS
+    : {};
+
+const USAGE_COST_DEFAULTS = {
   currency: 'USD',
   minRate: 0,
   maxRate: 100,
   maxTotalCost: 1000000,
   defaultClipDurationSeconds: 5,
+  ...SAFE_GLOBAL_USAGE,
   rates: {
     llmPer1kTokens: 0.002,
     ttsPer1kChars: 0.015,
@@ -23,7 +59,8 @@ const USAGE_COST_DEFAULTS = GLOBALS?.USAGE_COST_DEFAULTS || {
     videoClipPerSecond: 0.08,
     renderPerSecond: 0.001,
     musicMixPerJob: 0.002,
-    sfxPerCue: 0.0015
+    sfxPerCue: 0.0015,
+    ...(SAFE_GLOBAL_USAGE.rates || {})
   }
 };
 
@@ -79,7 +116,7 @@ const DEFAULT_RATES = {
 
 function roundCost(value) {
   const maxTotal = USAGE_COST_DEFAULTS.maxTotalCost ?? 1000000;
-  const num = clampNumber(value, 0, maxTotal, 0);
+  const num = clampNumber(value, 0, maxTotal, 6);
   return Math.round(num * 1e6) / 1e6;
 }
 
@@ -135,15 +172,22 @@ function initJobUsage(jobId, meta = {}) {
   const normalizedPlan = normalizeKey(
     meta.userPlan,
     {},
-    PLAN_POLICIES || GLOBALS?.PLAN_POLICIES || {},
+    PLAN_POLICIES || {},
     DEFAULT_PLAN_KEY
   );
   const normalizedProduct = normalizeKey(
     meta.product,
     {},
-    PRODUCTS || GLOBALS?.PRODUCTS || {},
+    PRODUCTS || {},
     DEFAULT_PRODUCT_KEY
   );
+  const rawPresetCandidate = meta.userInputs?.preset ?? meta.preset ?? null;
+  const resolvedPreset = rawPresetCandidate
+    ? resolvePresetKey(rawPresetCandidate)
+    : null;
+  const rawVariantCandidate =
+    meta.userInputs?.presetVariant ?? meta.presetVariant ?? null;
+  const resolvedVariant = normalizeVariantKeySafe(rawVariantCandidate);
 
   const nowIso = new Date().toISOString();
   const record = {
@@ -151,7 +195,8 @@ function initJobUsage(jobId, meta = {}) {
     userId: meta.userId || null,
     userPlan: normalizedPlan,
     product: normalizedProduct,
-    preset: meta.preset || null,
+    preset: resolvedPreset,
+    presetVariant: resolvedVariant,
     mediaMode: meta.mediaMode || null,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -196,7 +241,10 @@ function recalculateTotals(record) {
     renderDurationSeconds += Number(step.metrics?.renderDurationSeconds || 0);
     totalLatencyMs += Number(step.telemetry?.latencyMs || 0);
 
-    if (typeof step.reportedCostUsd === 'number' && !Number.isNaN(step.reportedCostUsd)) {
+    if (
+      typeof step.reportedCostUsd === 'number' &&
+      !Number.isNaN(step.reportedCostUsd)
+    ) {
       reportedCostUsd += step.reportedCostUsd;
     }
     estimatedCostUsd += Number(step.estimatedCostUsd || 0);
@@ -213,7 +261,9 @@ function recalculateTotals(record) {
     totalLatencyMs,
     estimatedCostUsd: roundCost(estimatedCostUsd),
     reportedCostUsd: roundCost(reportedCostUsd),
-    finalCostUsd: roundCost(reportedCostUsd > 0 ? reportedCostUsd : estimatedCostUsd)
+    finalCostUsd: roundCost(
+      reportedCostUsd > 0 ? reportedCostUsd : estimatedCostUsd
+    )
   };
   record.updatedAt = new Date().toISOString();
 }
@@ -223,7 +273,9 @@ function recordStepUsage(jobId, stepName, rawUsage = {}, meta = {}) {
   const rates = resolveEffectiveRates(rawUsage.rates || meta.rates || {});
 
   const llmTokens = Number(rawUsage.llmTokens || rawUsage.totalTokens || 0);
-  const ttsCharacters = Number(rawUsage.ttsCharacters || rawUsage.characters || 0);
+  const ttsCharacters = Number(
+    rawUsage.ttsCharacters || rawUsage.characters || 0
+  );
   const imagesGenerated = Number(rawUsage.imagesGenerated || 0);
   const videoClipsGenerated = Number(rawUsage.videoClipsGenerated || 0);
   const sfxCuesCount = Number(rawUsage.sfxCuesCount || 0);
@@ -232,8 +284,7 @@ function recordStepUsage(jobId, stepName, rawUsage = {}, meta = {}) {
   const audioSeconds = Number(rawUsage.audioSeconds || 0);
   const latencyMs = Number(rawUsage.latencyMs || 0);
 
-  const fallbackClipSecs =
-    USAGE_COST_DEFAULTS.defaultClipDurationSeconds ?? 5;
+  const fallbackClipSecs = USAGE_COST_DEFAULTS.defaultClipDurationSeconds ?? 5;
 
   const calculatedEstimate =
     (llmTokens / 1000) * rates.llmPer1kTokens +
@@ -337,7 +388,9 @@ function listAllUsage() {
       byProduct[prodKey] = { jobs: 0, totalCostUsd: 0 };
     }
     byProduct[prodKey].jobs += 1;
-    byProduct[prodKey].totalCostUsd = roundCost(byProduct[prodKey].totalCostUsd + cost);
+    byProduct[prodKey].totalCostUsd = roundCost(
+      byProduct[prodKey].totalCostUsd + cost
+    );
 
     if (!byPlan[planKey]) {
       byPlan[planKey] = { jobs: 0, totalCostUsd: 0 };
@@ -375,7 +428,8 @@ function buildApiUsageBreakdown(jobUsageOrId) {
       ? usageRecords.get(jobUsageOrId)
       : jobUsageOrId;
 
-  const steps = record?.steps && typeof record.steps === 'object' ? record.steps : {};
+  const steps =
+    record?.steps && typeof record.steps === 'object' ? record.steps : {};
 
   const scriptStep = steps.script_generation || null;
   const audioStep = steps.audio_synthesis || null;
@@ -431,7 +485,8 @@ function buildApiUsageBreakdown(jobUsageOrId) {
         costUsd: sttCost
       }
     },
-    totalApiCostUsd
+    totalApiCostUsd,
+    totalEstimatedCostUsd: totalApiCostUsd
   };
 }
 

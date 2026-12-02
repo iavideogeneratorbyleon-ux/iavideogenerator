@@ -1,5 +1,9 @@
 // server/config/params/subtitleParams.js
-const { GLOBALS, RENDER_DEFAULTS, PLAN_POLICIES } = require('../globals');
+const {
+  SUBTITLE_DEFAULTS: GLOBAL_SUBTITLE,
+  RENDER_DEFAULTS
+} = require('../globals');
+const { normalizeKey } = require('../../utils/sharedHelpers');
 const { resolveFormatParams } = require('./formatParams');
 const { normalizePresetKey, resolveVariantKey } = require('./presetParams');
 const {
@@ -8,53 +12,37 @@ const {
   getPresetSubtitleStyle
 } = require('../../utils/subtitleStyles');
 
-const GLOBAL_SUBTITLE =
-  GLOBALS && typeof GLOBALS.SUBTITLE_DEFAULTS === 'object'
-    ? GLOBALS.SUBTITLE_DEFAULTS
-    : {};
 const GLOBAL_SYNC =
   GLOBAL_SUBTITLE && typeof GLOBAL_SUBTITLE.sync === 'object'
     ? GLOBAL_SUBTITLE.sync
     : {};
 
 const SUBTITLE_PARAM_DEFAULTS = {
-  defaultPreset: GLOBAL_SUBTITLE.defaultPreset || 'default',
-  verticalRatioKey: GLOBAL_SUBTITLE.verticalAspectRatio || '9:16',
+  defaultPreset: GLOBAL_SUBTITLE?.defaultPreset || 'default',
+  verticalRatioKey: GLOBAL_SUBTITLE?.verticalAspectRatio || '9:16',
   defaultAspectRatio:
-    GLOBAL_SUBTITLE.defaultAspectRatio ||
+    GLOBAL_SUBTITLE?.defaultAspectRatio ||
     RENDER_DEFAULTS?.defaultAspectRatio ||
-    PLAN_POLICIES?.free_trial?.defaultAspectRatio ||
     '9:16',
   defaultResolution:
-    GLOBAL_SUBTITLE.defaultResolution ||
+    GLOBAL_SUBTITLE?.defaultResolution ||
     RENDER_DEFAULTS?.defaultResolution ||
     '720p',
-  defaultPlan: GLOBAL_SUBTITLE.defaultPlan || 'free_trial',
+  defaultPlan: GLOBAL_SUBTITLE?.defaultPlan || 'free_trial',
   defaultBottomRatioVertical:
-    GLOBAL_SUBTITLE.defaultBottomRatioVertical ?? 0.84,
+    GLOBAL_SUBTITLE?.defaultBottomRatioVertical ?? 0.84,
   defaultBottomRatioHorizontal:
-    GLOBAL_SUBTITLE.defaultBottomRatioHorizontal ?? 0.88,
+    GLOBAL_SUBTITLE?.defaultBottomRatioHorizontal ?? 0.88,
   defaultMaxLineWidthRatio:
-    GLOBAL_SUBTITLE.defaultMaxLineWidthRatio ?? 0.84,
+    GLOBAL_SUBTITLE?.defaultMaxLineWidthRatio ?? 0.84,
   sync: {
     enabledByDefault: GLOBAL_SYNC.enabledByDefault ?? true,
     stripVoiceTags: GLOBAL_SYNC.stripVoiceTags ?? true,
     maxCharsPerLineByRatio: {
-      '9:16': 26,
-      '1:1': 32,
-      '16:9': 44,
       ...(GLOBAL_SYNC.maxCharsPerLineByRatio || {})
     },
     maxLinesPerCue: GLOBAL_SYNC.maxLinesPerCue ?? 2,
     maxWordsPerCueByPreset: {
-      viral_social: 4,
-      tiktok_viral: 4,
-      mr_beast: 3,
-      animated_entertainment: 5,
-      educational: 6,
-      documentary: 6,
-      cinematic: 6,
-      default: 7,
       ...(GLOBAL_SYNC.maxWordsPerCueByPreset || {})
     },
     minCueDurationSec: GLOBAL_SYNC.minCueDurationSec ?? 0.45,
@@ -94,10 +82,7 @@ function resolveSubtitleStyleKey({
   const defaultPreset = SUBTITLE_PARAM_DEFAULTS.defaultPreset;
 
   if (explicitStyle) {
-    const cleanedExplicit = String(explicitStyle)
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '_');
+    const cleanedExplicit = normalizeKey(explicitStyle, {}, {}, '');
     const matchedKey = Object.keys(VARIANT_SUBTITLE_OVERRIDES).find(
       (k) =>
         k === cleanedExplicit ||
@@ -112,10 +97,7 @@ function resolveSubtitleStyleKey({
     return variantKey;
   }
 
-  const presetKey = normalizePresetKey(preset);
-  return Object.prototype.hasOwnProperty.call(VARIANT_SUBTITLE_OVERRIDES, presetKey)
-    ? presetKey
-    : defaultPreset;
+  return normalizeKey(preset, {}, VARIANT_SUBTITLE_OVERRIDES, defaultPreset);
 }
 
 function resolveSubtitleParams({
@@ -133,7 +115,8 @@ function resolveSubtitleParams({
     formatCfg.aspectRatio === SUBTITLE_PARAM_DEFAULTS.verticalRatioKey;
 
   const normalizedPresetKey = normalizePresetKey(preset);
-  const resolvedVariant = resolveVariantKey(variant || preset) || variant || null;
+  const resolvedVariant =
+    resolveVariantKey(variant || preset) || variant || null;
 
   const resolvedPack = resolveSubtitleStyle({
     preset: normalizedPresetKey,
@@ -164,12 +147,12 @@ function resolveSubtitleParams({
     : SUBTITLE_PARAM_DEFAULTS.defaultBottomRatioHorizontal;
 
   const bottomRatio = isVertical
-    ? mergedStyle.bottomRatio9x16 ??
+    ? (mergedStyle.bottomRatio9x16 ??
       formatCfg.safeZones?.subtitleBottomRatio ??
-      fallbackBottomRatio
-    : mergedStyle.bottomRatioDefault ??
+      fallbackBottomRatio)
+    : (mergedStyle.bottomRatioDefault ??
       formatCfg.safeZones?.subtitleBottomRatio ??
-      fallbackBottomRatio;
+      fallbackBottomRatio);
 
   const maxLineWidthRatio = Math.min(
     mergedStyle.maxLineWidthRatio ??

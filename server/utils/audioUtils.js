@@ -43,9 +43,10 @@ async function getAudioDuration(filePath) {
       }
 
       const rawDuration = Number(metadata?.format?.duration);
-      const duration = Number.isFinite(rawDuration) && rawDuration > 0
-        ? rawDuration
-        : DEFAULT_DURATION_FALLBACK;
+      const duration =
+        Number.isFinite(rawDuration) && rawDuration > 0
+          ? rawDuration
+          : DEFAULT_DURATION_FALLBACK;
 
       resolve(duration);
     });

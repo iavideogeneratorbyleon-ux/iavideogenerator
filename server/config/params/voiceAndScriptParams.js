@@ -1,558 +1,556 @@
 // server/config/params/voiceAndScriptParams.js
 const {
   GLOBALS,
+  VOICE_AND_SCRIPT_DEFAULTS: GLOBAL_VOICE_AND_SCRIPT,
+  AUDIO_MIX_DEFAULTS: GLOBAL_AUDIO_MIX,
+  SFX_DEFAULTS: GLOBAL_SFX,
   VOICE_CATALOG,
-  STUDIO_LITE_VOICES_BY_LANG,
   VOICE_PRESET_OVERRIDES,
   SAFETY_LIMITS,
-  PLAN_POLICIES,
-  RENDER_DEFAULTS,
-  resolveVoiceModelId,
-  modelSupportsAudioTags
+  PLAN_POLICIES
 } = require('../globals');
-const { clampNumber } = require('../../utils/sharedHelpers');
-const { resolvePresetParams } = require('./presetParams');
-
-const GLOBAL_VOICE_SCRIPT_DEFAULTS =
-  GLOBALS && typeof GLOBALS.VOICE_AND_SCRIPT_DEFAULTS === 'object'
-    ? GLOBALS.VOICE_AND_SCRIPT_DEFAULTS
-    : {};
-const GLOBAL_AUDIO_MIX =
-  GLOBALS && typeof GLOBALS.AUDIO_MIX_DEFAULTS === 'object'
-    ? GLOBALS.AUDIO_MIX_DEFAULTS
-    : {};
-const GLOBAL_SFX_DEFAULTS =
-  GLOBALS && typeof GLOBALS.SFX_DEFAULTS === 'object'
-    ? GLOBALS.SFX_DEFAULTS
-    : {};
+const { clampNumber, normalizeKey } = require('../../utils/sharedHelpers');
+const { normalizePresetKey, resolvePresetParams } = require('./presetParams');
+const { normalizeVisualMediaModeKey } = require('./visualFormatParams');
 
 const VOICE_AND_SCRIPT_DEFAULTS = {
-  defaultLanguage: GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultLanguage || 'en',
-  spanishPrefix: GLOBAL_VOICE_SCRIPT_DEFAULTS.spanishPrefix || 'es',
-  defaultPlanKey: GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultPlanKey || 'free_trial',
-  defaultPresetKey: GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultPresetKey || 'default',
+  defaultLanguage: GLOBAL_VOICE_AND_SCRIPT?.defaultLanguage || 'es',
+  spanishPrefix: GLOBAL_VOICE_AND_SCRIPT?.spanishPrefix || 'es',
+  defaultPlanKey: GLOBAL_VOICE_AND_SCRIPT?.defaultPlanKey || 'free_trial',
+  defaultPresetKey: GLOBAL_VOICE_AND_SCRIPT?.defaultPresetKey || 'default',
   defaultMediaModeKey:
-    GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultMediaModeKey ||
-    RENDER_DEFAULTS?.defaultMediaMode ||
-    'static_only',
-  defaultMode: GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultMode || 'idea',
-  scriptMode: GLOBAL_VOICE_SCRIPT_DEFAULTS.scriptMode || 'script',
-  defaultDurationSeconds:
-    GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultDurationSeconds ??
-    PLAN_POLICIES?.free_trial?.defaultDurationSeconds ??
-    30,
+    GLOBAL_VOICE_AND_SCRIPT?.defaultMediaModeKey || 'static_only',
+  defaultMode: GLOBAL_VOICE_AND_SCRIPT?.defaultMode || 'idea',
+  scriptMode: GLOBAL_VOICE_AND_SCRIPT?.scriptMode || 'script',
+  defaultDurationSeconds: GLOBAL_VOICE_AND_SCRIPT?.defaultDurationSeconds ?? 30,
   defaultWordsPerMinuteTarget:
-    GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget ?? 145,
+    GLOBAL_VOICE_AND_SCRIPT?.defaultWordsPerMinuteTarget ?? 145,
   defaultEndingBufferSeconds:
-    GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultEndingBufferSeconds ?? 1.5,
-  defaultMaxSfxCues: GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultMaxSfxCues ?? 2,
+    GLOBAL_VOICE_AND_SCRIPT?.defaultEndingBufferSeconds ?? 1.5,
+  defaultMaxSfxCues: GLOBAL_VOICE_AND_SCRIPT?.defaultMaxSfxCues ?? 2,
   defaultSceneSplitRatios: {
-    hook: 0.2,
-    body: 0.65,
-    cta: 0.15,
-    ...(GLOBAL_VOICE_SCRIPT_DEFAULTS.defaultSceneSplitRatios || {})
+    hook: GLOBAL_VOICE_AND_SCRIPT?.defaultSceneSplitRatios?.hook ?? 0.2,
+    body: GLOBAL_VOICE_AND_SCRIPT?.defaultSceneSplitRatios?.body ?? 0.65,
+    cta: GLOBAL_VOICE_AND_SCRIPT?.defaultSceneSplitRatios?.cta ?? 0.15
   },
   keepCleanVoiceoverText:
-    GLOBAL_VOICE_SCRIPT_DEFAULTS.keepCleanVoiceoverText ?? true,
+    GLOBAL_VOICE_AND_SCRIPT?.keepCleanVoiceoverText ?? true,
   fallbackVoicesByLang: {
-    es: 'es_voice_1',
-    en: 'en_voice_1',
-    ...(GLOBAL_VOICE_SCRIPT_DEFAULTS.fallbackVoicesByLang || {})
+    es: GLOBAL_VOICE_AND_SCRIPT?.fallbackVoicesByLang?.es || 'es_voice_1',
+    en: GLOBAL_VOICE_AND_SCRIPT?.fallbackVoicesByLang?.en || 'en_voice_1'
   },
   voiceSettingsFallback: {
-    speed: { min: 0.5, max: 2.0, defaultValue: 1.0 },
-    stability: { min: 0, max: 1, defaultValue: 0.5 },
-    style: { min: 0, max: 1, defaultValue: 0 },
-    similarity_boost: { min: 0, max: 1, defaultValue: 0.75 },
-    endingBufferSeconds: { min: 0, max: 10, defaultValue: 1.5 },
-    useSpeakerBoost: true
+    speed: {
+      min:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.speed?.min ??
+        SAFETY_LIMITS?.voiceSpeed?.min ??
+        0.5,
+      max:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.speed?.max ??
+        SAFETY_LIMITS?.voiceSpeed?.max ??
+        2.0,
+      defaultValue:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.speed?.defaultValue ??
+        SAFETY_LIMITS?.voiceSpeed?.defaultValue ??
+        1.0
+    },
+    stability: {
+      min:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.stability?.min ??
+        SAFETY_LIMITS?.voiceStability?.min ??
+        0,
+      max:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.stability?.max ??
+        SAFETY_LIMITS?.voiceStability?.max ??
+        1,
+      defaultValue:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.stability?.defaultValue ??
+        SAFETY_LIMITS?.voiceStability?.defaultValue ??
+        0.5
+    },
+    style: {
+      min:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.style?.min ??
+        SAFETY_LIMITS?.voiceStyle?.min ??
+        0,
+      max:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.style?.max ??
+        SAFETY_LIMITS?.voiceStyle?.max ??
+        1,
+      defaultValue:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.style?.defaultValue ??
+        SAFETY_LIMITS?.voiceStyle?.defaultValue ??
+        0
+    },
+    similarity_boost: {
+      min:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.similarity_boost?.min ??
+        SAFETY_LIMITS?.voiceSimilarity?.min ??
+        0,
+      max:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.similarity_boost?.max ??
+        SAFETY_LIMITS?.voiceSimilarity?.max ??
+        1,
+      defaultValue:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.similarity_boost
+          ?.defaultValue ??
+        SAFETY_LIMITS?.voiceSimilarity?.defaultValue ??
+        0.75
+    },
+    endingBufferSeconds: {
+      min:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.endingBufferSeconds?.min ??
+        SAFETY_LIMITS?.endingBufferSeconds?.min ??
+        0,
+      max:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.endingBufferSeconds?.max ??
+        SAFETY_LIMITS?.endingBufferSeconds?.max ??
+        10,
+      defaultValue:
+        GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.endingBufferSeconds
+          ?.defaultValue ??
+        SAFETY_LIMITS?.endingBufferSeconds?.defaultValue ??
+        1.5
+    },
+    useSpeakerBoost:
+      GLOBAL_VOICE_AND_SCRIPT?.voiceSettingsFallback?.useSpeakerBoost ?? true
   },
   audioMix: {
-    fadeInSeconds: GLOBAL_AUDIO_MIX.fadeInSeconds ?? 1.0,
-    fadeOutSeconds: GLOBAL_AUDIO_MIX.fadeOutSeconds ?? 2.0,
-    duckingEnabled: GLOBAL_AUDIO_MIX.duckingEnabled ?? true,
-    duckedVolumeRatio: GLOBAL_AUDIO_MIX.duckedVolumeRatio ?? 0.42,
-    voiceNormalizationLufs: GLOBAL_AUDIO_MIX.voiceNormalizationLufs ?? -14,
-    baseMusicVolume: GLOBAL_AUDIO_MIX.baseMusicVolume ?? 0.18
+    fadeInSeconds: GLOBAL_AUDIO_MIX?.fadeInSeconds ?? 1.0,
+    fadeOutSeconds: GLOBAL_AUDIO_MIX?.fadeOutSeconds ?? 2.0,
+    duckingEnabled: GLOBAL_AUDIO_MIX?.duckingEnabled ?? true,
+    duckedVolumeRatio: GLOBAL_AUDIO_MIX?.duckedVolumeRatio ?? 0.42,
+    voiceNormalizationLufs: GLOBAL_AUDIO_MIX?.voiceNormalizationLufs ?? -14,
+    baseMusicVolume: GLOBAL_AUDIO_MIX?.baseMusicVolume ?? 0.18
   },
   sfx: {
-    allowedCategories: GLOBAL_SFX_DEFAULTS.allowedCategories || [
-      'whoosh',
-      'impact',
-      'ambient',
-      'ui_click',
-      'riser',
-      'foley_subtle'
-    ],
-    allowedTimings: GLOBAL_SFX_DEFAULTS.allowedTimings || [
-      'on_enter',
-      'mid_scene',
-      'on_beat'
-    ],
-    defaultGain: GLOBAL_SFX_DEFAULTS.defaultGain ?? 0.18,
-    minGain: GLOBAL_SFX_DEFAULTS.minGain ?? 0.08,
-    maxGain: GLOBAL_SFX_DEFAULTS.maxGain ?? 0.28,
-    enabledMediaModes: GLOBAL_SFX_DEFAULTS.enabledMediaModes || [
-      'motion_images_only',
-      'video_clips_only',
-      'hybrid_stills_motion',
-      'hybrid_stills_clips',
-      'hybrid_full_mix'
-    ],
-    disabledPresets: GLOBAL_SFX_DEFAULTS.disabledPresets || ['minimalist'],
+    enabled: GLOBAL_SFX?.enabled ?? false,
+    maxCuesPerVideo: GLOBAL_SFX?.maxCuesPerVideo ?? 0,
+    allowedCategories: Array.isArray(GLOBAL_SFX?.allowedCategories)
+      ? [...GLOBAL_SFX.allowedCategories]
+      : ['whoosh', 'impact', 'ambient', 'ui_click', 'riser', 'foley_subtle'],
+    allowedTimings: Array.isArray(GLOBAL_SFX?.allowedTimings)
+      ? [...GLOBAL_SFX.allowedTimings]
+      : ['on_enter', 'mid_scene', 'on_beat'],
+    preferredCategories: Array.isArray(GLOBAL_SFX?.preferredCategories)
+      ? [...GLOBAL_SFX.preferredCategories]
+      : ['whoosh', 'ambient', 'impact'],
+    defaultGain: GLOBAL_SFX?.defaultGain ?? 0.18,
+    minGain: GLOBAL_SFX?.minGain ?? 0.08,
+    maxGain: GLOBAL_SFX?.maxGain ?? 0.28,
+    enabledMediaModes: Array.isArray(GLOBAL_SFX?.enabledMediaModes)
+      ? [...GLOBAL_SFX.enabledMediaModes]
+      : ['motion_image', 'mixed', 'video_clip'],
+    disabledPresets: Array.isArray(GLOBAL_SFX?.disabledPresets)
+      ? [...GLOBAL_SFX.disabledPresets]
+      : ['minimalist'],
     categoriesByPreset: {
-      cinematic: ['whoosh', 'impact', 'riser', 'ambient'],
-      storytelling: ['ambient', 'riser', 'impact', 'foley_subtle'],
-      viral_social: ['whoosh', 'impact', 'ui_click', 'riser'],
-      animated_entertainment: ['whoosh', 'impact', 'foley_subtle'],
-      tech_futuristic: ['ui_click', 'whoosh', 'riser', 'ambient'],
-      travel_nature: ['ambient', 'foley_subtle', 'whoosh'],
-      educational: ['ui_click', 'whoosh'],
-      commercial_product: ['whoosh', 'riser', 'foley_subtle'],
-      motivational: ['riser', 'impact', 'whoosh'],
-      corporate_pro: ['ui_click', 'whoosh'],
-      default: ['whoosh', 'ambient'],
-      ...(GLOBAL_SFX_DEFAULTS.categoriesByPreset || {})
+      ...(GLOBAL_SFX?.categoriesByPreset || {})
     },
     priorityRule:
-      GLOBAL_SFX_DEFAULTS.priorityRule ||
-      'voice_first_sfx_accent_music_ducked'
+      GLOBAL_SFX?.priorityRule || 'voice_first_sfx_accent_music_ducked'
   }
 };
 
-function mergeDurationProfiles(localProfiles, globalProfiles) {
-  if (!globalProfiles || typeof globalProfiles !== 'object') {
-    return { ...localProfiles };
-  }
-
-  const merged = { ...localProfiles };
-  for (const [key, entry] of Object.entries(globalProfiles)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const current = merged[key] || {};
-    merged[key] = {
-      ...current,
-      ...entry,
-      recommendedScenes: {
-        ...(current.recommendedScenes || {}),
-        ...(entry.recommendedScenes || {})
-      },
-      sceneSplitRatios: {
-        ...(current.sceneSplitRatios || {}),
-        ...(entry.sceneSplitRatios || {})
-      }
-    };
-  }
-  return merged;
-}
-
-const LOCAL_DURATION_SCRIPT_PROFILES = {
-  30: {
-    durationSeconds: 30,
-    recommendedScenes: { min: 4, max: 5, target: 5 },
-    wordsPerMinuteTarget: VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
-    maxTotalWords: 78,
-    minTotalWords: 55,
-    endingBufferSeconds: VOICE_AND_SCRIPT_DEFAULTS.defaultEndingBufferSeconds,
-    maxSfxCues: 2,
-    sceneSplitRatios: { hook: 0.2, body: 0.65, cta: 0.15 }
-  },
-  60: {
-    durationSeconds: 60,
-    recommendedScenes: { min: 6, max: 8, target: 7 },
-    wordsPerMinuteTarget: VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
-    maxTotalWords: 155,
-    minTotalWords: 115,
-    endingBufferSeconds: VOICE_AND_SCRIPT_DEFAULTS.defaultEndingBufferSeconds,
-    maxSfxCues: 4,
-    sceneSplitRatios: { hook: 0.15, body: 0.72, cta: 0.13 }
-  },
-  90: {
-    durationSeconds: 90,
-    recommendedScenes: { min: 8, max: 12, target: 10 },
-    wordsPerMinuteTarget: VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
-    maxTotalWords: 230,
-    minTotalWords: 175,
-    endingBufferSeconds: 2.0,
-    maxSfxCues: 6,
-    sceneSplitRatios: { hook: 0.12, body: 0.76, cta: 0.12 }
-  }
-};
-
-const DURATION_SCRIPT_PROFILES = mergeDurationProfiles(
-  LOCAL_DURATION_SCRIPT_PROFILES,
-  GLOBALS?.DURATION_SCRIPT_PROFILES
-);
-
-const AUDIO_MIX_DEFAULTS = {
-  fadeInSeconds: VOICE_AND_SCRIPT_DEFAULTS.audioMix.fadeInSeconds,
-  fadeOutSeconds: VOICE_AND_SCRIPT_DEFAULTS.audioMix.fadeOutSeconds,
-  duckingEnabled: VOICE_AND_SCRIPT_DEFAULTS.audioMix.duckingEnabled,
-  duckedVolumeRatio: VOICE_AND_SCRIPT_DEFAULTS.audioMix.duckedVolumeRatio,
-  voiceNormalizationLufs:
-    VOICE_AND_SCRIPT_DEFAULTS.audioMix.voiceNormalizationLufs
-};
-
-const SFX_CONFIG_DEFAULTS = {
-  allowedCategories: VOICE_AND_SCRIPT_DEFAULTS.sfx.allowedCategories,
-  allowedTimings: VOICE_AND_SCRIPT_DEFAULTS.sfx.allowedTimings,
-  defaultGain: VOICE_AND_SCRIPT_DEFAULTS.sfx.defaultGain,
-  minGain: VOICE_AND_SCRIPT_DEFAULTS.sfx.minGain,
-  maxGain: VOICE_AND_SCRIPT_DEFAULTS.sfx.maxGain,
-  enabledMediaModes: VOICE_AND_SCRIPT_DEFAULTS.sfx.enabledMediaModes,
-  disabledPresets: VOICE_AND_SCRIPT_DEFAULTS.sfx.disabledPresets,
-  categoriesByPreset: VOICE_AND_SCRIPT_DEFAULTS.sfx.categoriesByPreset
-};
-
-function getSafetyLimit(limitKey, fallbackCfg) {
-  const limit = SAFETY_LIMITS?.[limitKey];
-  return {
-    min: limit?.min ?? fallbackCfg.min,
-    max: limit?.max ?? fallbackCfg.max,
-    defaultValue: limit?.defaultValue ?? fallbackCfg.defaultValue
-  };
-}
-
-function normalizeLanguage(rawLang = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage) {
-  const normalized = String(rawLang || VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage)
+function normalizeLanguageKey(
+  rawLang = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage
+) {
+  const cleaned = String(rawLang || VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage)
     .trim()
     .toLowerCase();
-  return normalized.startsWith(VOICE_AND_SCRIPT_DEFAULTS.spanishPrefix)
-    ? VOICE_AND_SCRIPT_DEFAULTS.spanishPrefix
-    : VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage;
+  return cleaned.startsWith(VOICE_AND_SCRIPT_DEFAULTS.spanishPrefix)
+    ? 'es'
+    : 'en';
 }
 
-function resolveVoiceEntry({
-  voiceKey,
-  voiceId,
-  language = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage,
-  userPlan = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey
-} = {}) {
-  const lang = normalizeLanguage(language);
-  const policies = PLAN_POLICIES || {};
-  const policy =
-    policies[userPlan] ||
-    policies[VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey] ||
-    {};
-  const allowPro = Boolean(policy.allowProVoices);
-  const catalog = VOICE_CATALOG || {};
-  const voicesByLang = STUDIO_LITE_VOICES_BY_LANG || {};
-
-  let entry = null;
-
-  if (
-    voiceKey &&
-    typeof voiceKey === 'string' &&
-    Object.prototype.hasOwnProperty.call(catalog, voiceKey)
-  ) {
-    entry = catalog[voiceKey];
-  } else if (voiceId && typeof voiceId === 'string') {
-    entry = Object.values(catalog).find((v) => v && v.id === voiceId) || null;
-  }
-
-  if (
-    !entry ||
-    entry.language !== lang ||
-    (entry.tier === 'pro' && !allowPro)
-  ) {
-    const allowedKeys = (voicesByLang[lang] || []).filter((k) => {
-      const candidate = catalog[k];
-      return candidate && (candidate.tier === 'free' || allowPro);
-    });
-    const fallbackKey =
-      allowedKeys[0] ||
-      VOICE_AND_SCRIPT_DEFAULTS.fallbackVoicesByLang[lang] ||
-      VOICE_AND_SCRIPT_DEFAULTS.fallbackVoicesByLang.en;
-    entry = catalog[fallbackKey] || Object.values(catalog)[0] || {};
-  }
-
-  return {
-    key: entry.name || voiceKey || null,
-    id: entry.id || voiceId || null,
-    voiceName: entry.voiceName || entry.name || null,
-    language: entry.language || lang,
-    profile: entry.profile || null,
-    tier: entry.tier || 'free',
-    accent: entry.accent || null
-  };
-}
-
-function resolveDurationProfile(
-  rawDurationSec = VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds,
-  userPlan = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey
-) {
-  const policies = PLAN_POLICIES || {};
-  const policy =
-    policies[userPlan] ||
-    policies[VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey] ||
-    {};
-  const fallbackDuration = VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds;
-  const allowed =
+function getAllowedDurationsForPlan(planKey) {
+  const normalizedPlan = normalizeKey(
+    planKey,
+    {},
+    PLAN_POLICIES || {},
+    VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey
+  );
+  const policy = PLAN_POLICIES?.[normalizedPlan] || {};
+  const list =
     Array.isArray(policy.allowedDurationsSec) &&
     policy.allowedDurationsSec.length > 0
       ? policy.allowedDurationsSec
-      : [fallbackDuration];
-  const requested =
-    Number(rawDurationSec) || policy.defaultDurationSeconds || fallbackDuration;
-  const chosenDuration = allowed.includes(requested)
-    ? requested
-    : allowed[allowed.length - 1] || fallbackDuration;
-
-  if (DURATION_SCRIPT_PROFILES[chosenDuration]) {
-    return DURATION_SCRIPT_PROFILES[chosenDuration];
-  }
-
-  const profileKeys = Object.keys(DURATION_SCRIPT_PROFILES)
-    .map(Number)
-    .sort((a, b) => a - b);
-  const nearestKey =
-    profileKeys.find((sec) => sec >= chosenDuration) ||
-    profileKeys[profileKeys.length - 1];
-
-  return (
-    DURATION_SCRIPT_PROFILES[nearestKey] || {
-      durationSeconds: chosenDuration,
-      recommendedScenes: { min: 4, max: 5, target: 5 },
-      wordsPerMinuteTarget:
-        VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
-      maxTotalWords: Math.max(
-        1,
-        Math.round(
-          (chosenDuration / 60) *
-            VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget *
-            1.05
-        )
-      ),
-      minTotalWords: Math.max(
-        1,
-        Math.round(
-          (chosenDuration / 60) *
-            VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget *
-            0.75
-        )
-      ),
-      endingBufferSeconds:
-        VOICE_AND_SCRIPT_DEFAULTS.defaultEndingBufferSeconds,
-      maxSfxCues: VOICE_AND_SCRIPT_DEFAULTS.defaultMaxSfxCues,
-      sceneSplitRatios: { ...VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios }
-    }
-  );
+      : Array.isArray(policy.allowedDurations) &&
+          policy.allowedDurations.length > 0
+        ? policy.allowedDurations
+        : [VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds];
+  return list.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
 }
 
-function resolveSfxDirective({
-  presetKey = VOICE_AND_SCRIPT_DEFAULTS.defaultPresetKey,
-  mediaModeKey = VOICE_AND_SCRIPT_DEFAULTS.defaultMediaModeKey,
-  durationProfile = resolveDurationProfile(),
-  overrides = {}
+function getMaxDurationForPlan(planKey) {
+  const normalizedPlan = normalizeKey(
+    planKey,
+    {},
+    PLAN_POLICIES || {},
+    VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey
+  );
+  const policy = PLAN_POLICIES?.[normalizedPlan] || {};
+  if (Number.isFinite(Number(policy.maxDurationSeconds))) {
+    return Number(policy.maxDurationSeconds);
+  }
+  const allowed = getAllowedDurationsForPlan(normalizedPlan);
+  return Math.max(...allowed, VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds);
+}
+
+function resolveVoiceId({
+  voiceId = null,
+  voiceKey = null,
+  language = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage,
+  planKey = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey,
+  voiceCatalog = VOICE_CATALOG
 } = {}) {
-  const cfg = {
-    ...SFX_CONFIG_DEFAULTS,
-    ...(overrides || {})
-  };
+  const langKey = normalizeLanguageKey(language);
+  const catalog =
+    voiceCatalog && typeof voiceCatalog === 'object'
+      ? voiceCatalog
+      : VOICE_CATALOG || {};
+  const entries = Object.entries(catalog);
 
-  const presetDisabled = (cfg.disabledPresets || []).includes(presetKey);
-  const modeEnabled = (cfg.enabledMediaModes || []).includes(mediaModeKey);
-  const enabled =
-    typeof overrides?.enabled === 'boolean'
-      ? overrides.enabled
-      : !presetDisabled && modeEnabled;
+  const fallbackKey =
+    VOICE_AND_SCRIPT_DEFAULTS.fallbackVoicesByLang[langKey] ||
+    (langKey === 'es' ? 'es_voice_1' : 'en_voice_1');
 
-  const preferredCategories =
-    cfg.categoriesByPreset?.[presetKey] ||
-    cfg.categoriesByPreset?.[VOICE_AND_SCRIPT_DEFAULTS.defaultPresetKey] ||
-    cfg.allowedCategories;
+  const planPolicy =
+    PLAN_POLICIES?.[planKey] ||
+    PLAN_POLICIES?.[VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey] ||
+    {};
+  const allowProVoices = Boolean(planPolicy.allowProVoices);
+
+  let matchedKey = null;
+  let matchedMeta = null;
+
+  if (voiceKey) {
+    const cleanedKey = String(voiceKey).trim();
+    if (catalog[cleanedKey]) {
+      matchedKey = cleanedKey;
+      matchedMeta = catalog[cleanedKey];
+    } else {
+      const found = entries.find(
+        ([k, v]) =>
+          k === cleanedKey ||
+          v?.name === cleanedKey ||
+          v?.voiceName === cleanedKey
+      );
+      if (found) {
+        [matchedKey, matchedMeta] = found;
+      }
+    }
+  }
+
+  if (!matchedMeta && voiceId) {
+    const cleanedId = String(voiceId).trim();
+    const found = entries.find(
+      ([k, v]) => v?.id === cleanedId || k === cleanedId
+    );
+    if (found) {
+      [matchedKey, matchedMeta] = found;
+    } else {
+      return {
+        voiceId: cleanedId,
+        voiceKey: null,
+        voiceName: null,
+        language: langKey,
+        tier: 'custom',
+        isFallback: false
+      };
+    }
+  }
+
+  if (matchedMeta && matchedMeta.tier === 'pro' && !allowProVoices) {
+    matchedKey = null;
+    matchedMeta = null;
+  }
+
+  if (!matchedMeta) {
+    matchedKey = catalog[fallbackKey]
+      ? fallbackKey
+      : entries.find(
+          ([, v]) => v?.language === langKey && v?.tier === 'free'
+        )?.[0] ||
+        entries[0]?.[0] ||
+        null;
+    matchedMeta = matchedKey ? catalog[matchedKey] : null;
+  }
 
   return {
-    enabled,
-    maxCuesPerVideo: enabled
-      ? (overrides?.maxCuesPerVideo ??
-        durationProfile.maxSfxCues ??
-        VOICE_AND_SCRIPT_DEFAULTS.defaultMaxSfxCues)
-      : 0,
-    preferredCategories,
-    allowedTimings: cfg.allowedTimings,
-    defaultGain: clampNumber(
-      cfg.defaultGain,
-      cfg.minGain,
-      cfg.maxGain,
-      VOICE_AND_SCRIPT_DEFAULTS.sfx.defaultGain
+    voiceId: matchedMeta?.id || String(voiceId || '').trim() || null,
+    voiceKey: matchedKey,
+    voiceName: matchedMeta?.voiceName || matchedMeta?.name || null,
+    language: matchedMeta?.language || langKey,
+    tier: matchedMeta?.tier || 'free',
+    isFallback: !voiceId && !voiceKey
+  };
+}
+
+function resolveVoiceSettings({
+  preset = VOICE_AND_SCRIPT_DEFAULTS.defaultPresetKey,
+  voiceKey = null,
+  presetOverrides = {},
+  voiceOverrides = {}
+} = {}) {
+  const presetCfg = resolvePresetParams(preset, { overrides: presetOverrides });
+  const baseVoice = presetCfg.voice?.settings || {};
+  const modifiers = presetCfg.voice?.modifiers || {};
+  const fallbackCfg = VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback;
+
+  const voiceOverrideMap =
+    GLOBALS?.VOICE_PRESET_OVERRIDES || VOICE_PRESET_OVERRIDES || {};
+  const perVoicePresetMod =
+    voiceKey && voiceOverrideMap[voiceKey]?.[presetCfg.key]
+      ? voiceOverrideMap[voiceKey][presetCfg.key]
+      : {};
+
+  const rawSpeed =
+    voiceOverrides.speed ??
+    perVoicePresetMod.speed ??
+    (baseVoice.speed ?? fallbackCfg.speed.defaultValue) +
+      (modifiers.speedDelta ?? 0);
+
+  const rawStability =
+    voiceOverrides.stability ??
+    perVoicePresetMod.stability ??
+    (baseVoice.stability ?? fallbackCfg.stability.defaultValue) +
+      (modifiers.stabilityDelta ?? 0);
+
+  const rawStyle =
+    voiceOverrides.style ??
+    perVoicePresetMod.style ??
+    (baseVoice.style ?? fallbackCfg.style.defaultValue) +
+      (modifiers.styleDelta ?? 0);
+
+  const rawSimilarity =
+    voiceOverrides.similarity_boost ??
+    voiceOverrides.similarityBoost ??
+    perVoicePresetMod.similarity_boost ??
+    baseVoice.similarity_boost ??
+    fallbackCfg.similarity_boost.defaultValue;
+
+  const endingBufferSeconds = clampNumber(
+    voiceOverrides.endingBufferSeconds ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultEndingBufferSeconds,
+    fallbackCfg.endingBufferSeconds.min,
+    fallbackCfg.endingBufferSeconds.max,
+    2
+  );
+
+  return {
+    speed: clampNumber(
+      rawSpeed,
+      fallbackCfg.speed.min,
+      fallbackCfg.speed.max,
+      2
     ),
-    minGain: cfg.minGain,
-    maxGain: cfg.maxGain,
-    priorityRule: VOICE_AND_SCRIPT_DEFAULTS.sfx.priorityRule
+    stability: clampNumber(
+      rawStability,
+      fallbackCfg.stability.min,
+      fallbackCfg.stability.max,
+      2
+    ),
+    style: clampNumber(
+      rawStyle,
+      fallbackCfg.style.min,
+      fallbackCfg.style.max,
+      2
+    ),
+    similarity_boost: clampNumber(
+      rawSimilarity,
+      fallbackCfg.similarity_boost.min,
+      fallbackCfg.similarity_boost.max,
+      2
+    ),
+    use_speaker_boost:
+      voiceOverrides.use_speaker_boost ??
+      voiceOverrides.useSpeakerBoost ??
+      baseVoice.use_speaker_boost ??
+      fallbackCfg.useSpeakerBoost,
+    endingBufferSeconds
+  };
+}
+
+function resolveDurationScriptProfile({
+  durationSeconds = VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds,
+  planKey = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey,
+  wordsPerMinuteTarget = VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
+  sceneSplitRatios = VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios
+} = {}) {
+  const maxAllowed = getMaxDurationForPlan(planKey);
+  const requested = Number(durationSeconds);
+  const clampedSeconds = clampNumber(
+    Number.isFinite(requested) && requested > 0
+      ? requested
+      : VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds,
+    5,
+    Math.max(5, maxAllowed),
+    0
+  );
+
+  const wpm = clampNumber(wordsPerMinuteTarget, 80, 240, 0);
+  const targetWordCount = Math.max(
+    10,
+    Math.round((clampedSeconds / 60) * wpm)
+  );
+
+  const ratios = {
+    hook:
+      sceneSplitRatios?.hook ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios.hook,
+    body:
+      sceneSplitRatios?.body ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios.body,
+    cta:
+      sceneSplitRatios?.cta ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios.cta
+  };
+
+  return {
+    durationSeconds: clampedSeconds,
+    maxAllowedDurationSeconds: maxAllowed,
+    allowedDurationsSeconds: getAllowedDurationsForPlan(planKey),
+    wordsPerMinuteTarget: wpm,
+    targetWordCount,
+    sceneSplitRatios: ratios,
+    sceneBudgets: {
+      hookWords: Math.max(3, Math.round(targetWordCount * ratios.hook)),
+      bodyWords: Math.max(6, Math.round(targetWordCount * ratios.body)),
+      ctaWords: Math.max(3, Math.round(targetWordCount * ratios.cta))
+    }
   };
 }
 
 function resolveVoiceAndScriptParams({
-  language = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage,
-  userPlan = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey,
-  preset = VOICE_AND_SCRIPT_DEFAULTS.defaultPresetKey,
-  rawVariant = null,
-  voiceKey = null,
-  voiceId = null,
-  explicitModelId = null,
-  durationSec = VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds,
   mode = VOICE_AND_SCRIPT_DEFAULTS.defaultMode,
-  mediaModeKey = VOICE_AND_SCRIPT_DEFAULTS.defaultMediaModeKey,
-  overrides = {}
+  language = VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage,
+  planKey = VOICE_AND_SCRIPT_DEFAULTS.defaultPlanKey,
+  preset = VOICE_AND_SCRIPT_DEFAULTS.defaultPresetKey,
+  mediaMode = VOICE_AND_SCRIPT_DEFAULTS.defaultMediaModeKey,
+  durationSeconds = VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds,
+  voiceId = null,
+  voiceKey = null,
+  voiceCatalog = VOICE_CATALOG,
+  presetOverrides = {},
+  voiceOverrides = {},
+  audioMixOverrides = {},
+  sfxOverrides = {},
+  scriptOverrides = {}
 } = {}) {
-  const lang = normalizeLanguage(language);
-  const presetCfg = resolvePresetParams(preset, { rawVariant });
-  const voiceMeta = resolveVoiceEntry({
-    voiceKey,
+  const normalizedPresetKey = normalizePresetKey(preset);
+  const presetCfg = resolvePresetParams(normalizedPresetKey, {
+    overrides: presetOverrides
+  });
+  const normalizedMediaModeKey = normalizeVisualMediaModeKey(mediaMode);
+
+  const voiceIdentity = resolveVoiceId({
     voiceId,
-    language: lang,
-    userPlan
+    voiceKey,
+    language,
+    planKey,
+    voiceCatalog
   });
 
-  const modelId = resolveVoiceModelId({
-    explicitModelId,
-    preset: presetCfg.key,
-    userPlan
+  const voiceSettings = resolveVoiceSettings({
+    preset: normalizedPresetKey,
+    voiceKey: voiceIdentity.voiceKey,
+    presetOverrides,
+    voiceOverrides
   });
-  const supportsTags = modelSupportsAudioTags(modelId);
 
-  const baseVoice = presetCfg.voice?.settings || {};
-  const modifiers = presetCfg.voice?.modifiers || {};
-  const voiceOverridesMap = VOICE_PRESET_OVERRIDES || {};
-  const perVoiceOverride =
-    voiceOverridesMap[voiceMeta.key]?.[presetCfg.activeVariant] ||
-    voiceOverridesMap[voiceMeta.key]?.[presetCfg.key] ||
-    {};
-  const adminVoiceOverride = overrides?.voice || {};
-
-  const speedLimit = getSafetyLimit(
-    'voiceSpeed',
-    VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.speed
-  );
-  const stabilityLimit = getSafetyLimit(
-    'voiceStability',
-    VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.stability
-  );
-  const styleLimit = getSafetyLimit(
-    'voiceStyle',
-    VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.style
-  );
-  const similarityLimit = getSafetyLimit(
-    'voiceSimilarity',
-    VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.similarity_boost
-  );
-  const bufferLimit = getSafetyLimit(
-    'endingBufferSeconds',
-    VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.endingBufferSeconds
-  );
-
-  const rawSpeed =
-    perVoiceOverride.speed ??
-    Number(baseVoice.speed ?? speedLimit.defaultValue) +
-      Number(modifiers.speedDelta || 0);
-  const rawStability =
-    perVoiceOverride.stability ??
-    Number(baseVoice.stability ?? stabilityLimit.defaultValue) +
-      Number(modifiers.stabilityDelta || 0);
-  const rawStyle =
-    perVoiceOverride.style ??
-    Number(baseVoice.style ?? styleLimit.defaultValue) +
-      Number(modifiers.styleDelta || 0);
-  const rawSimilarity =
-    perVoiceOverride.similarity_boost ??
-    baseVoice.similarity_boost ??
-    similarityLimit.defaultValue;
-
-  const finalSettings = {
-    speed: clampNumber(
-      adminVoiceOverride.speed ?? rawSpeed,
-      speedLimit.min,
-      speedLimit.max,
-      speedLimit.defaultValue
-    ),
-    stability: clampNumber(
-      adminVoiceOverride.stability ?? rawStability,
-      stabilityLimit.min,
-      stabilityLimit.max,
-      stabilityLimit.defaultValue
-    ),
-    style: clampNumber(
-      adminVoiceOverride.style ?? rawStyle,
-      styleLimit.min,
-      styleLimit.max,
-      styleLimit.defaultValue
-    ),
-    similarity_boost: clampNumber(
-      adminVoiceOverride.similarity_boost ?? rawSimilarity,
-      similarityLimit.min,
-      similarityLimit.max,
-      similarityLimit.defaultValue
-    ),
-    use_speaker_boost:
-      adminVoiceOverride.use_speaker_boost ??
-      baseVoice.use_speaker_boost ??
-      VOICE_AND_SCRIPT_DEFAULTS.voiceSettingsFallback.useSpeakerBoost
-  };
-
-  const durationProfile = resolveDurationProfile(durationSec, userPlan);
-  const endingBufferSeconds = clampNumber(
-    overrides?.endingBufferSeconds ?? durationProfile.endingBufferSeconds,
-    bufferLimit.min,
-    bufferLimit.max,
-    bufferLimit.defaultValue
-  );
+  const durationProfile = resolveDurationScriptProfile({
+    durationSeconds,
+    planKey,
+    wordsPerMinuteTarget:
+      scriptOverrides.wordsPerMinuteTarget ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultWordsPerMinuteTarget,
+    sceneSplitRatios:
+      scriptOverrides.sceneSplitRatios ??
+      VOICE_AND_SCRIPT_DEFAULTS.defaultSceneSplitRatios
+  });
 
   const audioMix = {
-    ...AUDIO_MIX_DEFAULTS,
+    ...VOICE_AND_SCRIPT_DEFAULTS.audioMix,
     fadeOutSeconds:
-      presetCfg.musicDirective?.fadeOutSeconds ?? AUDIO_MIX_DEFAULTS.fadeOutSeconds,
-    duckingEnabled:
-      presetCfg.musicDirective?.duckingEnabled ??
-      AUDIO_MIX_DEFAULTS.duckingEnabled,
+      presetCfg.musicDirective?.fadeOutSeconds ??
+      VOICE_AND_SCRIPT_DEFAULTS.audioMix.fadeOutSeconds,
     baseMusicVolume:
       presetCfg.musicDirective?.baseVolume ??
       VOICE_AND_SCRIPT_DEFAULTS.audioMix.baseMusicVolume,
-    ...(overrides?.audioMix || {})
+    ...(audioMixOverrides || {})
   };
 
-  const sfxDirective = resolveSfxDirective({
-    presetKey: presetCfg.key,
-    mediaModeKey,
-    durationProfile,
-    overrides: overrides?.sfx
-  });
+  const sfxBase = VOICE_AND_SCRIPT_DEFAULTS.sfx;
+  const presetDisabledSfx =
+    Array.isArray(sfxBase.disabledPresets) &&
+    sfxBase.disabledPresets.includes(normalizedPresetKey);
+  const modeSupportsSfx =
+    Array.isArray(sfxBase.enabledMediaModes) &&
+    sfxBase.enabledMediaModes.includes(normalizedMediaModeKey);
 
-  const scriptDirective = presetCfg.scriptDirective || {};
+  const sfxEnabled =
+    sfxOverrides.enabled !== undefined
+      ? Boolean(sfxOverrides.enabled)
+      : !presetDisabledSfx && modeSupportsSfx && Boolean(sfxBase.enabled);
+
+  const sfxMaxCues =
+    sfxOverrides.maxCuesPerVideo !== undefined
+      ? Number(sfxOverrides.maxCuesPerVideo)
+      : sfxEnabled
+        ? Math.max(
+            1,
+            sfxBase.maxCuesPerVideo ||
+              VOICE_AND_SCRIPT_DEFAULTS.defaultMaxSfxCues
+          )
+        : 0;
+
+  const sfxCategories =
+    sfxOverrides.allowedCategories ||
+    sfxBase.categoriesByPreset?.[normalizedPresetKey] ||
+    sfxBase.allowedCategories;
+
+  const sfx = {
+    ...sfxBase,
+    ...(sfxOverrides || {}),
+    enabled: sfxEnabled,
+    maxCuesPerVideo: Number.isFinite(sfxMaxCues) ? Math.max(0, sfxMaxCues) : 0,
+    allowedCategories: sfxCategories
+  };
+
+  const cleanedMode = normalizeKey(mode, {}, {}, VOICE_AND_SCRIPT_DEFAULTS.defaultMode);
+  const isScriptMode = cleanedMode === VOICE_AND_SCRIPT_DEFAULTS.scriptMode;
 
   return {
-    language: lang,
-    mode:
-      mode === VOICE_AND_SCRIPT_DEFAULTS.scriptMode
-        ? VOICE_AND_SCRIPT_DEFAULTS.scriptMode
-        : VOICE_AND_SCRIPT_DEFAULTS.defaultMode,
+    mode: isScriptMode
+      ? VOICE_AND_SCRIPT_DEFAULTS.scriptMode
+      : VOICE_AND_SCRIPT_DEFAULTS.defaultMode,
+    language: voiceIdentity.language,
+    planKey,
+    presetKey: normalizedPresetKey,
+    mediaModeKey: normalizedMediaModeKey,
     voice: {
-      ...voiceMeta,
-      modelId,
-      supportsAudioTags: supportsTags,
-      settings: finalSettings,
-      tags: supportsTags ? presetCfg.voice?.tags || {} : null
+      ...voiceIdentity,
+      settings: voiceSettings,
+      tags: presetCfg.voice?.tags || {}
     },
     script: {
+      ...presetCfg.scriptDirective,
       ...durationProfile,
-      endingBufferSeconds,
-      tone: scriptDirective.tone,
-      pacing: scriptDirective.pacing,
-      hookStyle: scriptDirective.hookStyle,
-      ctaStyle: scriptDirective.ctaStyle,
-      keepCleanVoiceoverText: VOICE_AND_SCRIPT_DEFAULTS.keepCleanVoiceoverText,
-      includeSpokenTextWithTags: supportsTags
+      keepCleanVoiceoverText:
+        scriptOverrides.keepCleanVoiceoverText ??
+        VOICE_AND_SCRIPT_DEFAULTS.keepCleanVoiceoverText,
+      ...(scriptOverrides || {})
     },
     audioMix,
-    sfxDirective
+    sfx
   };
 }
 
 module.exports = {
-  DURATION_SCRIPT_PROFILES,
-  AUDIO_MIX_DEFAULTS,
-  SFX_CONFIG_DEFAULTS,
-  resolveVoiceEntry,
-  resolveDurationProfile,
-  resolveSfxDirective,
+  VOICE_AND_SCRIPT_DEFAULTS,
+  resolveVoiceId,
+  resolveVoiceSettings,
+  resolveDurationScriptProfile,
   resolveVoiceAndScriptParams
 };

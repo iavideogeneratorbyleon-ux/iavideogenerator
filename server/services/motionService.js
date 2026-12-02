@@ -5,7 +5,13 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { GoogleGenAI } = require('@google/genai');
-const { GLOBALS, PLAN_POLICIES, resolveAiModelId } = require('../config/globals');
+const {
+  MOTION_DEFAULTS: GLOBAL_MOTION_DEFAULTS,
+  AI_MODELS,
+  PLAN_POLICIES,
+  resolveAiModelId
+} = require('../config/globals');
+const { getAspectDimensions } = require('../utils/sharedHelpers');
 
 const execFileAsync = promisify(execFile);
 
@@ -19,8 +25,10 @@ const IMAGE_OUTPUT_DIR = path.join(__dirname, '..', 'public', 'images');
 const MOCK_VIDEO_DIR = path.join(__dirname, '..', 'public', 'mock-videos');
 const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
 
-const MOTION_DEFAULTS = GLOBALS?.MOTION_DEFAULTS || {
+const MOTION_DEFAULTS = {
   defaultAspectRatio: DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16',
+  defaultDurationSeconds: 5,
+  defaultFps: 30,
   defaultConcurrency: 2,
   minConcurrency: 1,
   maxConcurrency: 4,
@@ -28,14 +36,15 @@ const MOTION_DEFAULTS = GLOBALS?.MOTION_DEFAULTS || {
   retryDelayMs: 2000,
   includeNativeAudio: false,
   pricingPer1M: {
-    inputTextImage: 0.30,
-    outputTextThought: 2.50,
-    outputVideo: 5.00
-  }
+    inputTextImage: 0.3,
+    outputTextThought: 2.5,
+    outputVideo: 5.0
+  },
+  ...(GLOBAL_MOTION_DEFAULTS || {})
 };
 
 const DEFAULT_MOTION_MODEL =
-  GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
+  AI_MODELS?.motion?.defaultModelId ||
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
   '';
 
@@ -47,7 +56,8 @@ const DEFAULT_MOTION_MODEL =
 
 const PRICING_PER_1M = {
   inputTextImage: Number(
-    process.env.GEMINI_OMNI_INPUT_PER_1M || MOTION_DEFAULTS.pricingPer1M.inputTextImage
+    process.env.GEMINI_OMNI_INPUT_PER_1M ||
+      MOTION_DEFAULTS.pricingPer1M.inputTextImage
   ),
   outputTextThought: Number(
     process.env.GEMINI_OMNI_OUTPUT_TEXT_PER_1M ||
@@ -59,7 +69,11 @@ const PRICING_PER_1M = {
   )
 };
 
-function resolveMotionModelId({ explicitModelId = null, preset = null, userPlan = null } = {}) {
+function resolveMotionModelId({
+  explicitModelId = null,
+  preset = null,
+  userPlan = null
+} = {}) {
   const cleanExplicit = String(explicitModelId || '').trim();
   const resolved = resolveAiModelId('motion', {
     explicitModelId: cleanExplicit || null,
@@ -67,7 +81,9 @@ function resolveMotionModelId({ explicitModelId = null, preset = null, userPlan 
     userPlan
   });
 
-  const candidate = String(resolved || cleanExplicit || DEFAULT_MOTION_MODEL || '')
+  const candidate = String(
+    resolved || cleanExplicit || DEFAULT_MOTION_MODEL || ''
+  )
     .trim()
     .replace(/^models\//, '');
 
@@ -75,7 +91,9 @@ function resolveMotionModelId({ explicitModelId = null, preset = null, userPlan 
 }
 
 function isMockMotionEnabled() {
-  return String(process.env.USE_MOCK_MOTION || '').trim().toLowerCase() === 'true';
+  return (
+    String(process.env.USE_MOCK_MOTION || '').trim().toLowerCase() === 'true'
+  );
 }
 
 function resolveMimeType(filePath) {
@@ -94,29 +112,38 @@ function isIdentityBlockError(err) {
   );
 }
 
-function ensureSilentMotionPrompt(rawPrompt = '', aspectRatio = '9:16') {
+function buildCompactMotionPrompt(
+  rawPrompt = '',
+  aspectRatio = '9:16',
+  durationSeconds = null
+) {
   const base = String(rawPrompt || '').trim();
-  const silentSuffix =
-    'Silent visual motion clip only, no audio track, no sound effects, no background music, no spoken dialogue, no text overlays.';
+  const durSec =
+    typeof durationSeconds === 'number' &&
+    Number.isFinite(durationSeconds) &&
+    durationSeconds > 0
+      ? Math.round(durationSeconds)
+      : null;
+  const durationHint = durSec ? ` Target length: ${durSec}s.` : '';
+
   if (!base) {
     return (
-      `Animate this ${aspectRatio} illustration with a gentle slow camera push-in, ` +
-      `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
-      `Preserve the exact visual composition and art style of the input image. ${silentSuffix}`
-    );
+      `Subtle smooth camera motion on this ${aspectRatio} image, preserving original composition and style.` +
+      durationHint
+    ).trim();
   }
-  if (/silent|no audio|without audio/i.test(base)) {
-    return base;
-  }
-  return `${base} ${silentSuffix}`;
+
+  return `${base}${durationHint}`.trim();
 }
 
-function buildSafeCameraFallbackPrompt(aspectRatio = '16:9') {
-  return ensureSilentMotionPrompt(
-    `Animate this ${aspectRatio} illustration with a gentle slow camera push-in, ` +
-      `subtle ambient light shifts, soft depth parallax, and natural environmental motion. ` +
-      `Preserve the exact visual composition and art style of the input image.`,
-    aspectRatio
+function buildSafeCameraFallbackPrompt(
+  aspectRatio = '16:9',
+  durationSeconds = null
+) {
+  return buildCompactMotionPrompt(
+    `Gentle slow camera drift on this ${aspectRatio} image, preserving composition and visual style.`,
+    aspectRatio,
+    durationSeconds
   );
 }
 
@@ -133,20 +160,26 @@ function calculateUsageAndCost(usage = {}) {
 
   const inputImageTokens = getModalityTokens(inputByModality, 'image');
   const inputTextTokens = getModalityTokens(inputByModality, 'text');
-  const totalInputTokens = usage.total_input_tokens || inputImageTokens + inputTextTokens;
+  const totalInputTokens =
+    usage.total_input_tokens || inputImageTokens + inputTextTokens;
 
   const outputVideoTokens = getModalityTokens(outputByModality, 'video');
   const outputTextTokens = getModalityTokens(outputByModality, 'text');
   const thoughtTokens = usage.total_thought_tokens || 0;
   const totalOutputTokens =
-    (usage.total_output_tokens || outputVideoTokens + outputTextTokens) + thoughtTokens;
+    (usage.total_output_tokens || outputVideoTokens + outputTextTokens) +
+    thoughtTokens;
 
-  const inputCostUsd = (totalInputTokens / 1_000_000) * PRICING_PER_1M.inputTextImage;
-  const outputVideoCostUsd = (outputVideoTokens / 1_000_000) * PRICING_PER_1M.outputVideo;
+  const inputCostUsd =
+    (totalInputTokens / 1_000_000) * PRICING_PER_1M.inputTextImage;
+  const outputVideoCostUsd =
+    (outputVideoTokens / 1_000_000) * PRICING_PER_1M.outputVideo;
   const outputTextThoughtCostUsd =
-    ((outputTextTokens + thoughtTokens) / 1_000_000) * PRICING_PER_1M.outputTextThought;
+    ((outputTextTokens + thoughtTokens) / 1_000_000) *
+    PRICING_PER_1M.outputTextThought;
 
-  const totalCostUsd = inputCostUsd + outputVideoCostUsd + outputTextThoughtCostUsd;
+  const totalCostUsd =
+    inputCostUsd + outputVideoCostUsd + outputTextThoughtCostUsd;
 
   return {
     tokens: {
@@ -203,11 +236,19 @@ function extractVideoOutput(response) {
     if (typeof ov === 'object') {
       const data = ov.data || ov.base64 || ov.bytes || ov.video_bytes;
       if (data) {
-        return { kind: 'base64', data, mimeType: ov.mime_type || ov.mimeType || 'video/mp4' };
+        return {
+          kind: 'base64',
+          data,
+          mimeType: ov.mime_type || ov.mimeType || 'video/mp4'
+        };
       }
       const uri = ov.uri || ov.url || ov.file_uri;
       if (uri) {
-        return { kind: 'uri', uri, mimeType: ov.mime_type || ov.mimeType || 'video/mp4' };
+        return {
+          kind: 'uri',
+          uri,
+          mimeType: ov.mime_type || ov.mimeType || 'video/mp4'
+        };
       }
     }
   }
@@ -215,16 +256,23 @@ function extractVideoOutput(response) {
   const outputs = Array.isArray(response?.outputs) ? response.outputs : [];
   for (const item of outputs) {
     if (item?.type === 'video' && item?.data) {
-      return { kind: 'base64', data: item.data, mimeType: item.mime_type || 'video/mp4' };
+      return {
+        kind: 'base64',
+        data: item.data,
+        mimeType: item.mime_type || 'video/mp4'
+      };
     }
     if (item?.type === 'video' && (item?.uri || item?.url)) {
-      return { kind: 'uri', uri: item.uri || item.url, mimeType: item.mime_type || 'video/mp4' };
+      return {
+        kind: 'uri',
+        uri: item.uri || item.url,
+        mimeType: item.mime_type || 'video/mp4'
+      };
     }
   }
   return null;
 }
 
-// Solo busca en carpetas dedicadas a mocks (nunca en VIDEO_OUTPUT_DIR para no reusar corridas previas)
 function findAvailableMockClips() {
   const candidateDirs = [
     process.env.MOCK_MOTION_SOURCE_DIR,
@@ -250,7 +298,10 @@ function resolveSceneImageCandidate(imagePath, jobId, sceneNumber) {
     return imagePath;
   }
   if (jobId && sceneNumber) {
-    const fallbackImg = path.join(IMAGE_OUTPUT_DIR, `${jobId}_scene_${sceneNumber}.jpg`);
+    const fallbackImg = path.join(
+      IMAGE_OUTPUT_DIR,
+      `${jobId}_scene_${sceneNumber}.jpg`
+    );
     if (fs.existsSync(fallbackImg)) {
       return fallbackImg;
     }
@@ -258,38 +309,39 @@ function resolveSceneImageCandidate(imagePath, jobId, sceneNumber) {
   return null;
 }
 
-function getDimensionsForAspectRatio(aspectRatio = '9:16') {
-  if (aspectRatio === '16:9') return { w: 1280, h: 720 };
-  if (aspectRatio === '1:1') return { w: 720, h: 720 };
-  return { w: 720, h: 1280 };
-}
-
 async function renderMockClipFromImage({
   sourceImagePath,
   outputFilePath,
-  aspectRatio = '9:16',
+  aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
+  resolution = '720p',
+  fps = MOTION_DEFAULTS.defaultFps,
   sceneNumber = 1,
-  durationSec = 5
+  durationSec = MOTION_DEFAULTS.defaultDurationSeconds
 }) {
-  const { w, h } = getDimensionsForAspectRatio(aspectRatio);
-  const fps = 30;
-  const totalFrames = Math.max(30, Math.round(durationSec * fps));
+  const { width: w, height: h } = getAspectDimensions(aspectRatio, resolution);
+  const safeFps = Number(fps) > 0 ? Number(fps) : MOTION_DEFAULTS.defaultFps;
+  const totalFrames = Math.max(safeFps, Math.round(durationSec * safeFps));
 
-  // Alterna dirección de paneo/zoom suave por escena para que cada escena se vea distinta
   const motionExpr =
     sceneNumber % 2 === 1
-      ? `zoom='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${fps}`
-      : `zoom='1.08-0.0006*on':x='(iw-iw/zoom)*(on/${totalFrames})':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${fps}`;
+      ? `zoom='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${safeFps}`
+      : `zoom='1.08-0.0006*on':x='(iw-iw/zoom)*(on/${totalFrames})':y='ih/2-(ih/zoom/2)':d=${totalFrames}:s=${w}x${h}:fps=${safeFps}`;
 
   await execFileAsync('ffmpeg', [
     '-y',
-    '-loop', '1',
-    '-i', sourceImagePath,
+    '-loop',
+    '1',
+    '-i',
+    sourceImagePath,
     '-an',
-    '-vf', `${motionExpr},format=yuv420p`,
-    '-t', String(durationSec),
-    '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p',
+    '-vf',
+    `${motionExpr},format=yuv420p`,
+    '-t',
+    String(durationSec),
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
     outputFilePath
   ]);
 }
@@ -299,11 +351,18 @@ async function generateMockMotionClip({
   sceneNumber,
   imagePath = null,
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
-  motionPrompt = ''
+  motionPrompt = '',
+  durationSeconds = MOTION_DEFAULTS.defaultDurationSeconds
 }) {
   const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
   const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
   const resolvedImg = resolveSceneImageCandidate(imagePath, jobId, sceneNumber);
+  const safeDur =
+    typeof durationSeconds === 'number' &&
+    Number.isFinite(durationSeconds) &&
+    durationSeconds > 0
+      ? durationSeconds
+      : MOTION_DEFAULTS.defaultDurationSeconds;
 
   if (resolvedImg) {
     try {
@@ -312,7 +371,7 @@ async function generateMockMotionClip({
         outputFilePath: filePath,
         aspectRatio,
         sceneNumber,
-        durationSec: 5
+        durationSec: safeDur
       });
 
       console.log(
@@ -329,7 +388,11 @@ async function generateMockMotionClip({
         aspectRatio,
         includeNativeAudio: false,
         nativeAudio: false,
-        motionPromptUsed: ensureSilentMotionPrompt(motionPrompt, aspectRatio),
+        motionPromptUsed: buildCompactMotionPrompt(
+          motionPrompt,
+          aspectRatio,
+          safeDur
+        ),
         isMock: true,
         usageCost: buildZeroUsageCost()
       };
@@ -366,7 +429,11 @@ async function generateMockMotionClip({
     aspectRatio,
     includeNativeAudio: false,
     nativeAudio: false,
-    motionPromptUsed: ensureSilentMotionPrompt(motionPrompt, aspectRatio),
+    motionPromptUsed: buildCompactMotionPrompt(
+      motionPrompt,
+      aspectRatio,
+      safeDur
+    ),
     isMock: true,
     usageCost: buildZeroUsageCost()
   };
@@ -378,7 +445,7 @@ async function generateMotionClipFromImage({
   imagePath,
   motionPrompt,
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
-  includeNativeAudio = false,
+  durationSeconds = null,
   jobId,
   sceneNumber,
   modelId = null,
@@ -387,7 +454,7 @@ async function generateMotionClipFromImage({
   maxRetries = MOTION_DEFAULTS.defaultMaxRetries,
   retryDelayMs = MOTION_DEFAULTS.retryDelayMs
 }) {
-  const silentAudio = Boolean(includeNativeAudio) ? false : false;
+  const silentAudio = false;
 
   if (isMockMotionEnabled()) {
     return generateMockMotionClip({
@@ -395,7 +462,8 @@ async function generateMotionClipFromImage({
       sceneNumber,
       imagePath,
       aspectRatio,
-      motionPrompt
+      motionPrompt,
+      durationSeconds
     });
   }
 
@@ -419,7 +487,11 @@ async function generateMotionClipFromImage({
   const fileName = `${jobId}_scene_${sceneNumber}_motion.mp4`;
   const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
 
-  let activeMotionPrompt = ensureSilentMotionPrompt(motionPrompt, aspectRatio);
+  let activeMotionPrompt = buildCompactMotionPrompt(
+    motionPrompt,
+    aspectRatio,
+    durationSeconds
+  );
   const effectiveMaxRetries = Math.max(1, Number(maxRetries) || 0);
 
   let lastError;
@@ -427,7 +499,7 @@ async function generateMotionClipFromImage({
     try {
       if (attempt === 0) {
         console.log(
-          `   🎞️ [${cleanModel}] Animando motion_image SIN audio escena ${sceneNumber} (${aspectRatio})...`
+          `   🎞️ [${cleanModel}] Animando motion_image escena ${sceneNumber} (${aspectRatio})...`
         );
       } else {
         console.log(
@@ -500,7 +572,10 @@ async function generateMotionClipFromImage({
         console.warn(
           `   🛡️ [${cleanModel}] Escena ${sceneNumber} bloqueada por referencia/nombre real; cambiando a prompt seguro de cámara...`
         );
-        activeMotionPrompt = buildSafeCameraFallbackPrompt(aspectRatio);
+        activeMotionPrompt = buildSafeCameraFallbackPrompt(
+          aspectRatio,
+          durationSeconds
+        );
       }
       if (attempt < effectiveMaxRetries) {
         await sleep(retryDelayMs * (attempt + 1));
@@ -515,7 +590,6 @@ async function generateMotionBatch({
   jobId,
   scenes = [],
   aspectRatio = MOTION_DEFAULTS.defaultAspectRatio,
-  includeNativeAudio = false,
   concurrency = Number(
     process.env.MOTION_CONCURRENCY || MOTION_DEFAULTS.defaultConcurrency
   ),
@@ -524,7 +598,7 @@ async function generateMotionBatch({
   preset = null,
   userPlan = null
 }) {
-  const silentAudio = Boolean(includeNativeAudio) ? false : false;
+  const silentAudio = false;
 
   if (!Array.isArray(scenes) || scenes.length === 0) {
     return {
@@ -572,7 +646,7 @@ async function generateMotionBatch({
           imagePath: scene.imagePath,
           motionPrompt: scene.motionPrompt,
           aspectRatio,
-          includeNativeAudio: false,
+          durationSeconds: scene.durationSeconds ?? null,
           jobId,
           sceneNumber,
           modelId: scene.modelId || batchMotionModel,
@@ -586,7 +660,11 @@ async function generateMotionBatch({
           `   ⚠️ [MotionBatch] Falló animación escena ${sceneNumber}, usará imagen estática de respaldo:`,
           err?.message || err
         );
-        results[idx] = { ok: false, sceneNumber, error: err?.message || String(err) };
+        results[idx] = {
+          ok: false,
+          sceneNumber,
+          error: err?.message || String(err)
+        };
       }
     }
   }
@@ -623,12 +701,18 @@ async function generateMotionBatch({
     }
   );
 
-  usageCostSummary.costUsd.input = Number(usageCostSummary.costUsd.input.toFixed(6));
-  usageCostSummary.costUsd.outputVideo = Number(usageCostSummary.costUsd.outputVideo.toFixed(6));
+  usageCostSummary.costUsd.input = Number(
+    usageCostSummary.costUsd.input.toFixed(6)
+  );
+  usageCostSummary.costUsd.outputVideo = Number(
+    usageCostSummary.costUsd.outputVideo.toFixed(6)
+  );
   usageCostSummary.costUsd.outputTextThought = Number(
     usageCostSummary.costUsd.outputTextThought.toFixed(6)
   );
-  usageCostSummary.costUsd.total = Number(usageCostSummary.costUsd.total.toFixed(6));
+  usageCostSummary.costUsd.total = Number(
+    usageCostSummary.costUsd.total.toFixed(6)
+  );
   usageCostSummary.avgCostPerClipUsd = succeededItems.length
     ? Number((usageCostSummary.costUsd.total / succeededItems.length).toFixed(6))
     : 0;

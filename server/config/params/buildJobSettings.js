@@ -1,14 +1,21 @@
 // server/config/params/buildJobSettings.js
 const {
   GLOBALS,
+  ALL_MEDIA_MODES: GLOBAL_ALL_MEDIA_MODES,
+  PRESETS,
   PRESET_CATEGORIES,
   PRESET_VARIANTS,
-  PRESET_ALIASES,
   PLAN_PRESET_POLICIES,
   VISUAL_STYLES,
   CUSTOM_HOOK_MAX_LENGTH_BY_PLAN,
-  NARRATION_DEFAULTS
+  NARRATION_DEFAULTS,
+  resolvePresetKey
 } = require('../globals');
+const {
+  normalizeMediaMode,
+  getAspectDimensions,
+  resolveUserInputMode
+} = require('../../utils/sharedHelpers');
 
 const GLOBAL_JOB_SETTINGS =
   GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
@@ -87,54 +94,20 @@ const JOB_SETTINGS_DEFAULTS = {
   }
 };
 
-function mergeResolutionDimensions(localDims, globalDims) {
-  if (!globalDims || typeof globalDims !== 'object') {
-    return localDims;
-  }
-  const merged = { ...localDims };
-  for (const [ratio, resMap] of Object.entries(globalDims)) {
-    if (!resMap || typeof resMap !== 'object') continue;
-    merged[ratio] = {
-      ...(merged[ratio] || {}),
-      ...resMap
-    };
-  }
-  return merged;
-}
-
-const LOCAL_RESOLUTION_DIMENSIONS = {
-  '9:16': {
-    '720p': { width: 720, height: 1280 },
-    '1080p': { width: 1080, height: 1920 }
-  },
-  '1:1': {
-    '720p': { width: 720, height: 720 },
-    '1080p': { width: 1080, height: 1080 }
-  },
-  '16:9': {
-    '720p': { width: 1280, height: 720 },
-    '1080p': { width: 1920, height: 1080 }
-  }
-};
-
-const RESOLUTION_DIMENSIONS = mergeResolutionDimensions(
-  LOCAL_RESOLUTION_DIMENSIONS,
-  GLOBALS?.RESOLUTION_DIMENSIONS
-);
-
 const HOOK_MAX_LENGTH_MAP = JOB_SETTINGS_DEFAULTS.hookMaxLengthByPlan;
 const OUTRO_MAX_LENGTH_MAP = JOB_SETTINGS_DEFAULTS.outroMaxLengthByPlan;
 
 const ALL_MEDIA_MODES = Array.from(
   new Set([
+    ...(Array.isArray(GLOBAL_ALL_MEDIA_MODES) ? GLOBAL_ALL_MEDIA_MODES : []),
+    ...(Array.isArray(GLOBALS?.ALL_MEDIA_MODES) ? GLOBALS.ALL_MEDIA_MODES : []),
     'static_only',
     'motion_image',
     'motion_only',
     'motion_images_only',
     'short_video_clips',
     'mixed',
-    'hybrid_motion',
-    ...(Array.isArray(GLOBALS?.ALL_MEDIA_MODES) ? GLOBALS.ALL_MEDIA_MODES : [])
+    'hybrid_motion'
   ])
 );
 
@@ -148,6 +121,16 @@ const DEFAULTS = {
     position: JOB_SETTINGS_DEFAULTS.watermark.position
   }
 };
+
+function normalizeVariantToken(rawVariant) {
+  if (!rawVariant || typeof rawVariant !== 'string') return '';
+  return rawVariant
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
 
 function getStyleProfile(visualStyleKey) {
   const styles = VISUAL_STYLES || {};
@@ -181,15 +164,30 @@ function normalizePurpose(rawPurpose) {
 }
 
 function inferBlockModeFromNarrationMode(narrationMode, kind) {
-  const normalized = String(narrationMode || '').trim().toLowerCase();
-  if (normalized === 'continuous' || normalized === 'no_hook_cta' || normalized === 'no_hook') {
+  const normalized = String(narrationMode || '')
+    .trim()
+    .toLowerCase();
+  if (
+    normalized === 'none' ||
+    normalized === 'continuous' ||
+    normalized === 'no_hook_cta' ||
+    normalized === 'no_hook' ||
+    normalized === 'no_cta' ||
+    normalized === 'off'
+  ) {
     return 'none';
   }
-  if (normalized === 'custom') {
+  if (normalized === 'custom' || normalized === 'user_provided') {
     return 'custom';
   }
-  if (normalized === 'hook_and_cta') {
-    return kind === 'opening' ? 'hook_social' : 'social_cta';
+  if (
+    normalized === 'auto' ||
+    normalized === 'system' ||
+    normalized === 'system_generated' ||
+    normalized === 'social' ||
+    normalized === 'hook_and_cta'
+  ) {
+    return 'auto';
   }
   return undefined;
 }
@@ -204,19 +202,23 @@ function resolveNarrationBlock({
   overridesApplied
 }) {
   const isSocial = contentPurpose === JOB_SETTINGS_DEFAULTS.socialMediaPurpose;
-  const defaultMode =
-    kind === 'opening'
-      ? isSocial
-        ? 'hook_social'
-        : 'narration'
-      : isSocial
-        ? 'social_cta'
-        : 'narration';
+  const socialMode = kind === 'opening' ? 'hook_social' : 'social_cta';
+  const defaultMode = isSocial ? socialMode : 'narration';
 
-  const normalizedMode = String(rawMode || '').trim().toLowerCase();
+  const normalizedMode = String(rawMode || '')
+    .trim()
+    .toLowerCase();
   const trimmedCustom = customText ? String(customText).trim() : '';
 
-  if (normalizedMode === 'none') {
+  // Opcion B: narracion continua sin hook/CTA
+  if (
+    normalizedMode === 'none' ||
+    normalizedMode === 'continuous' ||
+    normalizedMode === 'no_hook_cta' ||
+    normalizedMode === 'no_hook' ||
+    normalizedMode === 'no_cta' ||
+    normalizedMode === 'off'
+  ) {
     return Object.freeze({
       mode: 'none',
       source: 'none',
@@ -227,17 +229,32 @@ function resolveNarrationBlock({
     });
   }
 
-  const wantsCustom = normalizedMode === 'custom' || Boolean(trimmedCustom);
+  // Opcion C: hook/CTA personalizado explicitamente
+  const wantsCustom =
+    normalizedMode === 'custom' ||
+    normalizedMode === 'user_provided' ||
+    (normalizedMode === '' && Boolean(trimmedCustom));
+
   if (wantsCustom) {
     if (!allowCustomNarrationHooks) {
       overridesApplied.push(
-        `${kind}.mode (${planApplied}): custom -> ${defaultMode} (custom hooks not allowed on plan)`
+        `${kind}.mode (${planApplied}): custom -> ${socialMode} (custom hooks not allowed on plan)`
       );
-    } else if (trimmedCustom) {
-      const lengthMap = kind === 'closing' ? OUTRO_MAX_LENGTH_MAP : HOOK_MAX_LENGTH_MAP;
+      return Object.freeze({
+        mode: socialMode,
+        source: 'system_generated',
+        text: null,
+        ...(kind === 'opening'
+          ? { maxSeconds: DEFAULTS.openingMaxSeconds }
+          : { allowSocialCta: true })
+      });
+    }
+
+    if (trimmedCustom) {
+      const lengthMap =
+        kind === 'closing' ? OUTRO_MAX_LENGTH_MAP : HOOK_MAX_LENGTH_MAP;
       const maxLen =
-        lengthMap[planApplied] ??
-        JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
+        lengthMap[planApplied] ?? JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
       const finalText =
         trimmedCustom.length > maxLen
           ? trimmedCustom.slice(0, maxLen).trim()
@@ -257,23 +274,47 @@ function resolveNarrationBlock({
           ? { maxSeconds: DEFAULTS.openingMaxSeconds }
           : { allowSocialCta: true })
       });
-    } else {
-      overridesApplied.push(
-        `${kind}.mode (${planApplied}): custom without text -> ${defaultMode}`
-      );
     }
+
+    overridesApplied.push(
+      `${kind}.mode (${planApplied}): custom without text -> ${socialMode}`
+    );
+    return Object.freeze({
+      mode: socialMode,
+      source: 'system_generated',
+      text: null,
+      ...(kind === 'opening'
+        ? { maxSeconds: DEFAULTS.openingMaxSeconds }
+        : { allowSocialCta: true })
+    });
   }
 
+  // Opcion A: sistema genera hook/CTA orientado a redes sociales o modo explicito valido
   const validModes =
     kind === 'opening'
       ? ['narration', 'hook_social']
       : ['narration', 'social_cta'];
 
-  const resolvedMode = validModes.includes(normalizedMode)
-    ? normalizedMode
-    : defaultMode;
+  const resolvedMode =
+    normalizedMode === 'auto' ||
+    normalizedMode === 'system' ||
+    normalizedMode === 'system_generated' ||
+    normalizedMode === 'social'
+      ? socialMode
+      : validModes.includes(normalizedMode)
+        ? normalizedMode
+        : defaultMode;
 
-  if (normalizedMode && !validModes.includes(normalizedMode)) {
+  if (
+    normalizedMode &&
+    ![
+      'auto',
+      'system',
+      'system_generated',
+      'social',
+      ...validModes
+    ].includes(normalizedMode)
+  ) {
     overridesApplied.push(`${kind}.mode: ${normalizedMode} -> ${resolvedMode}`);
   }
 
@@ -294,9 +335,9 @@ function resolvePresetAndVariantForPlan({
   planPolicy,
   overridesApplied
 }) {
+  const basePresets = PRESETS || {};
   const categories = PRESET_CATEGORIES || {};
   const variants = PRESET_VARIANTS || {};
-  const aliases = PRESET_ALIASES || {};
   const presetPoliciesMap = PLAN_PRESET_POLICIES || {};
 
   const planPresetPolicy =
@@ -311,104 +352,88 @@ function resolvePresetAndVariantForPlan({
       : planPresetPolicy.allowedCategories || []);
 
   const allowedVariants =
-    planPolicy.allowedPresetVariants ||
-    (planPresetPolicy.allowAllVariants
-      ? Object.keys(variants)
-      : planPresetPolicy.allowedVariants || []);
+    planPolicy.allowedPresetVariants === 'none'
+      ? []
+      : Array.isArray(planPolicy.allowedPresetVariants)
+        ? planPolicy.allowedPresetVariants
+        : planPresetPolicy.allowAllVariants ||
+            planPresetPolicy.allowedPresetVariants === 'all'
+          ? Object.keys(variants)
+          : planPresetPolicy.allowedVariants || [];
 
   const defaultCategory =
     planPresetPolicy.defaultCategory ||
     JOB_SETTINGS_DEFAULTS.fallbackPlanPresetPolicy.defaultCategory;
 
-  const normalizeToken = (val) =>
-    String(val || '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '_');
+  const resolvedBasePreset = resolvePresetKey(
+    rawPreset || JOB_SETTINGS_DEFAULTS.defaultPresetKey
+  );
+  const requestedVariantToken = normalizeVariantToken(rawVariant);
 
-  const requestedPresetToken = normalizeToken(rawPreset);
-  const requestedVariantToken = normalizeToken(rawVariant);
-
-  let resolvedCategoryKey = null;
   let resolvedVariantKey = null;
+  let resolvedCategoryKey = null;
 
   if (requestedVariantToken) {
-    const mappedVariant = aliases[requestedVariantToken] || requestedVariantToken;
-    if (variants[mappedVariant]) {
-      resolvedVariantKey = mappedVariant;
-      resolvedCategoryKey = variants[mappedVariant].category;
+    const matchedVariant =
+      variants[requestedVariantToken] ||
+      variants[requestedVariantToken.replace(/-/g, '_')] ||
+      null;
+
+    if (matchedVariant) {
+      const candidateVariantKey = matchedVariant.key || requestedVariantToken;
+      if (allowedVariants.includes(candidateVariantKey)) {
+        resolvedVariantKey = candidateVariantKey;
+        resolvedCategoryKey = matchedVariant.category || null;
+      } else {
+        overridesApplied.push(
+          `presetVariant (${planApplied}): ${candidateVariantKey} not allowed on plan -> null`
+        );
+      }
+    } else {
+      overridesApplied.push(
+        `presetVariant (${planApplied}): ${requestedVariantToken} unknown -> null`
+      );
     }
   }
 
-  if (
-    !resolvedCategoryKey &&
-    requestedPresetToken &&
-    requestedPresetToken !== JOB_SETTINGS_DEFAULTS.defaultPresetKey
-  ) {
-    if (categories[requestedPresetToken]) {
-      resolvedCategoryKey = requestedPresetToken;
-    } else if (variants[requestedPresetToken]) {
-      resolvedVariantKey = requestedPresetToken;
-      resolvedCategoryKey = variants[requestedPresetToken].category;
+  if (!resolvedCategoryKey) {
+    if (rawPreset && categories[normalizeVariantToken(rawPreset)]) {
+      resolvedCategoryKey = normalizeVariantToken(rawPreset);
     } else {
-      const aliased = aliases[requestedPresetToken];
-      if (aliased && variants[aliased]) {
-        resolvedVariantKey = aliased;
-        resolvedCategoryKey = variants[aliased].category;
-      } else if (aliased) {
-        const matchedCat = Object.values(categories).find(
-          (cat) => cat.basePreset === aliased
-        );
-        if (matchedCat) {
-          resolvedCategoryKey = matchedCat.key;
-        }
+      const matchedCat = Object.values(categories).find(
+        (cat) => cat.basePreset === resolvedBasePreset
+      );
+      if (matchedCat) {
+        resolvedCategoryKey = matchedCat.key;
       }
     }
   }
 
   if (!resolvedCategoryKey || !allowedCategories.includes(resolvedCategoryKey)) {
-    if (
-      requestedPresetToken &&
-      requestedPresetToken !== JOB_SETTINGS_DEFAULTS.defaultPresetKey
-    ) {
-      overridesApplied.push(
-        `presetCategory (${planApplied}): ${requestedPresetToken} -> ${defaultCategory}`
-      );
-    }
     resolvedCategoryKey = defaultCategory;
   }
 
-  if (!resolvedVariantKey || !allowedVariants.includes(resolvedVariantKey)) {
-    const fallbackVariant =
-      planPresetPolicy.defaultVariantByCategory?.[resolvedCategoryKey] ||
-      Object.values(variants).find(
-        (v) =>
-          v.category === resolvedCategoryKey &&
-          allowedVariants.includes(v.key)
-      )?.key ||
-      allowedVariants[0] ||
-      null;
-
-    if (requestedVariantToken && requestedVariantToken !== fallbackVariant) {
-      overridesApplied.push(
-        `presetVariant (${planApplied}): ${requestedVariantToken} -> ${fallbackVariant}`
-      );
-    }
-    resolvedVariantKey = fallbackVariant;
-  }
-
+  const variantObj = resolvedVariantKey
+    ? variants[resolvedVariantKey] || null
+    : null;
   const categoryObj = categories[resolvedCategoryKey] || null;
-  const variantObj = resolvedVariantKey ? variants[resolvedVariantKey] || null : null;
 
   const presetKey =
-    variantObj?.basePreset ||
-    categoryObj?.basePreset ||
-    requestedPresetToken ||
-    JOB_SETTINGS_DEFAULTS.defaultPresetKey;
+    rawPreset && String(rawPreset).trim() !== ''
+      ? resolvedBasePreset
+      : variantObj?.basePreset &&
+          basePresets[resolvePresetKey(variantObj.basePreset)]
+        ? resolvePresetKey(variantObj.basePreset)
+        : categoryObj?.basePreset &&
+            basePresets[resolvePresetKey(categoryObj.basePreset)]
+          ? resolvePresetKey(categoryObj.basePreset)
+          : resolvedBasePreset;
 
   return {
     presetCategory: resolvedCategoryKey,
-    presetKey,
+    presetKey: basePresets[presetKey]
+      ? presetKey
+      : JOB_SETTINGS_DEFAULTS.defaultPresetKey,
     presetVariant: resolvedVariantKey,
     variantVisualStyle: variantObj?.visualStyle || null
   };
@@ -421,7 +446,26 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   const overridesApplied = [];
   const warnings = [];
 
-  const userInputs = safeRawInput.userInputs || {};
+  const rawUserInputs = safeRawInput.userInputs || {};
+  const allowCustomScript = Boolean(safePlanPolicy.allowCustomScript);
+  const resolvedMode = resolveUserInputMode(
+    rawUserInputs.mode ?? safeRawInput.mode,
+    {
+      allowCustomScript,
+      fallback: JOB_SETTINGS_DEFAULTS.defaultMode
+    }
+  );
+  const resolvedRawContent =
+    rawUserInputs.rawContent !== undefined && rawUserInputs.rawContent !== null
+      ? String(rawUserInputs.rawContent)
+      : '';
+
+  const userInputs = Object.freeze({
+    ...rawUserInputs,
+    mode: resolvedMode,
+    rawContent: resolvedRawContent
+  });
+
   const incomingSettings = safeRawInput.settings || {};
   const meta = safeRawInput.meta || {};
   const videoConfig = safeRawInput.videoConfig || {};
@@ -467,7 +511,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   const requestedDuration =
     rawDuration !== undefined ? Number(rawDuration) : NaN;
   const durationSeconds =
-    Number.isFinite(requestedDuration) && allowedDurations.includes(requestedDuration)
+    Number.isFinite(requestedDuration) &&
+    allowedDurations.includes(requestedDuration)
       ? requestedDuration
       : (safePlanPolicy.defaultDurationSeconds ?? allowedDurations[0]);
   if (
@@ -505,52 +550,42 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     overridesApplied.push(`resolution: ${rawResolution} -> ${resolution}`);
   }
 
-  const fallbackDims =
-    RESOLUTION_DIMENSIONS[JOB_SETTINGS_DEFAULTS.defaultAspectRatio]?.[
-    JOB_SETTINGS_DEFAULTS.defaultResolution
-    ] || { width: 720, height: 1280 };
-  const dims =
-    (RESOLUTION_DIMENSIONS[aspectRatio] &&
-      RESOLUTION_DIMENSIONS[aspectRatio][resolution]) ||
-    fallbackDims;
+  const dims = getAspectDimensions(aspectRatio, resolution);
 
   const rawPresetInput = pickFirst(
-    safeRawInput.presetCategory,
-    userInputs.presetCategory,
-    safeRawInput.preset,
     userInputs.preset,
+    safeRawInput.preset,
+    userInputs.presetCategory,
+    safeRawInput.presetCategory,
     videoConfig.preset,
     meta.preset,
     incomingSettings.presetKey,
     JOB_SETTINGS_DEFAULTS.defaultPresetKey
   );
   const rawVariantInput = pickFirst(
-    safeRawInput.presetVariant,
     userInputs.presetVariant,
+    safeRawInput.presetVariant,
     videoConfig.presetVariant,
     meta.presetVariant,
     incomingSettings.presetVariant,
     null
   );
 
-  const {
-    presetCategory,
-    presetKey,
-    presetVariant,
-    variantVisualStyle
-  } = resolvePresetAndVariantForPlan({
-    rawPreset: rawPresetInput,
-    rawVariant: rawVariantInput,
-    planApplied,
-    planPolicy: safePlanPolicy,
-    overridesApplied
-  });
+  const { presetCategory, presetKey, presetVariant, variantVisualStyle } =
+    resolvePresetAndVariantForPlan({
+      rawPreset: rawPresetInput,
+      rawVariant: rawVariantInput,
+      planApplied,
+      planPolicy: safePlanPolicy,
+      overridesApplied
+    });
 
   const rawVisualStyle = pickFirst(
     safeRawInput.visualStyle,
     userInputs.visualStyle,
     videoConfig.visualStyle,
     incomingSettings.visualStyle,
+    meta.visualStyle,
     variantVisualStyle
   );
   const visualStyle = allowedVisualStyles.includes(rawVisualStyle)
@@ -570,31 +605,20 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     meta.mediaMode,
     incomingSettings.mediaMode
   );
-  const mediaMode = allowedMediaModes.includes(rawMediaMode)
-  ? rawMediaMode
-  : (safePlanPolicy.defaultMediaMode ??
-    allowedMediaModes[0] ??
-    JOB_SETTINGS_DEFAULTS.defaultMediaMode);
+  const normalizedCandidateMode = rawMediaMode
+    ? normalizeMediaMode(rawMediaMode, JOB_SETTINGS_DEFAULTS.defaultMediaMode)
+    : undefined;
+  const mediaMode =
+    normalizedCandidateMode &&
+    allowedMediaModes.includes(normalizedCandidateMode)
+      ? normalizedCandidateMode
+      : (safePlanPolicy.defaultMediaMode ??
+        allowedMediaModes[0] ??
+        JOB_SETTINGS_DEFAULTS.defaultMediaMode);
   if (rawMediaMode && rawMediaMode !== mediaMode) {
     overridesApplied.push(`mediaMode: ${rawMediaMode} -> ${mediaMode}`);
   }
 
-  const resolvedMode = pickFirst(
-    safeRawInput.mode,
-    userInputs.mode,
-    incomingSettings.mode,
-    JOB_SETTINGS_DEFAULTS.defaultMode
-  );
-  const resolvedRawContent = String(
-    pickFirst(
-      safeRawInput.rawContent,
-      userInputs.rawContent,
-      safeRawInput.prompt,
-      userInputs.prompt,
-      incomingSettings.rawContent,
-      ''
-    )
-  );
   const resolvedLanguage = pickFirst(
     safeRawInput.language,
     userInputs.language,
@@ -643,6 +667,9 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     rawMode: pickFirst(
       safeRawInput.openingMode,
       userInputs.openingMode,
+      safeRawInput.hookMode,
+      userInputs.hookMode,
+      incomingSettings.narration?.opening?.mode,
       inferBlockModeFromNarrationMode(rawNarrationMode, 'opening')
     ),
     customText: pickFirst(
@@ -652,6 +679,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       meta.customNarrationHook,
       safeRawInput.introHookText,
       userInputs.introHookText,
+      userInputs.hook,
+      safeRawInput.hook,
       incomingSettings.narration?.opening?.text
     ),
     contentPurpose,
@@ -665,6 +694,9 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     rawMode: pickFirst(
       safeRawInput.closingMode,
       userInputs.closingMode,
+      safeRawInput.ctaMode,
+      userInputs.ctaMode,
+      incomingSettings.narration?.closing?.mode,
       inferBlockModeFromNarrationMode(rawNarrationMode, 'closing')
     ),
     customText: pickFirst(
@@ -674,6 +706,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       meta.customOutroCta,
       safeRawInput.outroText,
       userInputs.outroText,
+      userInputs.cta,
+      safeRawInput.cta,
       incomingSettings.narration?.closing?.text
     ),
     contentPurpose,
@@ -707,7 +741,6 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
     sourceOfTruth: true,
     planApplied,
     mode: resolvedMode,
-    rawContent: resolvedRawContent,
     language: resolvedLanguage,
     presetCategory,
     presetKey,
@@ -804,6 +837,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
   });
 
   return {
+    userInputs,
+    mode: resolvedMode,
     settings,
     capabilities,
     diagnostics: {

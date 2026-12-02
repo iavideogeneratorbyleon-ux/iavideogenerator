@@ -1,28 +1,28 @@
 // server/config/params/formatParams.js
-const { GLOBALS, RENDER_DEFAULTS, PLAN_POLICIES } = require('../globals');
+const {
+  GLOBALS,
+  FORMAT_DEFAULTS: GLOBAL_FORMAT_DEFAULTS,
+  RESOLUTION_DIMENSIONS
+} = require('../globals');
+const { normalizeKey, getAspectDimensions } = require('../../utils/sharedHelpers');
 
 const FORMAT_DEFAULTS = {
   defaultAspectRatio:
-    GLOBALS?.FORMAT_DEFAULTS?.defaultAspectRatio ||
-    RENDER_DEFAULTS?.defaultAspectRatio ||
-    PLAN_POLICIES?.free_trial?.defaultAspectRatio ||
-    '16:9',
+    GLOBAL_FORMAT_DEFAULTS?.defaultAspectRatio ||
+    GLOBALS?.RENDER_DEFAULTS?.defaultAspectRatio ||
+    '9:16',
   defaultResolution:
-    GLOBALS?.FORMAT_DEFAULTS?.defaultResolution ||
-    RENDER_DEFAULTS?.defaultResolution ||
+    GLOBAL_FORMAT_DEFAULTS?.defaultResolution ||
+    GLOBALS?.RENDER_DEFAULTS?.defaultResolution ||
     '720p'
 };
 
-const BASE_FORMAT_CATALOG = {
+const FORMAT_METADATA = {
   '16:9': {
     key: '16:9',
     label: 'Landscape (16:9)',
     orientation: 'landscape',
-    resolutions: {
-      '720p': { width: 1280, height: 720 },
-      '1080p': { width: 1920, height: 1080 }
-    },
-    defaultResolution: '720p',
+    defaultResolution: FORMAT_DEFAULTS.defaultResolution,
     promptFraming:
       'Wide horizontal 16:9 composition, cinematic widescreen framing, balanced rule-of-thirds layout, generous lateral environmental depth, avoid tight vertical portrait cropping.',
     safeZones: {
@@ -36,11 +36,7 @@ const BASE_FORMAT_CATALOG = {
     key: '9:16',
     label: 'Vertical (9:16)',
     orientation: 'portrait',
-    resolutions: {
-      '720p': { width: 720, height: 1280 },
-      '1080p': { width: 1080, height: 1920 }
-    },
-    defaultResolution: '720p',
+    defaultResolution: FORMAT_DEFAULTS.defaultResolution,
     promptFraming:
       'Vertical 9:16 mobile framing, primary subject centered with comfortable headroom at top and clean breathing room at bottom for captions and UI.',
     safeZones: {
@@ -54,11 +50,7 @@ const BASE_FORMAT_CATALOG = {
     key: '1:1',
     label: 'Square (1:1)',
     orientation: 'square',
-    resolutions: {
-      '720p': { width: 720, height: 720 },
-      '1080p': { width: 1080, height: 1080 }
-    },
-    defaultResolution: '720p',
+    defaultResolution: FORMAT_DEFAULTS.defaultResolution,
     promptFraming:
       'Balanced 1:1 square composition, clear central focal point, clean framing with balanced margins on all sides.',
     safeZones: {
@@ -70,33 +62,50 @@ const BASE_FORMAT_CATALOG = {
   }
 };
 
-function mergeFormatCatalog(baseCatalog, globalCatalog) {
-  if (!globalCatalog || typeof globalCatalog !== 'object') {
-    return baseCatalog;
-  }
+function buildFormatCatalog(
+  dimensionsMap = {},
+  metadataMap = {},
+  globalCatalog = {}
+) {
+  const keys = Array.from(
+    new Set([
+      ...Object.keys(metadataMap || {}),
+      ...Object.keys(dimensionsMap || {}),
+      ...Object.keys(globalCatalog || {})
+    ])
+  );
 
-  const merged = { ...baseCatalog };
-  for (const [ratioKey, entry] of Object.entries(globalCatalog)) {
-    if (!entry || typeof entry !== 'object') continue;
-    const current = merged[ratioKey] || {};
-    merged[ratioKey] = {
-      ...current,
-      ...entry,
+  const catalog = {};
+  for (const ratioKey of keys) {
+    const meta = metadataMap?.[ratioKey] || {};
+    const dimsByRes = dimensionsMap?.[ratioKey] || {};
+    const gEntry = globalCatalog?.[ratioKey] || {};
+
+    catalog[ratioKey] = {
+      key: ratioKey,
+      label: gEntry.label || meta.label || ratioKey,
+      orientation: gEntry.orientation || meta.orientation || 'portrait',
       resolutions: {
-        ...(current.resolutions || {}),
-        ...(entry.resolutions || {})
+        ...dimsByRes,
+        ...(gEntry.resolutions || {})
       },
+      defaultResolution:
+        gEntry.defaultResolution ||
+        meta.defaultResolution ||
+        FORMAT_DEFAULTS.defaultResolution,
+      promptFraming: gEntry.promptFraming || meta.promptFraming || '',
       safeZones: {
-        ...(current.safeZones || {}),
-        ...(entry.safeZones || {})
+        ...(meta.safeZones || {}),
+        ...(gEntry.safeZones || {})
       }
     };
   }
-  return merged;
+  return catalog;
 }
 
-const FORMAT_CATALOG = mergeFormatCatalog(
-  BASE_FORMAT_CATALOG,
+const FORMAT_CATALOG = buildFormatCatalog(
+  RESOLUTION_DIMENSIONS,
+  FORMAT_METADATA,
   GLOBALS?.FORMAT_CATALOG
 );
 
@@ -105,34 +114,23 @@ function resolveFormatParams({
   resolution = FORMAT_DEFAULTS.defaultResolution,
   overrides = {}
 } = {}) {
-  const fallbackRatio = Object.prototype.hasOwnProperty.call(
-    FORMAT_CATALOG,
-    FORMAT_DEFAULTS.defaultAspectRatio
-  )
+  const fallbackRatio = FORMAT_CATALOG[FORMAT_DEFAULTS.defaultAspectRatio]
     ? FORMAT_DEFAULTS.defaultAspectRatio
-    : Object.keys(FORMAT_CATALOG)[0] || '16:9';
+    : Object.keys(FORMAT_CATALOG)[0] || '9:16';
 
-  const ratioKey =
-    typeof aspectRatio === 'string' &&
-    Object.prototype.hasOwnProperty.call(FORMAT_CATALOG, aspectRatio)
-      ? aspectRatio
-      : fallbackRatio;
-
+  const ratioKey = normalizeKey(aspectRatio, {}, FORMAT_CATALOG, fallbackRatio);
   const base = FORMAT_CATALOG[ratioKey];
   const resolutions = base.resolutions || {};
+
   const fallbackRes =
-    base.defaultResolution &&
-    Object.prototype.hasOwnProperty.call(resolutions, base.defaultResolution)
+    base.defaultResolution && resolutions[base.defaultResolution]
       ? base.defaultResolution
       : Object.keys(resolutions)[0] || FORMAT_DEFAULTS.defaultResolution;
 
-  const resKey =
-    typeof resolution === 'string' &&
-    Object.prototype.hasOwnProperty.call(resolutions, resolution)
-      ? resolution
-      : fallbackRes;
+  const resKey = normalizeKey(resolution, {}, resolutions, fallbackRes);
+  const dims =
+    resolutions[resKey] || getAspectDimensions(ratioKey, resKey);
 
-  const dims = resolutions[resKey] || { width: 1280, height: 720 };
   const ratioOverride =
     overrides &&
     typeof overrides === 'object' &&

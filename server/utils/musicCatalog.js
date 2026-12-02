@@ -1,6 +1,10 @@
 // server/utils/musicCatalog.js
 const {
-  GLOBALS,
+  MUSIC_DEFAULTS,
+  MUSIC_CATALOG_DEFAULTS: GLOBAL_MUSIC_CATALOG_DEFAULTS,
+  PRESET_SUBTITLE_STYLES,
+  SUBTITLE_STYLE_CATALOG,
+  PRESET_ALIASES,
   BASE_PRESET_MODIFIERS,
   resolveBasePresetKey
 } = require('../config/globals');
@@ -9,19 +13,22 @@ const {
 const USER_PRESET_MUSIC_HISTORY = new Map();
 
 const MUSIC_CATALOG_DEFAULTS = {
-  defaultUserId: GLOBALS?.MUSIC_DEFAULTS?.defaultUserId || 'anonymous',
-  defaultPreset: GLOBALS?.MUSIC_DEFAULTS?.defaultPreset || 'default',
+  defaultUserId: MUSIC_DEFAULTS?.defaultUserId || 'anonymous',
+  defaultPreset: MUSIC_DEFAULTS?.defaultPreset || 'default',
   tracksPerPreset:
-    GLOBALS?.MUSIC_DEFAULTS?.tracksPerPreset ??
-    GLOBALS?.MUSIC_CATALOG_DEFAULTS?.tracksPerPreset ??
+    MUSIC_DEFAULTS?.tracksPerPreset ??
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.tracksPerPreset ??
     10,
   defaultVolume:
-    GLOBALS?.MUSIC_DEFAULTS?.defaultVolume ??
-    GLOBALS?.MUSIC_CATALOG_DEFAULTS?.defaultVolume ??
+    MUSIC_DEFAULTS?.defaultVolume ??
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.defaultVolume ??
     0.2,
-  trackFilePrefix: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.trackFilePrefix || 'track_',
-  trackFileExtension: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.trackFileExtension || '.mp3',
-  fallbackTrackKey: GLOBALS?.MUSIC_CATALOG_DEFAULTS?.fallbackTrackKey || 'default_01'
+  trackFilePrefix:
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.trackFilePrefix || 'track_',
+  trackFileExtension:
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.trackFileExtension || '.mp3',
+  fallbackTrackKey:
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.fallbackTrackKey || 'default_01'
 };
 
 function buildPresetTracks({
@@ -45,8 +52,13 @@ function buildPresetTracks({
       label: def.label || `${preset} Track ${num}`,
       fileName,
       defaultVolume:
-        typeof def.defaultVolume === 'number' ? def.defaultVolume : defaultVolume,
-      moods: Array.isArray(def.moods) && def.moods.length > 0 ? def.moods : [preset]
+        typeof def.defaultVolume === 'number'
+          ? def.defaultVolume
+          : defaultVolume,
+      moods:
+        Array.isArray(def.moods) && def.moods.length > 0
+          ? def.moods
+          : [preset]
     };
 
     poolKeys.push(key);
@@ -261,13 +273,15 @@ const PRESET_MUSIC_POOLS = PRESET_DEFINITIONS.reduce((acc, entry) => {
 
 function getKnownPresetKeys() {
   return [
-    ...Object.keys(GLOBALS?.PRESET_SUBTITLE_STYLES || {}),
-    ...Object.keys(GLOBALS?.SUBTITLE_STYLE_CATALOG || {}),
+    ...Object.keys(PRESET_SUBTITLE_STYLES || {}),
+    ...Object.keys(SUBTITLE_STYLE_CATALOG || {}),
     ...Object.keys(BASE_PRESET_MODIFIERS || {})
   ];
 }
 
-function resolveCatalogPresetKey(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPreset) {
+function resolveCatalogPresetKey(
+  rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPreset
+) {
   const candidate = String(rawPreset || MUSIC_CATALOG_DEFAULTS.defaultPreset)
     .trim()
     .toLowerCase();
@@ -276,7 +290,7 @@ function resolveCatalogPresetKey(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPrese
     return candidate;
   }
 
-  const aliasTarget = GLOBALS?.PRESET_ALIASES?.[candidate];
+  const aliasTarget = PRESET_ALIASES?.[candidate];
   if (aliasTarget && PRESET_MUSIC_POOLS[aliasTarget]) {
     return aliasTarget;
   }
@@ -286,7 +300,7 @@ function resolveCatalogPresetKey(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPrese
     if (baseKey && PRESET_MUSIC_POOLS[baseKey]) {
       return baseKey;
     }
-    const baseAlias = baseKey && GLOBALS?.PRESET_ALIASES?.[baseKey];
+    const baseAlias = baseKey && PRESET_ALIASES?.[baseKey];
     if (baseAlias && PRESET_MUSIC_POOLS[baseAlias]) {
       return baseAlias;
     }
@@ -375,7 +389,8 @@ function selectTrackForUserAndPreset({
 
   return {
     item: chosen,
-    selectionMode: moodMatched.length > 0 ? 'mood_matched_rotation' : 'preset_rotation',
+    selectionMode:
+      moodMatched.length > 0 ? 'mood_matched_rotation' : 'preset_rotation',
     cycleReset
   };
 }

@@ -3,24 +3,40 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const {
-  GLOBALS,
   PLAN_POLICIES,
   PLAN_PRESET_POLICIES,
   NARRATION_DEFAULTS,
+  PRODUCTS,
+  PRESETS,
+  PRESET_VARIANTS,
+  AI_MODELS,
   resolveAiModelId,
-  resolveVoiceModelId
+  resolveVoiceModelId,
+  resolvePresetKey,
+  resolvePresetVariant
 } = require('../config/globals');
+const {
+  normalizeVisualStyleKey,
+  normalizeVisualMediaModeKey
+} = require('../config/params/visualFormatParams');
 const { normalizeKey, resolvePlanPolicy } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { generateStructuredScript } = require('./llmService');
-const { generateAllScenesAudio, transcribeMergedJobAudio } = require('./audioService');
+const { generateAllScenesAudio } = require('./audioService');
 const { generateAllScenesVisuals } = require('./visualService');
 const musicService = require('./musicService');
 const { renderFinalVideo } = require('./renderService');
-const { initJobUsage, recordStepUsage, getJobUsage, buildApiUsageBreakdown } = require('./usageCostService');
+const {
+  initJobUsage,
+  recordStepUsage,
+  getJobUsage,
+  buildApiUsageBreakdown
+} = require('./usageCostService');
 const Video = require('../models/Video');
 const { buildJobSettings } = require('../config/params/buildJobSettings');
-const { validateJobAgainstPlanPolicy } = require('../config/params/validateJobAgainstPlanPolicy');
+const {
+  validateJobAgainstPlanPolicy
+} = require('../config/params/validateJobAgainstPlanPolicy');
 
 const DEFAULT_PLAN_POLICY = PLAN_POLICIES?.free_trial || {};
 const DEFAULT_PRESET_POLICY = PLAN_PRESET_POLICIES?.free_trial || {};
@@ -35,18 +51,58 @@ const DEFAULT_NARRATION = NARRATION_DEFAULTS || {
   }
 };
 
+function normalizeVariantKeySafe(rawVariant) {
+  if (!rawVariant) return null;
+  if (typeof resolvePresetVariant === 'function') {
+    const resolved = resolvePresetVariant(rawVariant);
+    if (resolved && PRESET_VARIANTS?.[resolved]) {
+      return resolved;
+    }
+  }
+  if (typeof rawVariant !== 'string') return null;
+  const cleaned = rawVariant
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  if (!cleaned) return null;
+  const variants = PRESET_VARIANTS || {};
+  if (Object.prototype.hasOwnProperty.call(variants, cleaned)) {
+    return variants[cleaned]?.key || cleaned;
+  }
+  const underscored = cleaned.replace(/-/g, '_');
+  if (Object.prototype.hasOwnProperty.call(variants, underscored)) {
+    return variants[underscored]?.key || underscored;
+  }
+  return null;
+}
+
 const ALLOWED_ASPECT_RATIOS = new Set(
   Array.from(
     new Set([
       ...(DEFAULT_PLAN_POLICY.allowedAspectRatios || ['9:16']),
-      ...Object.values(PLAN_POLICIES || {}).flatMap((p) => p.allowedAspectRatios || [])
+      ...Object.values(PLAN_POLICIES || {}).flatMap(
+        (p) => p.allowedAspectRatios || []
+      )
     ])
   )
 );
 
 const VIDEO_CLIP_MODES = new Set(['video_clip', 'short_video_clips']);
 
-function resolveEffectiveMediaMode({ rawInput = {}, jobSettings = {}, resolvedParams = {} } = {}) {
+function resolveTargetSceneCountForDuration(durationSeconds = 30) {
+  const sec = Number(durationSeconds) || 30;
+  if (sec <= 35) return 4;
+  if (sec <= 70) return 6;
+  return 8;
+}
+
+function resolveEffectiveMediaMode({
+  rawInput = {},
+  jobSettings = {},
+  resolvedParams = {}
+} = {}) {
   const candidates = [
     rawInput?.mediaMode,
     rawInput?.videoConfig?.mediaMode,
@@ -57,17 +113,34 @@ function resolveEffectiveMediaMode({ rawInput = {}, jobSettings = {}, resolvedPa
   ];
 
   for (const candidate of candidates) {
-    if (typeof candidate === 'string' && VIDEO_CLIP_MODES.has(candidate.trim())) {
-      return candidate.trim();
+    if (typeof candidate === 'string' && candidate.trim()) {
+      const normalized =
+        typeof normalizeVisualMediaModeKey === 'function'
+          ? normalizeVisualMediaModeKey(candidate.trim())
+          : candidate.trim();
+      if (VIDEO_CLIP_MODES.has(candidate.trim()) || VIDEO_CLIP_MODES.has(normalized)) {
+        return normalized;
+      }
     }
   }
 
-  return jobSettings?.mediaMode || resolvedParams?.visualFormat?.mediaMode?.key || 'static_only';
+  const fallbackMode =
+    jobSettings?.mediaMode ||
+    resolvedParams?.visualFormat?.mediaMode?.key ||
+    'static_only';
+
+  return typeof normalizeVisualMediaModeKey === 'function'
+    ? normalizeVisualMediaModeKey(fallbackMode)
+    : fallbackMode;
 }
 
 function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
     return pipelineRegistry.resolvePipelineParameters(payload, adminOverrides);
+  }
+  const built = buildJobSettings(payload);
+  if (built && typeof built === 'object' && built.settings) {
+    return built.settings;
   }
   const meta = payload?.meta || {};
   const userInputs = payload?.userInputs || {};
@@ -79,6 +152,22 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
       DEFAULT_PLAN_POLICY.allowedVisualStyles[0]) ||
     'minimalist_flat';
   const defaultMedia = DEFAULT_PLAN_POLICY.defaultMediaMode || 'static_only';
+  const resolvedPresetKey = resolvePresetKey(
+    userInputs.preset || meta.preset || videoConfig.preset || 'default'
+  );
+  const resolvedVariantKey = normalizeVariantKeySafe(
+    userInputs.presetVariant || meta.presetVariant || videoConfig.presetVariant
+  );
+  const rawStyle =
+    videoConfig.visualStyle ||
+    userInputs.visualStyle ||
+    meta.visualStyle ||
+    defaultStyle;
+  const rawMedia =
+    videoConfig.mediaMode ||
+    userInputs.mediaMode ||
+    meta.mediaMode ||
+    defaultMedia;
 
   return {
     meta: {
@@ -86,29 +175,31 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
       product: meta.product || payload?.product || 'studio_lite'
     },
     preset: {
-      key: meta.preset || userInputs.preset || videoConfig.preset || 'default',
-      activeVariant:
-        meta.presetVariant || userInputs.presetVariant || videoConfig.presetVariant || null
+      key: Object.prototype.hasOwnProperty.call(PRESETS || {}, resolvedPresetKey)
+        ? resolvedPresetKey
+        : 'default',
+      activeVariant: resolvedVariantKey
     },
     format: {
       aspectRatio:
-        videoConfig.aspectRatio || userInputs.aspectRatio || meta.aspectRatio || defaultAspect,
+        videoConfig.aspectRatio ||
+        userInputs.aspectRatio ||
+        meta.aspectRatio ||
+        defaultAspect,
       resolution: videoConfig.resolution || userInputs.resolution || defaultRes
     },
     visualFormat: {
       style: {
         key:
-          videoConfig.visualStyle ||
-          userInputs.visualStyle ||
-          meta.visualStyle ||
-          defaultStyle
+          typeof normalizeVisualStyleKey === 'function'
+            ? normalizeVisualStyleKey(rawStyle)
+            : rawStyle
       },
       mediaMode: {
         key:
-          videoConfig.mediaMode ||
-          userInputs.mediaMode ||
-          meta.mediaMode ||
-          defaultMedia
+          typeof normalizeVisualMediaModeKey === 'function'
+            ? normalizeVisualMediaModeKey(rawMedia)
+            : rawMedia
       }
     },
     voiceAndScript: {}
@@ -116,8 +207,13 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
 }
 
 function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
-  if (typeof pipelineRegistry.buildNormalizedPipelinePayload === 'function') {
-    return pipelineRegistry.buildNormalizedPipelinePayload(rawInput, adminOverrides);
+  if (
+    typeof pipelineRegistry.buildNormalizedPipelinePayload === 'function'
+  ) {
+    return pipelineRegistry.buildNormalizedPipelinePayload(
+      rawInput,
+      adminOverrides
+    );
   }
   const base = rawInput && typeof rawInput === 'object' ? { ...rawInput } : {};
   const resolvedParams =
@@ -132,15 +228,27 @@ function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
     },
     userInputs: {
       ...(base.userInputs || {}),
-      ...(base.contentPurpose !== undefined ? { contentPurpose: base.contentPurpose } : {}),
-      ...(base.narrationMode !== undefined ? { narrationMode: base.narrationMode } : {}),
+      ...(base.contentPurpose !== undefined
+        ? { contentPurpose: base.contentPurpose }
+        : {}),
+      ...(base.narrationMode !== undefined
+        ? { narrationMode: base.narrationMode }
+        : {}),
       ...(base.customNarrationHook !== undefined
         ? { customNarrationHook: base.customNarrationHook }
         : {}),
-      ...(base.customOutroCta !== undefined ? { customOutroCta: base.customOutroCta } : {}),
-      ...(base.openingMode !== undefined ? { openingMode: base.openingMode } : {}),
-      ...(base.closingMode !== undefined ? { closingMode: base.closingMode } : {}),
-      ...(base.introHookText !== undefined ? { introHookText: base.introHookText } : {}),
+      ...(base.customOutroCta !== undefined
+        ? { customOutroCta: base.customOutroCta }
+        : {}),
+      ...(base.openingMode !== undefined
+        ? { openingMode: base.openingMode }
+        : {}),
+      ...(base.closingMode !== undefined
+        ? { closingMode: base.closingMode }
+        : {}),
+      ...(base.introHookText !== undefined
+        ? { introHookText: base.introHookText }
+        : {}),
       ...(base.outroText !== undefined ? { outroText: base.outroText } : {})
     },
     videoConfig: {
@@ -150,7 +258,10 @@ function buildNormalizedPayloadSafe(rawInput = {}, adminOverrides = {}) {
   };
 }
 
-function normalizeAspectRatio(rawRatio, fallback = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16') {
+function normalizeAspectRatio(
+  rawRatio,
+  fallback = DEFAULT_PLAN_POLICY.defaultAspectRatio || '9:16'
+) {
   const candidate = String(rawRatio || '').trim();
   if (ALLOWED_ASPECT_RATIOS.has(candidate)) {
     return candidate;
@@ -183,7 +294,8 @@ function resolveOptionalVideoService() {
 }
 
 function ensureResolvedParams(payload, adminOverrides = {}) {
-  const nextPayload = payload && typeof payload === 'object' ? { ...payload } : {};
+  const nextPayload =
+    payload && typeof payload === 'object' ? { ...payload } : {};
   const resolvedParams =
     nextPayload.resolvedParams && typeof nextPayload.resolvedParams === 'object'
       ? nextPayload.resolvedParams
@@ -195,7 +307,11 @@ function ensureResolvedParams(payload, adminOverrides = {}) {
   };
 }
 
-function syncVideoUrlIntoPayload(payload, fallbackResult = null, adminOverrides = {}) {
+function syncVideoUrlIntoPayload(
+  payload,
+  fallbackResult = null,
+  adminOverrides = {}
+) {
   const nextPayload = ensureResolvedParams(payload, adminOverrides);
   const existingVideoObj =
     nextPayload.video && typeof nextPayload.video === 'object'
@@ -220,7 +336,8 @@ function syncVideoUrlIntoPayload(payload, fallbackResult = null, adminOverrides 
 }
 
 function sanitizeVideoPersistencePayload(rawUpdate = {}) {
-  const sanitized = rawUpdate && typeof rawUpdate === 'object' ? { ...rawUpdate } : {};
+  const sanitized =
+    rawUpdate && typeof rawUpdate === 'object' ? { ...rawUpdate } : {};
   const candidateUserId =
     sanitized.userId ?? sanitized?.meta?.userId ?? sanitized?.user?._id ?? null;
   const candidateEmail =
@@ -254,8 +371,13 @@ function sanitizeVideoPersistencePayload(rawUpdate = {}) {
   return sanitized;
 }
 
-function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrides = {}) {
-  const basePrev = prevPayload && typeof prevPayload === 'object' ? prevPayload : {};
+function mergePipelineStepResult(
+  prevPayload = {},
+  stepResult = {},
+  adminOverrides = {}
+) {
+  const basePrev =
+    prevPayload && typeof prevPayload === 'object' ? prevPayload : {};
   const rawStep =
     stepResult?.payload && typeof stepResult.payload === 'object'
       ? { ...stepResult, ...stepResult.payload }
@@ -298,9 +420,9 @@ function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrid
         ...(sc?.visual || {}),
         ...(resolvedImageUrl
           ? {
-            imageUrl: sc?.visual?.imageUrl || resolvedImageUrl,
-            url: sc?.visual?.url || resolvedImageUrl
-          }
+              imageUrl: sc?.visual?.imageUrl || resolvedImageUrl,
+              url: sc?.visual?.url || resolvedImageUrl
+            }
           : {})
       }
     };
@@ -317,17 +439,18 @@ function mergePipelineStepResult(prevPayload = {}, stepResult = {}, adminOverrid
     ...basePrev,
     ...rawStep,
     settings: basePrev.settings || rawStep.settings,
+    canonicalContext: basePrev.canonicalContext || rawStep.canonicalContext,
     ...(baseScript
       ? {
-        llmDirective: {
-          ...(basePrev.llmDirective || {}),
-          ...(rawStep.llmDirective || {}),
-          structuredScript: {
-            ...baseScript,
-            scenes: normalizedScenes
+          llmDirective: {
+            ...(basePrev.llmDirective || {}),
+            ...(rawStep.llmDirective || {}),
+            structuredScript: {
+              ...baseScript,
+              scenes: normalizedScenes
+            }
           }
         }
-      }
       : {})
   };
 
@@ -348,13 +471,13 @@ async function runCompletePipeline(masterPayload = {}) {
 
   const normalizedPlan =
     resolvedParams?.meta?.userPlan ||
-    normalizeKey(rawInput?.meta?.userPlan, {}, GLOBALS.PLAN_POLICIES, 'free_trial');
+    normalizeKey(rawInput?.meta?.userPlan, {}, PLAN_POLICIES, 'free_trial');
   const normalizedProduct =
     resolvedParams?.meta?.product ||
     normalizeKey(
       rawInput?.meta?.product || rawInput?.product,
       {},
-      GLOBALS.PRODUCTS,
+      PRODUCTS,
       'studio_lite'
     );
   const planPolicy = resolvePlanPolicy(normalizedPlan);
@@ -371,22 +494,58 @@ async function runCompletePipeline(masterPayload = {}) {
     resolvedParams
   });
 
+  const targetDurationSeconds =
+    Number(
+      rawJobSettings?.durationSeconds ||
+        resolvedParams?.voiceAndScript?.script?.durationSeconds ||
+        rawInput?.durationSeconds ||
+        rawInput?.userInputs?.durationSeconds ||
+        30
+    ) || 30;
+
+  const targetScenesCount =
+    resolveTargetSceneCountForDuration(targetDurationSeconds);
+  const maxMotionImagesPerVideo =
+    typeof pipelineRegistry?.resolveMaxMotionImagesPerVideo === 'function'
+      ? pipelineRegistry.resolveMaxMotionImagesPerVideo(
+          normalizedPlan,
+          adminOverrides?.maxMotionByPlan
+        )
+      : (planPolicy?.maxMotionImagesPerVideo ?? 0);
+
   const jobSettings = {
     ...rawJobSettings,
-    mediaMode: effectiveMediaMode
+    durationSeconds: targetDurationSeconds,
+    targetScenesCount,
+    mediaMode: effectiveMediaMode,
+    maxMotionImagesPerVideo
   };
 
-  const normalizedPreset = jobSettings?.presetKey || resolvedParams?.preset?.key || 'default';
+  const normalizedPreset = resolvePresetKey(
+    jobSettings?.presetKey ||
+      resolvedParams?.preset?.key ||
+      rawInput?.userInputs?.preset ||
+      'default'
+  );
+  const normalizedPresetVariant = normalizeVariantKeySafe(
+    jobSettings?.presetVariant ?? resolvedParams?.preset?.activeVariant ?? null
+  );
+  const rawVisualStyle =
+    jobSettings?.visualStyle ||
+    resolvedParams?.visualFormat?.style?.key ||
+    'minimalist_flat';
   const normalizedVisualStyle =
-    jobSettings?.visualStyle || resolvedParams?.visualFormat?.style?.key || 'minimalist_flat';
+    typeof normalizeVisualStyleKey === 'function'
+      ? normalizeVisualStyleKey(rawVisualStyle)
+      : rawVisualStyle;
   const normalizedMediaMode = effectiveMediaMode;
 
   const resolvedAspectRatio = normalizeAspectRatio(
     jobSettings?.aspectRatio ||
-    resolvedParams?.format?.aspectRatio ||
-    normalizedBase?.videoConfig?.aspectRatio ||
-    planPolicy?.defaultAspectRatio ||
-    '9:16'
+      resolvedParams?.format?.aspectRatio ||
+      normalizedBase?.videoConfig?.aspectRatio ||
+      planPolicy?.defaultAspectRatio ||
+      '9:16'
   );
 
   const resolvedLlmModelId = resolveAiModelId('llm', {
@@ -419,20 +578,43 @@ async function runCompletePipeline(masterPayload = {}) {
       preset: normalizedPreset,
       userPlan: normalizedPlan
     }) ||
-    resolveAiModelId('motion', {
-      explicitModelId:
-        resolvedParams?.models?.motion ||
-        normalizedBase?.visualConfig?.motionModelId ||
-        normalizedBase?.visual?.motionModelId ||
-        normalizedBase?.userInputs?.motionImageModelId ||
-        null,
-      preset: normalizedPreset,
-      userPlan: normalizedPlan
-    }) ||
-    ''
+      resolveAiModelId('motion', {
+        explicitModelId:
+          resolvedParams?.models?.motion ||
+          normalizedBase?.visualConfig?.motionModelId ||
+          normalizedBase?.visual?.motionModelId ||
+          normalizedBase?.userInputs?.motionImageModelId ||
+          null,
+        preset: normalizedPreset,
+        userPlan: normalizedPlan
+      }) ||
+      ''
   )
     .trim()
     .replace(/^models\//, '');
+
+  const canonicalContext = {
+    jobId,
+    product: normalizedProduct,
+    plan: normalizedPlan,
+    preset: normalizedPreset,
+    presetCategory: jobSettings.presetCategory || null,
+    presetVariant: normalizedPresetVariant,
+    visualStyle: normalizedVisualStyle,
+    mediaMode: normalizedMediaMode,
+    aspectRatio: resolvedAspectRatio,
+    resolution: jobSettings.resolution,
+    fps: jobSettings.fps || DEFAULT_NARRATION.defaultFps || 30,
+    targetDurationSeconds,
+    targetScenesCount,
+    maxMotionImagesPerVideo,
+    models: {
+      llm: resolvedLlmModelId,
+      image: resolvedImageModelId,
+      voice: defaultVoiceModelId,
+      motion: resolvedMotionModelId
+    }
+  };
 
   let currentPayload = {
     ...normalizedBase,
@@ -445,10 +627,12 @@ async function runCompletePipeline(masterPayload = {}) {
       product: normalizedProduct,
       preset: normalizedPreset,
       presetCategory: jobSettings.presetCategory,
-      presetVariant: jobSettings.presetVariant,
+      presetVariant: normalizedPresetVariant,
       visualStyle: normalizedVisualStyle,
       mediaMode: normalizedMediaMode,
-      aspectRatio: resolvedAspectRatio
+      aspectRatio: resolvedAspectRatio,
+      targetDurationSeconds,
+      targetScenesCount
     },
     videoConfig: {
       ...(normalizedBase.videoConfig || {}),
@@ -461,24 +645,36 @@ async function runCompletePipeline(masterPayload = {}) {
     },
     ...(VIDEO_CLIP_MODES.has(normalizedMediaMode)
       ? {
-        mediaGeneration: {
-          ...(normalizedBase.mediaGeneration || {}),
-          useShortVideoClipsService: true
+          mediaGeneration: {
+            ...(normalizedBase.mediaGeneration || {}),
+            useShortVideoClipsService: true
+          }
         }
-      }
       : {}),
     voiceConfig: {
       ...(normalizedBase.voiceConfig || {}),
       modelId: defaultVoiceModelId
     },
     resolvedParams,
+    canonicalContext,
     settings: jobSettings,
+    userInputs: {
+      ...(normalizedBase.userInputs || {}),
+      ...(jobSettings?.userInputs || {}),
+      preset: normalizedPreset,
+      ...(normalizedPresetVariant ? { presetVariant: normalizedPresetVariant } : {}),
+      mode: jobSettings.mode,
+      rawContent:
+        jobSettings?.userInputs?.rawContent ??
+        normalizedBase?.userInputs?.rawContent ??
+        ''
+    },
     capabilities: jobCapabilities,
     mode: jobSettings.mode,
-    rawContent: jobSettings.rawContent,
     language: jobSettings.language,
     narration: jobSettings.narration,
-    targetDurationSeconds: jobSettings.durationSeconds
+    targetDurationSeconds,
+    targetScenesCount
   };
 
   initJobUsage(jobId, {
@@ -488,6 +684,9 @@ async function runCompletePipeline(masterPayload = {}) {
   });
 
   const planGuard = validateJobAgainstPlanPolicy({
+    ...jobSettings,
+    userPlan: normalizedPlan,
+    planKey: normalizedPlan,
     settings: jobSettings,
     capabilities: jobCapabilities,
     planPolicy,
@@ -495,13 +694,20 @@ async function runCompletePipeline(masterPayload = {}) {
   });
 
   if (!planGuard.valid) {
-    const guardMessage = `[PlanGuard Blocked] Job ${jobId} violated plan "${planGuard.plan}" policy: ${planGuard.violations
-      .map((v) => `${v.field} (${v.reason})`)
+    const guardIssues = Array.isArray(planGuard.violations)
+      ? planGuard.violations
+      : Array.isArray(planGuard.errors)
+        ? planGuard.errors
+        : [];
+    const effectiveGuardPlan =
+      planGuard.plan || planGuard.planKey || normalizedPlan;
+    const guardMessage = `[PlanGuard Blocked] Job ${jobId} violated plan "${effectiveGuardPlan}" policy: ${guardIssues
+      .map((v) => `${v.field || 'unknown'} (${v.reason || v.message || v.code || 'policy_violation'})`)
       .join('; ')}`;
 
     jobDiagnostics.errors = [
       ...(Array.isArray(jobDiagnostics.errors) ? jobDiagnostics.errors : []),
-      ...planGuard.violations.map((v) => v.reason)
+      ...guardIssues.map((v) => v.reason || v.message || `${v.field}: ${v.code || 'policy_violation'}`)
     ];
 
     console.error(`🛑 ${guardMessage}`);
@@ -510,14 +716,14 @@ async function runCompletePipeline(masterPayload = {}) {
     err.code = 'PLAN_POLICY_VIOLATION';
     err.statusCode = 403;
     err.jobId = jobId;
-    err.plan = planGuard.plan;
-    err.violations = planGuard.violations;
+    err.plan = effectiveGuardPlan;
+    err.violations = guardIssues;
     err.diagnostics = jobDiagnostics;
     throw err;
   }
 
   console.log(
-    `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
+    `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Variant: [${normalizedPresetVariant || 'none'}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | TargetDur: [${targetDurationSeconds}s / ${targetScenesCount} escenas] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
   );
 
   // 1. Paso de IA: Generar guion estructurado con Gemini
@@ -530,6 +736,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
   currentPayload = {
     ...currentPayload,
+    canonicalContext,
     settings: jobSettings,
     capabilities: jobCapabilities,
     narration: jobSettings.narration,
@@ -548,10 +755,13 @@ async function runCompletePipeline(masterPayload = {}) {
     {};
   const scriptTokens = Number(
     usageMeta.totalTokens ??
-    (Number(usageMeta.inputTokens || 0) + Number(usageMeta.outputTokens || 0))
+      Number(usageMeta.inputTokens || 0) + Number(usageMeta.outputTokens || 0)
   );
   recordStepUsage(jobId, 'script_generation', {
-    provider: currentPayload?.llmDirective?.provider || GLOBALS?.AI_MODELS?.llm?.provider || 'google-gemini',
+    provider:
+      currentPayload?.llmDirective?.provider ||
+      AI_MODELS?.llm?.provider ||
+      'google-gemini',
     model: currentPayload?.llmDirective?.model || resolvedLlmModelId,
     llmTokens: Number.isFinite(scriptTokens) ? scriptTokens : 0,
     inputTokens: Number(usageMeta.inputTokens || 0),
@@ -577,7 +787,7 @@ async function runCompletePipeline(masterPayload = {}) {
     0
   );
   recordStepUsage(jobId, 'audio_synthesis', {
-    provider: GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs',
+    provider: AI_MODELS?.tts?.provider || 'elevenlabs',
     model:
       currentPayload?.voice?.modelId ||
       currentPayload?.llmDirective?.voiceModelId ||
@@ -588,6 +798,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
   currentPayload = {
     ...currentPayload,
+    canonicalContext,
     settings: jobSettings,
     aspectRatio: jobSettings.aspectRatio,
     visualStyle: jobSettings.visualStyle,
@@ -595,7 +806,9 @@ async function runCompletePipeline(masterPayload = {}) {
   };
 
   // 3. Paso Visual: Generar imágenes, clips o movimiento silencioso
-  console.log(`3️⃣ Ejecutando Gemini (Generación de visuales y movimiento silencioso)...`);
+  console.log(
+    `3️⃣ Ejecutando Gemini (Generación de visuales y movimiento silencioso)...`
+  );
   const visualStart = Date.now();
   currentPayload = mergePipelineStepResult(
     currentPayload,
@@ -612,7 +825,7 @@ async function runCompletePipeline(masterPayload = {}) {
   ).length;
 
   recordStepUsage(jobId, 'visual_generation', {
-    provider: GLOBALS?.AI_MODELS?.image?.provider || 'google-gemini',
+    provider: AI_MODELS?.image?.provider || 'google-gemini',
     model: currentPayload?.visual?.model || resolvedImageModelId,
     imagesGenerated: visualScenes.length,
     latencyMs: Date.now() - visualStart
@@ -621,14 +834,14 @@ async function runCompletePipeline(masterPayload = {}) {
   const motionSummary = currentPayload?.visual?.motionUsageSummary;
   const motionClipsCount = Number(
     currentPayload?.visual?.motionClipsGenerated ??
-    currentPayload?.visual?.videoClipsGenerated ??
-    generatedClipsCount
+      currentPayload?.visual?.videoClipsGenerated ??
+      generatedClipsCount
   );
   if (motionClipsCount > 0 && motionSummary) {
     recordStepUsage(jobId, 'motion_generation', {
       provider: currentPayload?.visual?.motionMockUsed
         ? 'mock-motion-cache'
-        : GLOBALS?.AI_MODELS?.motion?.provider || 'google-gemini',
+        : AI_MODELS?.motion?.provider || 'google-gemini',
       model: currentPayload?.visual?.motionMockUsed
         ? 'mock-motion-cache'
         : currentPayload?.visual?.motionModel || resolvedMotionModelId,
@@ -644,7 +857,10 @@ async function runCompletePipeline(masterPayload = {}) {
   // 3.5 Paso opcional de Generación de Video Base
   currentPayload = syncVideoUrlIntoPayload(currentPayload, null, adminOverrides);
   const optionalVideoFn = resolveOptionalVideoService();
-  if (!currentPayload?.video?.videoUrl && typeof optionalVideoFn === 'function') {
+  if (
+    !currentPayload?.video?.videoUrl &&
+    typeof optionalVideoFn === 'function'
+  ) {
     console.log(`🎬 Ejecutando generador de video base antes de música...`);
     const videoGenStart = Date.now();
     const videoGenResult = await optionalVideoFn(currentPayload);
@@ -687,19 +903,16 @@ async function runCompletePipeline(masterPayload = {}) {
   console.log(`5️⃣ Ejecutando FFmpeg (Renderizado de video final)...`);
   const renderStart = Date.now();
   let renderResult = await renderFinalVideo(currentPayload);
-  const scriptDuration = Number(
-    currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ||
-    currentPayload?.resolvedParams?.voiceAndScript?.script?.durationSeconds ||
-    currentPayload?.meta?.targetDurationSeconds ||
-    0
+  const actualDuration = Number(
+    renderResult?.actualDurationSeconds ??
+      renderResult?.durationSeconds ??
+      currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ??
+      targetDurationSeconds
   );
-  const endingBuffer = Number(
-    currentPayload?.resolvedParams?.voiceAndScript?.script?.endingBufferSeconds ??
-    currentPayload?.orchestration?.endingBufferSeconds ??
-    currentPayload?.llmDirective?.structuredScript?.endingBufferSeconds ??
-    0
+  const estimatedRenderSeconds = Math.max(
+    0,
+    Number(actualDuration.toFixed(2))
   );
-  const estimatedRenderSeconds = Math.max(0, scriptDuration + endingBuffer);
   recordStepUsage(jobId, 'video_render', {
     provider: 'ffmpeg',
     model:
@@ -714,7 +927,8 @@ async function runCompletePipeline(masterPayload = {}) {
     estimatedCostUsd: 0
   });
 
-  const { payload: _omitRenderPayload, ...cleanRenderResult } = renderResult || {};
+  const { payload: _omitRenderPayload, ...cleanRenderResult } =
+    renderResult || {};
   currentPayload.renderResult = cleanRenderResult;
   if (renderResult?.payload && typeof renderResult.payload === 'object') {
     currentPayload = ensureResolvedParams(
@@ -727,13 +941,20 @@ async function runCompletePipeline(masterPayload = {}) {
   }
   delete currentPayload.config;
   delete currentPayload.visualConfig;
-  if (currentPayload.userInputs && typeof currentPayload.userInputs === 'object') {
+  if (
+    currentPayload.userInputs &&
+    typeof currentPayload.userInputs === 'object'
+  ) {
     currentPayload.userInputs = {
       ...currentPayload.userInputs,
       aspectRatio: resolvedAspectRatio
     };
   }
-  currentPayload = syncVideoUrlIntoPayload(currentPayload, renderResult, adminOverrides);
+  currentPayload = syncVideoUrlIntoPayload(
+    currentPayload,
+    renderResult,
+    adminOverrides
+  );
   if (renderResult?.videoFileName && currentPayload.video) {
     currentPayload.video.fileName = renderResult.videoFileName;
   }
@@ -743,12 +964,16 @@ async function runCompletePipeline(masterPayload = {}) {
     typeof musicService.applyBackgroundMusic === 'function' &&
     Boolean(currentPayload?.video?.videoUrl) &&
     (currentPayload?.music?.deferredUntilRender === true ||
-      (currentPayload?.music?.enabled !== false && !currentPayload?.music?.applied));
+      (currentPayload?.music?.enabled !== false &&
+        !currentPayload?.music?.applied));
 
   if (shouldApplyMusicAfterRender) {
-    console.log(`🎵 Aplicando mezcla de música de fondo sobre el video renderizado...`);
+    console.log(
+      `🎵 Aplicando mezcla de música de fondo sobre el video renderizado...`
+    );
     const musicPostStart = Date.now();
-    const musicPostResult = await musicService.applyBackgroundMusic(currentPayload);
+    const musicPostResult =
+      await musicService.applyBackgroundMusic(currentPayload);
 
     currentPayload = syncVideoUrlIntoPayload(
       musicPostResult?.payload || musicPostResult || currentPayload,
@@ -760,10 +985,12 @@ async function runCompletePipeline(masterPayload = {}) {
       renderResult = {
         ...renderResult,
         videoUrl: musicPostResult.videoUrl,
-        videoFileName: musicPostResult.videoFileName || renderResult.videoFileName,
+        videoFileName:
+          musicPostResult.videoFileName || renderResult.videoFileName,
         musicApplied: Boolean(musicPostResult.musicApplied)
       };
-      const { payload: _omitPostRenderPayload, ...cleanPostRenderResult } = renderResult;
+      const { payload: _omitPostRenderPayload, ...cleanPostRenderResult } =
+        renderResult;
       currentPayload.renderResult = cleanPostRenderResult;
     }
 
@@ -825,21 +1052,21 @@ async function runCompletePipeline(masterPayload = {}) {
 
     const scriptProvider =
       currentPayload?.llmDirective?.provider ||
-      GLOBALS?.AI_MODELS?.llm?.provider ||
+      AI_MODELS?.llm?.provider ||
       'google-gemini';
     const scriptModel =
       currentPayload?.llmDirective?.model ||
       resolvedLlmModelId ||
       resolveAiModelId('llm', { userPlan: normalizedPlan });
 
-    const voiceProvider = GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs';
+    const voiceProvider = AI_MODELS?.tts?.provider || 'elevenlabs';
     const voiceModel =
       currentPayload?.voice?.modelId ||
       currentPayload?.llmDirective?.voiceModelId ||
       defaultVoiceModelId ||
       resolveVoiceModelId({ userPlan: normalizedPlan });
 
-    const imageProvider = GLOBALS?.AI_MODELS?.image?.provider || 'google-gemini';
+    const imageProvider = AI_MODELS?.image?.provider || 'google-gemini';
     const imageModel =
       currentPayload?.visual?.model ||
       resolvedImageModelId ||
@@ -849,7 +1076,7 @@ async function runCompletePipeline(masterPayload = {}) {
       currentPayload?.visual?.motionModel || resolvedMotionModelId || null;
     const motionProvider = currentPayload?.visual?.motionMockUsed
       ? 'mock-motion-cache'
-      : GLOBALS?.AI_MODELS?.motion?.provider || 'google-gemini';
+      : AI_MODELS?.motion?.provider || 'google-gemini';
 
     const musicTrackKey = currentPayload?.music?.trackKey || null;
     const musicApplied = Boolean(
@@ -867,28 +1094,28 @@ async function runCompletePipeline(masterPayload = {}) {
     const sceneAssets = scenes.map((sc) => {
       const audioAsset = sc?.audio
         ? {
-          ...sc.audio,
-          provider: sc.audio.provider || voiceProvider,
-          model: sc.audio.model || sc.audio.modelIdUsed || voiceModel
-        }
+            ...sc.audio,
+            provider: sc.audio.provider || voiceProvider,
+            model: sc.audio.model || sc.audio.modelIdUsed || voiceModel
+          }
         : null;
 
       const imageAsset = sc?.visual
         ? {
-          ...sc.visual,
-          provider: sc.visual.provider || imageProvider,
-          model: sc.visual.model || imageModel
-        }
+            ...sc.visual,
+            provider: sc.visual.provider || imageProvider,
+            model: sc.visual.model || imageModel
+          }
         : null;
 
       const clipAsset = sc?.video
         ? {
-          ...sc.video,
-          includeNativeAudio: false,
-          nativeAudio: false,
-          provider: sc.video.provider || motionProvider,
-          model: sc.video.model || motionModel
-        }
+            ...sc.video,
+            includeNativeAudio: false,
+            nativeAudio: false,
+            provider: sc.video.provider || motionProvider,
+            model: sc.video.model || motionModel
+          }
         : null;
 
       return {
@@ -903,48 +1130,58 @@ async function runCompletePipeline(masterPayload = {}) {
 
     const mergedAudioAsset = currentPayload?.voice?.mergedAudio
       ? {
-        ...currentPayload.voice.mergedAudio,
-        provider: voiceProvider,
-        model: voiceModel
-      }
+          ...currentPayload.voice.mergedAudio,
+          provider: voiceProvider,
+          model: voiceModel
+        }
       : null;
 
     const musicAsset = currentPayload?.music
       ? {
-        ...currentPayload.music,
-        provider: musicApplied ? 'ffmpeg-music' : 'catalog',
-        model: musicTrackKey
-      }
+          ...currentPayload.music,
+          provider: musicApplied ? 'ffmpeg-music' : 'catalog',
+          model: musicTrackKey
+        }
       : null;
 
     const finalVideoUrl =
-      renderResult?.videoUrl ||
-      currentPayload?.video?.videoUrl ||
-      null;
+      renderResult?.videoUrl || currentPayload?.video?.videoUrl || null;
 
     const finalVideoFileName =
-      renderResult?.videoFileName ||
-      currentPayload?.video?.fileName ||
-      null;
+      renderResult?.videoFileName || currentPayload?.video?.fileName || null;
 
     const totalCostUsd =
       Number(
         usageCostByApi?.totalEstimatedCostUsd ??
-        usageCostByApi?.totalCostUsd ??
-        jobUsage?.totalEstimatedCostUsd ??
-        jobUsage?.totalCostUsd ??
-        0
+          usageCostByApi?.totalApiCostUsd ??
+          usageCostByApi?.totalCostUsd ??
+          jobUsage?.totalEstimatedCostUsd ??
+          jobUsage?.totalCostUsd ??
+          0
       ) || 0;
 
-    const totalClipsGenerated = sceneAssets.filter(
-      (s) => s.mediaType === 'video_clip' || s.mediaType === 'motion_image' || Boolean(s.clip)
-    ).length;
+    const totalClipsGenerated =
+      Number(
+        currentPayload?.visual?.motionClipsGenerated ??
+          currentPayload?.visual?.videoClipsGenerated ??
+          sceneAssets.filter((s) => Boolean(s.clip)).length
+      ) || 0;
+
+    const finalDurationSeconds = Number(
+      renderResult?.actualDurationSeconds ??
+        renderResult?.durationSeconds ??
+        jobSettings?.durationSeconds ??
+        currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ??
+        30
+    );
 
     const nowIso = new Date().toISOString();
 
     return {
       ...(resolvedUserId ? { userId: resolvedUserId } : {}),
-      ...(resolvedEmail ? { email: String(resolvedEmail).trim().toLowerCase() } : {}),
+      ...(resolvedEmail
+        ? { email: String(resolvedEmail).trim().toLowerCase() }
+        : {}),
       title: resolvedTitle,
       jobId,
       status: 'completed',
@@ -963,43 +1200,47 @@ async function runCompletePipeline(masterPayload = {}) {
 
       versioning: {
         schemaVersion: '12-block-v1',
-        pipelineVersion: currentPayload?.versioning?.pipelineVersion || '2026.11',
+        pipelineVersion:
+          currentPayload?.versioning?.pipelineVersion || '2026.12',
         presetCategory:
           jobSettings?.presetCategory ||
           DEFAULT_PRESET_POLICY.defaultCategory ||
           'educational_and_explanatory',
-        preset:
+        preset: resolvePresetKey(
           jobSettings?.presetKey ||
-          jobSettings?.preset ||
-          currentPayload?.meta?.preset ||
-          'default',
-        presetVariant:
+            jobSettings?.preset ||
+            currentPayload?.meta?.preset ||
+            'default'
+        ),
+        presetVariant: normalizeVariantKeySafe(
           jobSettings?.presetVariant ??
-          renderResult?.presetVariant ??
-          currentPayload?.video?.presetVariant ??
-          null
+            renderResult?.presetVariant ??
+            currentPayload?.video?.presetVariant ??
+            null
+        )
       },
 
       input: {
         mode: jobSettings?.mode || 'idea',
-        rawContent: jobSettings?.rawContent || '',
+        rawContent:
+          jobSettings?.userInputs?.rawContent ??
+          currentPayload?.userInputs?.rawContent ??
+          rawInput?.userInputs?.rawContent ??
+          '',
         language: jobSettings?.language || 'en',
         narration: jobSettings?.narration || null,
-        userId:
-          currentPayload?.meta?.userId ||
-          currentPayload?.userId ||
-          rawInput?.userId ||
-          null,
-        email:
-          currentPayload?.email ||
-          currentPayload?.meta?.email ||
-          rawInput?.email ||
-          null
+        targetDurationSeconds: jobSettings?.durationSeconds || 30,
+        targetScenesCount:
+          jobSettings?.targetScenesCount ||
+          resolveTargetSceneCountForDuration(jobSettings?.durationSeconds || 30),
+        userId: resolvedUserId,
+        email: resolvedEmail
       },
 
       settings: {
         ...jobSettings,
-        mediaMode: currentPayload?.mediaMode || jobSettings?.mediaMode || 'static_only',
+        mediaMode:
+          currentPayload?.mediaMode || jobSettings?.mediaMode || 'static_only',
         aspectRatio: resolvedAspectRatio
       },
 
@@ -1008,15 +1249,16 @@ async function runCompletePipeline(masterPayload = {}) {
       runtime: {
         renderEngine: renderProvider,
         renderProfile: renderModel,
-        durationSeconds:
-          currentPayload?.llmDirective?.structuredScript?.totalDurationSeconds ||
-          jobSettings?.durationSeconds ||
-          null,
+        targetDurationSeconds: jobSettings?.durationSeconds || 30,
+        durationSeconds: finalDurationSeconds,
         scenesCount: scenes.length
       },
 
       metrics: {
         scenesCount: scenes.length,
+        targetScenesCount:
+          jobSettings?.targetScenesCount ||
+          resolveTargetSceneCountForDuration(jobSettings?.durationSeconds || 30),
         motionClipsGenerated: totalClipsGenerated,
         musicApplied,
         usage: jobUsage || null
@@ -1046,6 +1288,8 @@ async function runCompletePipeline(masterPayload = {}) {
           model: imageModel,
           motionProvider,
           motionModel,
+          mediaMode:
+            currentPayload?.mediaMode || jobSettings?.mediaMode || 'static_only',
           includeNativeAudio: false,
           nativeAudio: false
         },
@@ -1056,6 +1300,7 @@ async function runCompletePipeline(masterPayload = {}) {
       output: {
         videoUrl: finalVideoUrl,
         fileName: finalVideoFileName,
+        durationSeconds: finalDurationSeconds,
         width: jobSettings?.width || currentPayload?.video?.width || null,
         height: jobSettings?.height || currentPayload?.video?.height || null,
         fps:
@@ -1087,10 +1332,10 @@ async function runCompletePipeline(masterPayload = {}) {
   const usageCostByApi = jobUsage ? buildApiUsageBreakdown(jobUsage) : null;
   const finalAspectRatio = normalizeAspectRatio(
     currentPayload?.settings?.aspectRatio ||
-    currentPayload?.resolvedParams?.format?.aspectRatio ||
-    currentPayload?.videoConfig?.aspectRatio ||
-    currentPayload?.aspectRatio ||
-    resolvedAspectRatio
+      currentPayload?.resolvedParams?.format?.aspectRatio ||
+      currentPayload?.videoConfig?.aspectRatio ||
+      currentPayload?.aspectRatio ||
+      resolvedAspectRatio
   );
 
   const persistenceDoc = sanitizeVideoPersistencePayload(
@@ -1127,6 +1372,5 @@ async function runCompletePipeline(masterPayload = {}) {
 }
 
 module.exports = {
-  runCompletePipeline,
-  transcribeMergedJobAudio
+  runCompletePipeline
 };

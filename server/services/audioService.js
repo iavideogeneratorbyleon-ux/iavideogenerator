@@ -5,14 +5,24 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const {
-  GLOBALS,
+  VOICE_CATALOG: GLOBAL_VOICE_CATALOG,
+  VOICE_MAP: GLOBAL_VOICE_MAP,
+  TONE_ALIASES,
+  PRESETS,
+  BASE_PRESET_MODIFIERS,
+  PRESET_VOICE_SETTINGS,
+  VOICE_PRESET_OVERRIDES,
+  SAFETY_LIMITS,
+  VOICE_DEFAULTS: GLOBAL_VOICE_DEFAULTS,
+  SUBTITLE_DEFAULTS: GLOBAL_SUBTITLE_DEFAULTS,
+  NARRATION_DEFAULTS,
+  AI_MODELS,
   resolveAiModelId,
   resolveVoiceModelId,
-  modelSupportsAudioTags
+  modelSupportsAudioTags,
+  resolvePresetKey
 } = require('../config/globals');
-const {
-  resolvePipelineParameters
-} = require('../config/params/pipelineRegistry');
+const { buildJobSettings } = require('../config/params/buildJobSettings');
 const {
   clampNumber,
   normalizeKey,
@@ -37,26 +47,24 @@ if (!fs.existsSync(AUDIO_OUTPUT_DIR)) {
   fs.mkdirSync(AUDIO_OUTPUT_DIR, { recursive: true });
 }
 
-const VOICE_CATALOG = GLOBALS.VOICE_CATALOG || {};
-const VOICE_MAP = GLOBALS.VOICE_MAP || {};
-const TONE_ALIASES = GLOBALS.TONE_ALIASES || {};
-const PRESET_ALIASES = GLOBALS.PRESET_ALIASES || {};
-const PRESET_VOICE_MODIFIERS = GLOBALS.BASE_PRESET_MODIFIERS || {};
-const PRESET_VOICE_SETTINGS = GLOBALS.PRESET_VOICE_SETTINGS || {};
-const VOICE_PRESET_OVERRIDES = GLOBALS.VOICE_PRESET_OVERRIDES || {};
-const SAFETY_LIMITS = GLOBALS.SAFETY_LIMITS || {};
-const VOICE_DEFAULTS = GLOBALS.VOICE_DEFAULTS || {
+const VOICE_CATALOG = GLOBAL_VOICE_CATALOG || {};
+const VOICE_MAP = GLOBAL_VOICE_MAP || {};
+const PRESET_VOICE_MODIFIERS = BASE_PRESET_MODIFIERS || {};
+const VOICE_DEFAULTS = {
   stability: 0.65,
   similarity_boost: 0.78,
   style: 0,
   use_speaker_boost: true,
-  speed: 0.98
+  speed: 0.98,
+  ...(GLOBAL_VOICE_DEFAULTS || {})
 };
-const SUBTITLE_DEFAULTS = GLOBALS.SUBTITLE_DEFAULTS || {
+const SUBTITLE_DEFAULTS = {
   maxWords: 6,
   minWordsForBreak: 3,
-  minWordsForComma: 4
+  minWordsForComma: 4,
+  ...(GLOBAL_SUBTITLE_DEFAULTS || {})
 };
+const DEFAULT_TONE = NARRATION_DEFAULTS?.defaultTone || 'engaging';
 
 const DISALLOWED_VOCAL_ARTIFACT_REGEX =
   /\b(throat[\s_-]*clear(?:ing)?|carraspeo|cough(?:s|ing)?|tos(?:er)?|breath(?:e|ing|s)?|respir(?:ar|ación)|sigh(?:s|ing)?|suspir(?:o|ar)|gasp(?:s|ing)?|jadeo|grunt(?:s|ing)?|groan(?:s|ing)?|yawn(?:s|ing)?|bostezo|sniff(?:s|ing)?|rasp(?:y|ing)?|snort(?:s|ing)?|clear\s+throat|voice\s+clear)\b/i;
@@ -113,7 +121,7 @@ function ensurePayloadResolvedParams(payload = {}) {
   const resolvedParams =
     base.resolvedParams && typeof base.resolvedParams === 'object'
       ? base.resolvedParams
-      : resolvePipelineParameters(base);
+      : buildJobSettings(base);
   return { ...base, resolvedParams };
 }
 
@@ -134,23 +142,24 @@ function getSubtitleSegmentationConfig(payload = {}) {
 }
 
 function normalizePresetForAudio(rawPreset) {
-  return normalizeKey(
-    rawPreset,
-    PRESET_ALIASES,
-    Object.keys(PRESET_VOICE_SETTINGS).length ? PRESET_VOICE_SETTINGS : PRESET_VOICE_MODIFIERS,
-    'default'
-  );
+  return resolvePresetKey(rawPreset || 'default');
+}
+
+function getPresetVoiceSettings(presetKey) {
+  const key = normalizePresetForAudio(presetKey);
+  return PRESETS?.[key]?.voiceSettings || PRESET_VOICE_SETTINGS?.[key] || null;
 }
 
 function getPresetVoiceModifiers(preset = 'default', voiceKey = 'default') {
   const normalizedPreset = normalizePresetForAudio(preset);
-  const base = PRESET_VOICE_MODIFIERS[normalizedPreset] ||
+  const base = PRESETS?.[normalizedPreset]?.voiceModifiers ||
+    PRESET_VOICE_MODIFIERS[normalizedPreset] ||
     PRESET_VOICE_MODIFIERS.default || {
       speedDelta: 0,
       stabilityDelta: 0,
       styleDelta: 0
     };
-  const voiceOverride = VOICE_PRESET_OVERRIDES[voiceKey]?.[normalizedPreset];
+  const voiceOverride = VOICE_PRESET_OVERRIDES?.[voiceKey]?.[normalizedPreset];
 
   return {
     speedDelta:
@@ -213,7 +222,12 @@ function buildSubtitleSegmentsFromAlignment(
   const starts = alignment?.character_start_times_seconds;
   const ends = alignment?.character_end_times_seconds;
 
-  if (!Array.isArray(chars) || !Array.isArray(starts) || !Array.isArray(ends) || !chars.length) {
+  if (
+    !Array.isArray(chars) ||
+    !Array.isArray(starts) ||
+    !Array.isArray(ends) ||
+    !chars.length
+  ) {
     return [];
   }
 
@@ -271,13 +285,18 @@ function buildSubtitleSegmentsFromAlignment(
 
   const segments = [];
   for (let i = 0; i < alignedWords.length; i += maxWords) {
-    const slice = alignedWords.slice(i, i + maxWords).filter((w) => Boolean(w.text));
+    const slice = alignedWords
+      .slice(i, i + maxWords)
+      .filter((w) => Boolean(w.text));
     if (!slice.length) continue;
     const start = slice[0].start;
     const end = Math.max(start + 0.4, slice[slice.length - 1].end);
     segments.push({
       index: segments.length + 1,
-      text: slice.map((w) => w.text).join(' ').trim(),
+      text: slice
+        .map((w) => w.text)
+        .join(' ')
+        .trim(),
       start,
       end
     });
@@ -287,7 +306,9 @@ function buildSubtitleSegmentsFromAlignment(
 }
 
 function mapLanguageToScribeCode(lang = '') {
-  const normalized = String(lang || '').toLowerCase().trim();
+  const normalized = String(lang || '')
+    .toLowerCase()
+    .trim();
   if (!normalized) return null;
   if (normalized.startsWith('es') || normalized === 'spa') return 'spa';
   if (normalized.startsWith('en') || normalized === 'eng') return 'eng';
@@ -311,7 +332,9 @@ function extractCleanSpokenWords(words = []) {
       const startVal = Number(item.start ?? item.start_time ?? item.startTime);
       const endVal = Number(item.end ?? item.end_time ?? item.endTime);
       const start = Number.isFinite(startVal) ? Math.max(0, startVal) : 0;
-      const end = Number.isFinite(endVal) ? Math.max(start + 0.15, endVal) : start + 0.25;
+      const end = Number.isFinite(endVal)
+        ? Math.max(start + 0.15, endVal)
+        : start + 0.25;
       return {
         text: cleaned,
         start,
@@ -338,7 +361,10 @@ function buildSubtitleSegmentsFromScribeWords(
   const flushSlice = () => {
     if (!currentSlice.length) return;
     const start = currentSlice[0].start;
-    const end = Math.max(start + 0.4, currentSlice[currentSlice.length - 1].end);
+    const end = Math.max(
+      start + 0.4,
+      currentSlice[currentSlice.length - 1].end
+    );
     const text = currentSlice
       .map((w) => w.text)
       .join(' ')
@@ -364,7 +390,11 @@ function buildSubtitleSegmentsFromScribeWords(
     const endsStrongPunct = /[.!?:;…]+["')\]]*$/.test(wordObj.text);
     const endsComma = /,["')\]]*$/.test(wordObj.text);
 
-    if ((endsStrongPunct && count >= minWordsForBreak) || (endsComma && count >= minWordsForComma) || count >= maxWords) {
+    if (
+      (endsStrongPunct && count >= minWordsForBreak) ||
+      (endsComma && count >= minWordsForComma) ||
+      count >= maxWords
+    ) {
       flushSlice();
     }
   }
@@ -409,7 +439,7 @@ async function transcribeAudioWithScribeV3({
 }) {
   const resolvedSttModelId =
     resolveAiModelId('stt', { explicitModelId: modelId }) ||
-    GLOBALS?.AI_MODELS?.stt?.defaultModelId ||
+    AI_MODELS?.stt?.defaultModelId ||
     'scribe_v3';
   const audioBytes = fs.readFileSync(filePath);
   const formData = new FormData();
@@ -459,7 +489,9 @@ async function transcribeMergedJobAudio(payload = {}) {
     masterPayload?.llmDirective?.structuredScript ||
     masterPayload?.structuredScript ||
     (Array.isArray(masterPayload?.scenes) ? masterPayload : null);
-  const scenes = Array.isArray(structuredScript?.scenes) ? structuredScript.scenes : [];
+  const scenes = Array.isArray(structuredScript?.scenes)
+    ? structuredScript.scenes
+    : [];
 
   const mergedFileName =
     masterPayload?.voice?.mergedAudio?.fileName ||
@@ -504,12 +536,15 @@ async function transcribeMergedJobAudio(payload = {}) {
 
   for (const sc of scenes) {
     const sceneFile = sc?.audio?.fileName;
-    const sceneFilePath = sceneFile ? path.join(AUDIO_OUTPUT_DIR, sceneFile) : null;
+    const sceneFilePath = sceneFile
+      ? path.join(AUDIO_OUTPUT_DIR, sceneFile)
+      : null;
     const measuredDur =
       sceneFilePath && fs.existsSync(sceneFilePath)
         ? await getAudioDuration(sceneFilePath)
         : 0;
-    const dur = measuredDur > 0 ? measuredDur : Number(sc?.durationSeconds) || 4;
+    const dur =
+      measuredDur > 0 ? measuredDur : Number(sc?.durationSeconds) || 4;
     const startSec = cursor;
     const endSec = cursor + dur;
     sceneWindows.push({ startSec, endSec, dur });
@@ -529,17 +564,24 @@ async function transcribeMergedJobAudio(payload = {}) {
       .map((w) => ({
         text: w.text,
         start: Number(Math.max(0, w.start - win.startSec).toFixed(2)),
-        end: Number(Math.max(0.15, Math.min(win.dur, w.end - win.startSec)).toFixed(2))
+        end: Number(
+          Math.max(0.15, Math.min(win.dur, w.end - win.startSec)).toFixed(2)
+        )
       }));
 
-    const sceneSegments = buildSubtitleSegmentsFromScribeWords(sceneWords, segCfg);
+    const sceneSegments = buildSubtitleSegmentsFromScribeWords(
+      sceneWords,
+      segCfg
+    );
 
     return {
       ...sc,
       audio: {
         ...(sc.audio || {}),
         subtitleSegments:
-          sceneSegments.length > 0 ? sceneSegments : sc?.audio?.subtitleSegments || [],
+          sceneSegments.length > 0
+            ? sceneSegments
+            : sc?.audio?.subtitleSegments || [],
         words: sceneWords,
         subtitleSource: 'scribe_v3_merged'
       }
@@ -594,18 +636,18 @@ function applyVoiceDirectionToScene({
   const pauseBeforeMs = Number(voiceDirection.pauseBeforeMs || 0);
   const pauseAfterMs = Number(voiceDirection.pauseAfterMs || 0);
   const normalizedPreset = normalizePresetForAudio(preset);
-  const presetSettings = PRESET_VOICE_SETTINGS[normalizedPreset] || {};
+  const presetSettings = getPresetVoiceSettings(normalizedPreset) || {};
   const isAtmosphericCta =
     sceneRole === 'cta' &&
-    ['dark_mystery', 'cinematic', 'documentary'].includes(normalizedPreset);
+    ['horror_mystery', 'cinematic', 'travel_nature'].includes(normalizedPreset);
   const isBoundaryScene = sceneRole === 'hook' || sceneRole === 'cta';
 
-  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
-  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
-  const styleMin = SAFETY_LIMITS.voiceStyle?.min ?? 0;
-  const styleMax = SAFETY_LIMITS.voiceStyle?.max ?? 1;
-  const stabMin = SAFETY_LIMITS.voiceStability?.min ?? 0;
-  const stabMax = SAFETY_LIMITS.voiceStability?.max ?? 1;
+  const speedMin = SAFETY_LIMITS?.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS?.voiceSpeed?.max ?? 1.2;
+  const styleMin = SAFETY_LIMITS?.voiceStyle?.min ?? 0;
+  const styleMax = SAFETY_LIMITS?.voiceStyle?.max ?? 1;
+  const stabMin = SAFETY_LIMITS?.voiceStability?.min ?? 0;
+  const stabMax = SAFETY_LIMITS?.voiceStability?.max ?? 1;
 
   if (pauseBeforeMs >= 500 && !spokenText.startsWith('...')) {
     spokenText = `... ${spokenText}`;
@@ -702,11 +744,7 @@ function applyVoiceDirectionToScene({
   return { spokenText, voiceSettings: nextSettings };
 }
 
-function buildElevenLabsTtsRequestBody({
-  text,
-  modelId,
-  voiceSettings
-}) {
+function buildElevenLabsTtsRequestBody({ text, modelId, voiceSettings }) {
   const safeText = sanitizeAudioTagsInText(text, {
     preserveTags: modelSupportsAudioTags(modelId)
   });
@@ -719,7 +757,12 @@ function buildElevenLabsTtsRequestBody({
   };
 }
 
-function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoiceObj = null }) {
+function resolveVoiceId({
+  requestedVoiceId,
+  userPlan = 'free_trial',
+  resolvedVoiceObj = null,
+  language = 'es'
+}) {
   if (resolvedVoiceObj && resolvedVoiceObj.id) {
     return {
       voiceId: resolvedVoiceObj.id,
@@ -729,23 +772,39 @@ function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoi
     };
   }
 
+  const langPrefix = String(language || 'es')
+    .toLowerCase()
+    .startsWith('en')
+    ? 'en'
+    : 'es';
+  const langFallbackKey =
+    langPrefix === 'en' ? 'en_voice_1' : 'es_voice_1';
+  const catalogFallbackEntry = VOICE_CATALOG?.[langFallbackKey] || null;
+
   const defaultFreeId =
     process.env.ELEVENLABS_DEFAULT_VOICE_ID ||
-    VOICE_CATALOG?.default?.id ||
+    catalogFallbackEntry?.id ||
+    VOICE_CATALOG?.es_voice_1?.id ||
     'xfcOcwRJ5AZQ8qZsQMw2';
+
   const policy = resolvePlanPolicy(userPlan);
   const isPaidPlan = Boolean(policy.allowProVoices);
 
-  if (!requestedVoiceId) {
+  const rawTrimmed =
+    requestedVoiceId !== undefined && requestedVoiceId !== null
+      ? String(requestedVoiceId).trim()
+      : '';
+  const normalized = rawTrimmed.toLowerCase();
+
+  if (!rawTrimmed || normalized === 'default') {
     return {
       voiceId: defaultFreeId,
-      voiceKey: 'default',
-      voiceName: null,
+      voiceKey: catalogFallbackEntry ? langFallbackKey : 'default',
+      voiceName: catalogFallbackEntry?.voiceName || null,
       downgradedFromPro: false
     };
   }
 
-  const normalized = String(requestedVoiceId).toLowerCase().trim();
   const matchedEntry = Object.entries(VOICE_CATALOG).find(
     ([key, item]) =>
       key.toLowerCase() === normalized ||
@@ -782,7 +841,7 @@ function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoi
   }
 
   return {
-    voiceId: requestedVoiceId,
+    voiceId: rawTrimmed,
     voiceKey: 'custom_id',
     voiceName: null,
     downgradedFromPro: false
@@ -790,19 +849,19 @@ function resolveVoiceId({ requestedVoiceId, userPlan = 'free_trial', resolvedVoi
 }
 
 function getVoiceTuningByTone(
-  tone = GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging',
+  tone = DEFAULT_TONE,
   preset = 'default',
   voiceKey = 'default',
   resolvedSettings = null
 ) {
-  const stabMin = SAFETY_LIMITS.voiceStability?.min ?? 0;
-  const stabMax = SAFETY_LIMITS.voiceStability?.max ?? 1;
-  const simMin = SAFETY_LIMITS.voiceSimilarity?.min ?? 0;
-  const simMax = SAFETY_LIMITS.voiceSimilarity?.max ?? 1;
-  const styleMin = SAFETY_LIMITS.voiceStyle?.min ?? 0;
-  const styleMax = SAFETY_LIMITS.voiceStyle?.max ?? 1;
-  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
-  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
+  const stabMin = SAFETY_LIMITS?.voiceStability?.min ?? 0;
+  const stabMax = SAFETY_LIMITS?.voiceStability?.max ?? 1;
+  const simMin = SAFETY_LIMITS?.voiceSimilarity?.min ?? 0;
+  const simMax = SAFETY_LIMITS?.voiceSimilarity?.max ?? 1;
+  const styleMin = SAFETY_LIMITS?.voiceStyle?.min ?? 0;
+  const styleMax = SAFETY_LIMITS?.voiceStyle?.max ?? 1;
+  const speedMin = SAFETY_LIMITS?.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS?.voiceSpeed?.max ?? 1.2;
 
   if (resolvedSettings && typeof resolvedSettings === 'object') {
     return {
@@ -839,9 +898,9 @@ function getVoiceTuningByTone(
 
   const normalizedTone = normalizeKey(
     tone,
-    TONE_ALIASES,
+    TONE_ALIASES || {},
     {},
-    GLOBALS?.NARRATION_DEFAULTS?.defaultTone || 'engaging'
+    DEFAULT_TONE
   );
   const normalizedPreset = normalizePresetForAudio(preset);
 
@@ -891,16 +950,20 @@ function getVoiceTuningByTone(
   };
 
   const presetBase =
-    (normalizedPreset !== 'default' && PRESET_VOICE_SETTINGS[normalizedPreset]) ||
+    (normalizedPreset !== 'default' && getPresetVoiceSettings(normalizedPreset)) ||
     null;
   const toneBase = tonePresets[normalizedTone] || tonePresets.engaging;
   const presetMod = getPresetVoiceModifiers(normalizedPreset, voiceKey);
-  const voiceOverride = VOICE_PRESET_OVERRIDES[voiceKey]?.[normalizedPreset] || {};
+  const voiceOverride =
+    VOICE_PRESET_OVERRIDES?.[voiceKey]?.[normalizedPreset] || {};
 
   const rawStability = presetBase
     ? typeof voiceOverride.stability === 'number'
       ? voiceOverride.stability
-      : presetBase.stability + (typeof voiceOverride.stabilityDelta === 'number' ? voiceOverride.stabilityDelta : 0)
+      : presetBase.stability +
+        (typeof voiceOverride.stabilityDelta === 'number'
+          ? voiceOverride.stabilityDelta
+          : 0)
     : typeof voiceOverride.stability === 'number'
       ? voiceOverride.stability
       : toneBase.stability + presetMod.stabilityDelta;
@@ -908,7 +971,10 @@ function getVoiceTuningByTone(
   const rawStyle = presetBase
     ? typeof voiceOverride.style === 'number'
       ? voiceOverride.style
-      : presetBase.style + (typeof voiceOverride.styleDelta === 'number' ? voiceOverride.styleDelta : 0)
+      : presetBase.style +
+        (typeof voiceOverride.styleDelta === 'number'
+          ? voiceOverride.styleDelta
+          : 0)
     : typeof voiceOverride.style === 'number'
       ? voiceOverride.style
       : toneBase.style + presetMod.styleDelta;
@@ -916,7 +982,10 @@ function getVoiceTuningByTone(
   const rawSpeed = presetBase
     ? typeof voiceOverride.speed === 'number'
       ? voiceOverride.speed
-      : presetBase.speed + (typeof voiceOverride.speedDelta === 'number' ? voiceOverride.speedDelta : 0)
+      : presetBase.speed +
+        (typeof voiceOverride.speedDelta === 'number'
+          ? voiceOverride.speedDelta
+          : 0)
     : typeof voiceOverride.speed === 'number'
       ? voiceOverride.speed
       : toneBase.speed + presetMod.speedDelta;
@@ -944,9 +1013,14 @@ function getVoiceTuningByTone(
   };
 }
 
-function computeSceneSpeed({ text, durationSeconds, baseSpeed, overrideSpeed }) {
-  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
-  const speedMax = Math.min(SAFETY_LIMITS.voiceSpeed?.max ?? 1.2, 1.02);
+function computeSceneSpeed({
+  text,
+  durationSeconds,
+  baseSpeed,
+  overrideSpeed
+}) {
+  const speedMin = SAFETY_LIMITS?.voiceSpeed?.min ?? 0.7;
+  const speedMax = Math.min(SAFETY_LIMITS?.voiceSpeed?.max ?? 1.2, 1.02);
   const safeBase =
     typeof baseSpeed === 'number' && !Number.isNaN(baseSpeed)
       ? baseSpeed
@@ -1006,26 +1080,27 @@ async function generateSceneAudio({
     preset
   });
 
-  const speedMin = SAFETY_LIMITS.voiceSpeed?.min ?? 0.7;
-  const speedMax = SAFETY_LIMITS.voiceSpeed?.max ?? 1.2;
+  const speedMin = SAFETY_LIMITS?.voiceSpeed?.min ?? 0.7;
+  const speedMax = SAFETY_LIMITS?.voiceSpeed?.max ?? 1.2;
 
   const baseSafeVoiceSettings =
     voiceSettings && typeof voiceSettings.speed === 'number'
       ? {
-        ...voiceSettings,
-        speed: clampNumber(voiceSettings.speed, speedMin, speedMax, 2)
-      }
+          ...voiceSettings,
+          speed: clampNumber(voiceSettings.speed, speedMin, speedMax, 2)
+        }
       : voiceSettings;
 
-  const { spokenText, voiceSettings: safeVoiceSettings } = applyVoiceDirectionToScene({
-    text,
-    voiceDirection,
-    voiceSettings: baseSafeVoiceSettings,
-    modelId: resolvedModelId,
-    supportsTagsOverride: supportsTags,
-    preset,
-    sceneRole
-  });
+  const { spokenText, voiceSettings: safeVoiceSettings } =
+    applyVoiceDirectionToScene({
+      text,
+      voiceDirection,
+      voiceSettings: baseSafeVoiceSettings,
+      modelId: resolvedModelId,
+      supportsTagsOverride: supportsTags,
+      preset,
+      sceneRole
+    });
 
   const fileName = `${jobId}_scene_${sceneNumber}.mp3`;
   const filePath = path.join(AUDIO_OUTPUT_DIR, fileName);
@@ -1039,7 +1114,8 @@ async function generateSceneAudio({
   const timestampsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${selectedVoiceId}/with-timestamps`;
   let buffer = null;
   let subtitleSegments = [];
-  const maxWordsPerSeg = segmentationConfig?.maxWords || SUBTITLE_DEFAULTS.maxWords;
+  const maxWordsPerSeg =
+    segmentationConfig?.maxWords || SUBTITLE_DEFAULTS.maxWords;
 
   try {
     const tsResponse = await fetch(timestampsUrl, {
@@ -1057,7 +1133,8 @@ async function generateSceneAudio({
       const tsJson = await tsResponse.json();
       if (tsJson?.audio_base64) {
         buffer = Buffer.from(tsJson.audio_base64, 'base64');
-        const alignment = tsJson.normalized_alignment || tsJson.alignment || null;
+        const alignment =
+          tsJson.normalized_alignment || tsJson.alignment || null;
         subtitleSegments = buildSubtitleSegmentsFromAlignment(
           alignment,
           cleanSubtitleText || stripBracketTags(text),
@@ -1086,7 +1163,9 @@ async function generateSceneAudio({
 
     if (!response.ok) {
       const errorDetail = await response.text();
-      throw new Error(`ElevenLabs API Error (${response.status}): ${errorDetail}`);
+      throw new Error(
+        `ElevenLabs API Error (${response.status}): ${errorDetail}`
+      );
     }
 
     const arrayBuffer = await response.arrayBuffer();
@@ -1118,10 +1197,14 @@ async function generateSceneAudio({
     modelIdUsed: resolvedModelId,
     voiceSettingsUsed: safeVoiceSettings,
     subtitleSegments:
-      scribeData.segments && scribeData.segments.length ? scribeData.segments : subtitleSegments,
+      scribeData.segments && scribeData.segments.length
+        ? scribeData.segments
+        : subtitleSegments,
     words: scribeData.words,
     subtitleSource:
-      scribeData.segments && scribeData.segments.length ? 'scribe_v3' : 'timestamps_fallback'
+      scribeData.segments && scribeData.segments.length
+        ? 'scribe_v3'
+        : 'timestamps_fallback'
   };
 }
 
@@ -1164,7 +1247,9 @@ async function mergeAudioFiles({ fileNames, mergedFileName }) {
       sizeBytes: stat.size
     };
   } catch (error) {
-    console.warn(`⚠️ [AudioService] No se pudieron fusionar los audios (${error.message}).`);
+    console.warn(
+      `⚠️ [AudioService] No se pudieron fusionar los audios (${error.message}).`
+    );
     return null;
   } finally {
     if (fs.existsSync(listFilePath)) {
@@ -1178,6 +1263,7 @@ async function generateAllScenesAudio(rawPayload) {
     rawPayload?.payload || rawPayload?.data || rawPayload
   );
   const settings = masterPayload?.settings || rawPayload?.settings || {};
+  const canonicalContext = masterPayload?.canonicalContext || {};
 
   const resolvedParams = masterPayload.resolvedParams;
   const resolvedVoiceAndScript = resolvedParams?.voiceAndScript || {};
@@ -1194,16 +1280,21 @@ async function generateAllScenesAudio(rawPayload) {
     throw new Error(
       'El payload no contiene un arreglo de "scenes" válido. Revisa la estructura del JSON.'
     );
-  }
+  } 
 
   const llmVoiceConfig =
     masterPayload?.llmDirective?.voiceConfig ||
     rawPayload?.llmDirective?.voiceConfig ||
     {};
 
-  const jobId = masterPayload?.meta?.jobId || rawPayload?.meta?.jobId || `job_${Date.now()}`;
+  const jobId =
+    canonicalContext?.jobId ||
+    masterPayload?.meta?.jobId ||
+    rawPayload?.meta?.jobId ||
+    `job_${Date.now()}`;
   const userPlan =
-    resolvedParams?.meta?.userPlan ||
+    canonicalContext?.plan ||
+    resolvedParams?.planKey ||
     masterPayload?.meta?.userPlan ||
     rawPayload?.meta?.userPlan ||
     'free_trial';
@@ -1212,26 +1303,24 @@ async function generateAllScenesAudio(rawPayload) {
     masterPayload?.userInputs?.tone ||
     masterPayload?.script?.tone ||
     rawPayload?.userInputs?.tone ||
-    GLOBALS?.NARRATION_DEFAULTS?.defaultTone ||
-    'engaging';
+    DEFAULT_TONE;
   const preset = normalizePresetForAudio(
-    resolvedParams?.preset?.key ||
-    llmVoiceConfig.preset ||
-    masterPayload?.llmDirective?.preset ||
-    masterPayload?.meta?.preset ||
-    masterPayload?.videoConfig?.preset ||
-    masterPayload?.userInputs?.preset ||
-    masterPayload?.video?.preset ||
-    rawPayload?.videoConfig?.preset ||
-    rawPayload?.userInputs?.preset ||
-    'default'
+    canonicalContext?.preset ||
+      resolvedParams?.preset?.key ||
+      llmVoiceConfig.preset ||
+      masterPayload?.llmDirective?.preset ||
+      masterPayload?.meta?.preset ||
+      masterPayload?.videoConfig?.preset ||
+      'default'
   );
   const endingBufferSeconds =
     typeof resolvedVoiceAndScript?.script?.endingBufferSeconds === 'number'
       ? resolvedVoiceAndScript.script.endingBufferSeconds
       : typeof masterPayload?.orchestration?.endingBufferSeconds === 'number'
         ? masterPayload.orchestration.endingBufferSeconds
-        : structuredScript.endingBufferSeconds ?? SAFETY_LIMITS.endingBufferSeconds?.defaultValue ?? 1.5;
+        : structuredScript.endingBufferSeconds ??
+          SAFETY_LIMITS?.endingBufferSeconds?.defaultValue ??
+          1.5;
 
   const requestedVoiceId =
     resolvedVoiceObj?.id ||
@@ -1242,23 +1331,20 @@ async function generateAllScenesAudio(rawPayload) {
     masterPayload?.voiceConfig?.voiceId ||
     masterPayload?.voice?.voiceId ||
     masterPayload?.config?.voiceId ||
-    rawPayload?.voiceConfig?.voiceId ||
     llmVoiceConfig.voiceId ||
     llmVoiceConfig.voiceSlot ||
     llmVoiceConfig.voiceName ||
     masterPayload?.meta?.voice ||
     masterPayload?.meta?.voiceName ||
-    masterPayload?.userInputs?.voice ||
-    masterPayload?.userInputs?.voiceName ||
     process.env.ELEVENLABS_DEFAULT_VOICE_ID;
 
   const explicitModelId =
+    canonicalContext?.models?.voice ||
     resolvedVoiceObj?.modelId ||
     masterPayload?.voiceConfig?.modelId ||
     masterPayload?.voice?.modelId ||
     llmVoiceConfig.modelId ||
-    masterPayload?.llmDirective?.voiceModelId ||
-    rawPayload?.voiceConfig?.modelId;
+    masterPayload?.llmDirective?.voiceModelId;
 
   const modelId = resolveVoiceModelId({
     explicitModelId,
@@ -1283,8 +1369,15 @@ async function generateAllScenesAudio(rawPayload) {
   const resolvedVoice = resolveVoiceId({
     requestedVoiceId,
     userPlan,
-    resolvedVoiceObj
+    resolvedVoiceObj,
+    language:
+      canonicalContext?.language ||
+      resolvedVoiceAndScript?.language ||
+      masterPayload?.meta?.language ||
+      masterPayload?.userInputs?.language ||
+      'es'
   });
+  
   const resolvedVoiceName =
     resolvedVoice.voiceName ||
     llmVoiceConfig.voiceName ||
@@ -1308,8 +1401,18 @@ async function generateAllScenesAudio(rawPayload) {
   );
 
   const updatedScenes = [];
+  const targetDurationSeconds =
+    Number(
+      canonicalContext?.targetDurationSeconds || settings.durationSeconds || 30
+    ) || 30;
+  const defaultPerSceneSeconds =
+    targetDurationSeconds / Math.max(1, structuredScript.scenes.length);
 
-  async function generateSceneAudioWithRetry(scenePayload, maxRetries = 3, timeoutMs = 30000) {
+  async function generateSceneAudioWithRetry(
+    scenePayload,
+    maxRetries = 3,
+    timeoutMs = 30000
+  ) {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -1341,13 +1444,17 @@ async function generateAllScenesAudio(rawPayload) {
 
   for (const scene of structuredScript.scenes) {
     const sourceText = scene.spokenText || scene.voiceoverText || '';
-    const cleanSubtitleText = scene.voiceoverText || stripBracketTags(sourceText);
+    const cleanSubtitleText =
+      scene.voiceoverText || stripBracketTags(sourceText);
+    const effectiveDurationSeconds =
+      Number(scene.durationSeconds) || defaultPerSceneSeconds;
     const sceneSpeed = computeSceneSpeed({
       text: sourceText,
-      durationSeconds: scene.durationSeconds,
+      durationSeconds: effectiveDurationSeconds,
       baseSpeed: baseTuning.speed,
       overrideSpeed:
-        masterPayload?.voiceConfig?.speakingRate || masterPayload?.voice?.speakingRate
+        masterPayload?.voiceConfig?.speakingRate ||
+        masterPayload?.voice?.speakingRate
     });
 
     const sceneVoiceSettings = {
@@ -1392,6 +1499,7 @@ async function generateAllScenesAudio(rawPayload) {
 
     updatedScenes.push({
       ...scene,
+      durationSeconds: Number(effectiveDurationSeconds.toFixed(2)),
       voiceSlot: scene.voiceSlot || resolvedVoice.voiceKey,
       voiceName: scene.voiceName || resolvedVoiceName,
       voiceId: scene.voiceId || resolvedVoice.voiceId,
@@ -1410,7 +1518,7 @@ async function generateAllScenesAudio(rawPayload) {
     ...masterPayload,
     voice: {
       ...(masterPayload.voice || {}),
-      provider: GLOBALS?.AI_MODELS?.tts?.provider || 'elevenlabs',
+      provider: AI_MODELS?.tts?.provider || 'elevenlabs',
       modelId,
       tone,
       preset,
@@ -1444,20 +1552,18 @@ async function generateDialogueAudio(rawPayload) {
   const turns = Array.isArray(dialogueObj.turns) ? dialogueObj.turns : [];
 
   if (turns.length === 0) {
-    throw new Error('El payload de diálogo no contiene un arreglo "turns" válido.');
+    throw new Error(
+      'El payload de diálogo no contiene un arreglo "turns" válido.'
+    );
   }
 
   const jobId = payload?.meta?.jobId || payload.jobId || `dialogue_${Date.now()}`;
   const userPlan =
-    payload?.resolvedParams?.meta?.userPlan ||
+    payload?.resolvedParams?.planKey ||
     payload?.meta?.userPlan ||
     payload.userPlan ||
     'free_trial';
-  const tone =
-    payload?.userInputs?.tone ||
-    payload.tone ||
-    GLOBALS?.NARRATION_DEFAULTS?.defaultTone ||
-    'storytelling';
+  const tone = payload?.userInputs?.tone || payload.tone || 'storytelling';
   const preset = normalizePresetForAudio(payload.preset || 'default');
   const modelId = resolveVoiceModelId({
     explicitModelId: payload.modelId,
@@ -1471,7 +1577,10 @@ async function generateDialogueAudio(rawPayload) {
     const turn = turns[i];
     const turnNumber = Number(turn.turnNumber) || i + 1;
     const requestedVoice = turn.voiceId || turn.speaker;
-    const resolvedVoice = resolveVoiceId({ requestedVoiceId: requestedVoice, userPlan });
+    const resolvedVoice = resolveVoiceId({
+      requestedVoiceId: requestedVoice,
+      userPlan
+    });
     const tuning = getVoiceTuningByTone(tone, preset, resolvedVoice.voiceKey);
 
     const audioResult = await generateSceneAudio({

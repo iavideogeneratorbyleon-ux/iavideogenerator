@@ -5,15 +5,24 @@ const path = require('path');
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('ffmpeg-static');
 const ffprobePath = require('ffprobe-static').path;
-const { GLOBALS } = require('../config/globals');
-const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
+const {
+  MUSIC_DEFAULTS: GLOBAL_MUSIC,
+  AUDIO_MIX_DEFAULTS: GLOBAL_AUDIO_MIX,
+  PLAN_POLICIES,
+  PRESETS,
+  resolvePresetKey
+} = require('../config/globals');
+const { buildJobSettings } = require('../config/params/buildJobSettings');
 const {
   MUSIC_CATALOG,
-  PRESET_MUSIC_POOLS,
   selectTrackForUserAndPreset,
   getFallbackTrack
 } = require('../utils/musicCatalog');
-const { clampNumber, normalizeKey, resolvePlanPolicy } = require('../utils/sharedHelpers');
+const {
+  clampNumber,
+  normalizeKey,
+  resolvePlanPolicy
+} = require('../utils/sharedHelpers');
 
 ffmpeg.setFfmpegPath(ffmpegPath);
 ffmpeg.setFfprobePath(ffprobePath);
@@ -26,63 +35,64 @@ const VIDEO_OUTPUT_DIR = path.join(PUBLIC_DIR, 'videos');
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 });
 
-const GLOBAL_MUSIC =
-  GLOBALS && typeof GLOBALS.MUSIC_DEFAULTS === 'object'
-    ? GLOBALS.MUSIC_DEFAULTS
-    : {};
-const GLOBAL_AUDIO_MIX =
-  GLOBALS && typeof GLOBALS.AUDIO_MIX_DEFAULTS === 'object'
-    ? GLOBALS.AUDIO_MIX_DEFAULTS
+const SAFE_GLOBAL_MUSIC =
+  GLOBAL_MUSIC && typeof GLOBAL_MUSIC === 'object' ? GLOBAL_MUSIC : {};
+const SAFE_GLOBAL_AUDIO_MIX =
+  GLOBAL_AUDIO_MIX && typeof GLOBAL_AUDIO_MIX === 'object'
+    ? GLOBAL_AUDIO_MIX
     : {};
 
 const MUSIC_DEFAULTS = {
-  defaultUserId: GLOBAL_MUSIC.defaultUserId || 'anonymous',
-  defaultPlanKey: GLOBAL_MUSIC.defaultPlanKey || 'free_trial',
-  defaultPresetKey: GLOBAL_MUSIC.defaultPreset || 'default',
-  minVolume: GLOBAL_MUSIC.minVolume ?? 0.05,
-  maxVolume: GLOBAL_MUSIC.maxVolume ?? 0.6,
-  defaultVolume: GLOBAL_MUSIC.defaultVolume ?? 0.18,
+  defaultUserId: SAFE_GLOBAL_MUSIC.defaultUserId || 'anonymous',
+  defaultPlanKey: SAFE_GLOBAL_MUSIC.defaultPlanKey || 'free_trial',
+  defaultPresetKey: SAFE_GLOBAL_MUSIC.defaultPreset || 'default',
+  minVolume: SAFE_GLOBAL_MUSIC.minVolume ?? 0.05,
+  maxVolume: SAFE_GLOBAL_MUSIC.maxVolume ?? 0.6,
+  defaultVolume: SAFE_GLOBAL_MUSIC.defaultVolume ?? 0.18,
   defaultFadeInSeconds:
-    GLOBAL_MUSIC.defaultFadeInSeconds ?? GLOBAL_AUDIO_MIX.fadeInSeconds ?? 1.0,
+    SAFE_GLOBAL_MUSIC.defaultFadeInSeconds ??
+    SAFE_GLOBAL_AUDIO_MIX.fadeInSeconds ??
+    1.0,
   defaultFadeOutSeconds:
-    GLOBAL_MUSIC.defaultFadeOutSeconds ?? GLOBAL_AUDIO_MIX.fadeOutSeconds ?? 2.0,
+    SAFE_GLOBAL_MUSIC.defaultFadeOutSeconds ??
+    SAFE_GLOBAL_AUDIO_MIX.fadeOutSeconds ??
+    2.0,
   duckingEnabled:
-    GLOBAL_MUSIC.duckingEnabled ?? GLOBAL_AUDIO_MIX.duckingEnabled ?? true,
-  audioBitrate: GLOBAL_MUSIC.audioBitrate || '192k',
-  audioCodec: GLOBAL_MUSIC.audioCodec || 'aac',
-  defaultDurationSeconds: GLOBAL_MUSIC.defaultDurationSeconds ?? 10,
-  volumePrecision: GLOBAL_MUSIC.volumePrecision ?? 2,
-  fadePrecision: GLOBAL_MUSIC.fadePrecision ?? 2,
+    SAFE_GLOBAL_MUSIC.duckingEnabled ??
+    SAFE_GLOBAL_AUDIO_MIX.duckingEnabled ??
+    true,
+  audioBitrate: SAFE_GLOBAL_MUSIC.audioBitrate || '192k',
+  audioCodec: SAFE_GLOBAL_MUSIC.audioCodec || 'aac',
+  defaultDurationSeconds: SAFE_GLOBAL_MUSIC.defaultDurationSeconds ?? 10,
+  volumePrecision: SAFE_GLOBAL_MUSIC.volumePrecision ?? 2,
+  fadePrecision: SAFE_GLOBAL_MUSIC.fadePrecision ?? 2,
   fadeOutBounds: {
-    min: GLOBAL_MUSIC.fadeOutBounds?.min ?? 0.5,
-    max: GLOBAL_MUSIC.fadeOutBounds?.max ?? 4.0,
-    maxRatio: GLOBAL_MUSIC.fadeOutBounds?.maxRatio ?? 0.28,
-    overrideMin: GLOBAL_MUSIC.fadeOutBounds?.overrideMin ?? 0.6,
-    overrideMax: GLOBAL_MUSIC.fadeOutBounds?.overrideMax ?? 5
+    min: SAFE_GLOBAL_MUSIC.fadeOutBounds?.min ?? 0.5,
+    max: SAFE_GLOBAL_MUSIC.fadeOutBounds?.max ?? 4.0,
+    maxRatio: SAFE_GLOBAL_MUSIC.fadeOutBounds?.maxRatio ?? 0.28,
+    overrideMin: SAFE_GLOBAL_MUSIC.fadeOutBounds?.overrideMin ?? 0.6,
+    overrideMax: SAFE_GLOBAL_MUSIC.fadeOutBounds?.overrideMax ?? 5
   },
   fadeInBounds: {
-    min: GLOBAL_MUSIC.fadeInBounds?.min ?? 0.3,
-    max: GLOBAL_MUSIC.fadeInBounds?.max ?? 1.2,
-    maxRatio: GLOBAL_MUSIC.fadeInBounds?.maxRatio ?? 0.1,
-    overrideMin: GLOBAL_MUSIC.fadeInBounds?.overrideMin ?? 0.2,
-    overrideMax: GLOBAL_MUSIC.fadeInBounds?.overrideMax ?? 2.0
+    min: SAFE_GLOBAL_MUSIC.fadeInBounds?.min ?? 0.3,
+    max: SAFE_GLOBAL_MUSIC.fadeInBounds?.max ?? 1.2,
+    maxRatio: SAFE_GLOBAL_MUSIC.fadeInBounds?.maxRatio ?? 0.1,
+    overrideMin: SAFE_GLOBAL_MUSIC.fadeInBounds?.overrideMin ?? 0.2,
+    overrideMax: SAFE_GLOBAL_MUSIC.fadeInBounds?.overrideMax ?? 2.0
   },
   sidechain: {
-    threshold: GLOBAL_MUSIC.sidechain?.threshold ?? 0.02,
-    ratio: GLOBAL_MUSIC.sidechain?.ratio ?? 5,
-    attack: GLOBAL_MUSIC.sidechain?.attack ?? 45,
-    release: GLOBAL_MUSIC.sidechain?.release ?? 450,
-    dropoutTransition: GLOBAL_MUSIC.sidechain?.dropoutTransition ?? 2
+    threshold: SAFE_GLOBAL_MUSIC.sidechain?.threshold ?? 0.02,
+    ratio: SAFE_GLOBAL_MUSIC.sidechain?.ratio ?? 5,
+    attack: SAFE_GLOBAL_MUSIC.sidechain?.attack ?? 45,
+    release: SAFE_GLOBAL_MUSIC.sidechain?.release ?? 450,
+    dropoutTransition: SAFE_GLOBAL_MUSIC.sidechain?.dropoutTransition ?? 2
   }
 };
 
 const KNOWN_PRESET_KEYS = Array.from(
   new Set([
     MUSIC_DEFAULTS.defaultPresetKey,
-    ...Object.keys(PRESET_MUSIC_POOLS || {}),
-    ...Object.keys(GLOBALS?.SUBTITLE_STYLE_CATALOG || {}),
-    ...Object.keys(GLOBALS?.BASE_PRESET_MODIFIERS || {}),
-    ...Object.keys(GLOBALS?.PRESET_VOICE_SETTINGS || {})
+    ...Object.keys(PRESETS || {})
   ])
 );
 
@@ -91,7 +101,7 @@ function ensurePayloadResolvedParams(payload = {}) {
   const resolvedParams =
     base.resolvedParams && typeof base.resolvedParams === 'object'
       ? base.resolvedParams
-      : resolvePipelineParameters(base);
+      : buildJobSettings(base);
   return { ...base, resolvedParams };
 }
 
@@ -121,7 +131,8 @@ function getMediaDuration(filePath) {
     ffmpeg.ffprobe(filePath, (err, metadata) => {
       if (err) return reject(err);
       resolve(
-        Number(metadata?.format?.duration) || MUSIC_DEFAULTS.defaultDurationSeconds
+        Number(metadata?.format?.duration) ||
+          MUSIC_DEFAULTS.defaultDurationSeconds
       );
     });
   });
@@ -141,11 +152,12 @@ function resolveMusicConfig(masterPayload = {}) {
   const resolvedAudioMix = resolvedParams?.voiceAndScript?.audioMix || {};
 
   const rawPlan =
+    resolvedParams?.planKey ||
     resolvedParams?.meta?.userPlan ||
     masterPayload?.meta?.userPlan ||
     masterPayload?.orchestration?.planApplied ||
     defaultPlanKey;
-  const planPolicies = GLOBALS?.PLAN_POLICIES || {};
+  const planPolicies = PLAN_POLICIES || {};
   const userPlan = normalizeKey(rawPlan, {}, planPolicies, defaultPlanKey);
   const planPolicy =
     typeof resolvePlanPolicy === 'function'
@@ -153,7 +165,8 @@ function resolveMusicConfig(masterPayload = {}) {
       : planPolicies[userPlan] || planPolicies[defaultPlanKey] || {};
   const isFreePlan = userPlan === defaultPlanKey;
   const allowsCustomMusic = Boolean(
-    resolvedParams?.meta?.allowsCustomOverrides ?? planPolicy.allowCustomOverrides
+    resolvedParams?.meta?.allowsCustomOverrides ??
+      planPolicy.allowCustomOverrides
   );
 
   const userId =
@@ -191,26 +204,12 @@ function resolveMusicConfig(masterPayload = {}) {
     masterPayload?.videoConfig?.preset ||
     defaultPresetKey;
 
-  const presetMap = KNOWN_PRESET_KEYS.reduce((acc, key) => {
-    acc[key] = true;
-    return acc;
-  }, {});
-
-  const normalizedPreset = normalizeKey(
-    rawPreset,
-    GLOBALS?.PRESET_ALIASES || {},
-    {
-      ...presetMap,
-      ...(GLOBALS?.SUBTITLE_STYLE_CATALOG || {}),
-      ...(GLOBALS?.BASE_PRESET_MODIFIERS || {}),
-      ...(PRESET_MUSIC_POOLS || {})
-    },
-    defaultPresetKey
-  );
-
-  const preset = KNOWN_PRESET_KEYS.includes(normalizedPreset)
+  const normalizedPreset = resolvePresetKey(rawPreset || defaultPresetKey);
+  const preset = PRESETS?.[normalizedPreset]
     ? normalizedPreset
-    : defaultPresetKey;
+    : KNOWN_PRESET_KEYS.includes(normalizedPreset)
+      ? normalizedPreset
+      : defaultPresetKey;
 
   const tone = String(
     resolvedParams?.voiceAndScript?.script?.tone ||
@@ -257,7 +256,7 @@ function resolveMusicConfig(masterPayload = {}) {
   const defaultVolumeCandidate =
     typeof resolvedAudioMix.baseMusicVolume === 'number'
       ? resolvedAudioMix.baseMusicVolume
-      : catalogItem?.defaultVolume ?? MUSIC_DEFAULTS.defaultVolume;
+      : (catalogItem?.defaultVolume ?? MUSIC_DEFAULTS.defaultVolume);
 
   const baseVolume =
     typeof musicConfig.volume === 'number'
@@ -427,7 +426,10 @@ function mixBackgroundMusicWithVideo({
     );
     const safeFadeOut = Number(
       clampNumber(
-        Math.min(fadeOutSeconds, safeDuration * MUSIC_DEFAULTS.fadeOutBounds.maxRatio),
+        Math.min(
+          fadeOutSeconds,
+          safeDuration * MUSIC_DEFAULTS.fadeOutBounds.maxRatio
+        ),
         MUSIC_DEFAULTS.fadeOutBounds.min,
         MUSIC_DEFAULTS.fadeOutBounds.max,
         MUSIC_DEFAULTS.fadePrecision
@@ -439,7 +441,10 @@ function mixBackgroundMusicWithVideo({
     );
     const fadeInDuration = Number(
       clampNumber(
-        Math.min(fadeInSeconds, safeDuration * MUSIC_DEFAULTS.fadeInBounds.maxRatio),
+        Math.min(
+          fadeInSeconds,
+          safeDuration * MUSIC_DEFAULTS.fadeInBounds.maxRatio
+        ),
         MUSIC_DEFAULTS.fadeInBounds.min,
         MUSIC_DEFAULTS.fadeInBounds.max,
         MUSIC_DEFAULTS.fadePrecision

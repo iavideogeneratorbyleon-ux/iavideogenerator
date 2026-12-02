@@ -3,52 +3,146 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 
+const { resolvePresetKey } = require('../config/globals');
 const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
 const { runCompletePipeline } = require('../services/pipelineService');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
+const { resolveUserInputMode } = require('../utils/sharedHelpers');
 
 router.post('/generate-video', async (req, res) => {
   const body = req.body || {};
+  console.log(body.voiceConfig)
   const jobId =
     body.meta?.jobId ||
     body.jobId ||
     `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 
   try {
-    const userInputs = {
-      ...(body.userInputs || {}),
-      mode: body.userInputs?.mode || body.mode || 'idea',
-      rawContent: body.userInputs?.rawContent ?? body.settings?.rawContent ?? body.rawContent ?? '',
-      tone:
-        body.userInputs?.tone ||
-        body.settings?.tone ||
-        body.voiceConfig?.tone ||
-        body.voice?.tone ||
-        body.tone ||
-        'storytelling',
-      hook: body.userInputs?.hook ?? body.hook ?? '',
-      cta: body.userInputs?.cta ?? body.cta ?? '',
-      aspectRatio:
-        body.userInputs?.aspectRatio ||
-        body.settings?.aspectRatio ||
-        body.visualConfig?.aspectRatio ||
-        body.visual?.aspectRatio ||
-        body.video?.aspectRatio ||
-        body.aspectRatio ||
-        '9:16',
-      preset:
-        body.userInputs?.preset ||
-        body.videoConfig?.preset ||
-        body.meta?.preset ||
-        body.preset ||
-        body.video?.preset ||
-        'default',
-      voiceId:
-        body.userInputs?.voiceId ||
-        body.voiceConfig?.voiceId ||
-        body.voice?.voiceId ||
-        process.env.ELEVENLABS_DEFAULT_VOICE_ID
-    };
+    const resolvedPreset = resolvePresetKey(
+      body.userInputs?.preset ??
+        body.settings?.preset ??
+        body.videoConfig?.preset ??
+        body.preset ??
+        body.meta?.preset
+    );
+
+    const resolvedPresetVariant =
+      body.userInputs?.presetVariant ??
+      body.settings?.presetVariant ??
+      body.videoConfig?.presetVariant ??
+      body.presetVariant ??
+      body.meta?.presetVariant ??
+      null;
+
+    const resolvedVisualStyle =
+      body.userInputs?.visualStyle ??
+      body.settings?.visualStyle ??
+      body.videoConfig?.visualStyle ??
+      body.visualStyle ??
+      body.meta?.visualStyle ??
+      null;
+
+    const resolvedMediaMode =
+      body.userInputs?.mediaMode ??
+      body.settings?.mediaMode ??
+      body.videoConfig?.mediaMode ??
+      body.mediaMode ??
+      body.meta?.mediaMode ??
+      null;
+
+
+    const resolvedContentPurpose =
+    body.userInputs?.contentPurpose ??
+    body.contentPurpose ??
+    body.settings?.narration?.contentPurpose ??
+    null;
+
+  const resolvedNarrationMode =
+    body.userInputs?.narrationMode ??
+    body.narrationMode ??
+    body.videoConfig?.narrationMode ??
+    body.meta?.narrationMode ??
+    null;
+
+  const resolvedOpeningMode =
+    body.userInputs?.openingMode ??
+    body.userInputs?.hookMode ??
+    body.openingMode ??
+    body.hookMode ??
+    body.settings?.narration?.opening?.mode ??
+    null;
+
+  const resolvedClosingMode =
+    body.userInputs?.closingMode ??
+    body.userInputs?.ctaMode ??
+    body.closingMode ??
+    body.ctaMode ??
+    body.settings?.narration?.closing?.mode ??
+    null;
+
+  const resolvedHookText =
+    body.userInputs?.hook ??
+    body.userInputs?.customNarrationHook ??
+    body.userInputs?.introHookText ??
+    body.hook ??
+    body.customNarrationHook ??
+    body.introHookText ??
+    body.settings?.narration?.opening?.text ??
+    '';
+
+  const resolvedCtaText =
+    body.userInputs?.cta ??
+    body.userInputs?.customOutroCta ??
+    body.userInputs?.outroText ??
+    body.cta ??
+    body.customOutroCta ??
+    body.outroText ??
+    body.settings?.narration?.closing?.text ??
+    '';
+
+  const userInputs = {
+    ...(body.userInputs || {}),
+    mode: resolveUserInputMode(body.userInputs?.mode ?? body.mode),
+    rawContent:
+      body.userInputs?.rawContent ??
+      body.settings?.rawContent ??
+      body.rawContent ??
+      '',
+    tone:
+      body.userInputs?.tone ||
+      body.settings?.tone ||
+      body.voiceConfig?.tone ||
+      body.voice?.tone ||
+      body.tone ||
+      'storytelling',
+    ...(resolvedContentPurpose ? { contentPurpose: resolvedContentPurpose } : {}),
+    ...(resolvedNarrationMode ? { narrationMode: resolvedNarrationMode } : {}),
+    ...(resolvedOpeningMode
+      ? { openingMode: resolvedOpeningMode, hookMode: resolvedOpeningMode }
+      : {}),
+    ...(resolvedClosingMode
+      ? { closingMode: resolvedClosingMode, ctaMode: resolvedClosingMode }
+      : {}),
+    hook: resolvedHookText,
+    cta: resolvedCtaText,
+    aspectRatio:
+      body.userInputs?.aspectRatio ||
+      body.settings?.aspectRatio ||
+      body.visualConfig?.aspectRatio ||
+      body.visual?.aspectRatio ||
+      body.video?.aspectRatio ||
+      body.aspectRatio ||
+      '9:16',
+    preset: resolvedPreset,
+    ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
+    ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+    ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
+    voiceId:
+      body.userInputs?.voiceId ||
+      body.voiceConfig?.voiceId ||
+      body.voice?.voiceId ||
+      process.env.ELEVENLABS_DEFAULT_VOICE_ID
+  };
 
     const masterPayload = {
       ...body,
@@ -69,6 +163,10 @@ router.post('/generate-video', async (req, res) => {
           body.settings?.language ||
           body.llmDirective?.language ||
           'es',
+        preset: resolvedPreset,
+        ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
+        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
         targetDurationSeconds:
           body.meta?.targetDurationSeconds ??
           body.targetDurationSeconds ??
@@ -77,7 +175,10 @@ router.post('/generate-video', async (req, res) => {
       userInputs,
       videoConfig: {
         ...(body.videoConfig || {}),
-        preset: userInputs.preset,
+        preset: resolvedPreset,
+        ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
+        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
         resolution:
           body.videoConfig?.resolution ||
           body.settings?.resolution ||
@@ -98,7 +199,9 @@ router.post('/generate-video', async (req, res) => {
       },
       visualConfig: {
         ...(body.visualConfig || {}),
-        aspectRatio: userInputs.aspectRatio
+        aspectRatio: userInputs.aspectRatio,
+        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {})
       },
       voiceConfig: {
         ...(body.voiceConfig || {}),

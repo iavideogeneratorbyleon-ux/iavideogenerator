@@ -5,8 +5,16 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { GoogleGenAI } = require('@google/genai');
-const { GLOBALS, resolveAiModelId } = require('../config/globals');
-const { retryWithBackoff } = require('../utils/sharedHelpers');
+const {
+  AI_MODELS,
+  VIDEO_CLIP_DEFAULTS: GLOBAL_VIDEO_CLIP_DEFAULTS,
+  resolveAiModelId
+} = require('../config/globals');
+const {
+  clampNumber,
+  getAspectDimensions,
+  retryWithBackoff
+} = require('../utils/sharedHelpers');
 
 const execFileAsync = promisify(execFile);
 
@@ -21,17 +29,41 @@ const MOCK_VIDEO_DIR = path.join(__dirname, '..', 'public', 'mock-videos');
   }
 });
 
+const VIDEO_CLIP_DEFAULTS = {
+  defaultDurationSeconds: 6,
+  minDurationSeconds: 4,
+  maxDurationSeconds: 10,
+  defaultFps: 30,
+  defaultConcurrency: 2,
+  maxRetries: 2,
+  baseDelayMs: 1500,
+  timeoutMs: 60000,
+  includeNativeAudio: false,
+  estimatedCostPer1MOutputTokensUsd: 5,
+  silentSuffix:
+    'Silent visual motion clip only, no audio, no sound effects, no dialogue, no music.',
+  strictSilentDirective:
+    'Strictly silent visual output with no audio track, no sound effects, no background music, no spoken voice, and no text overlays',
+  ...(GLOBAL_VIDEO_CLIP_DEFAULTS || {})
+};
+
 const DEFAULT_CLIP_MODEL =
-  GLOBALS?.AI_MODELS?.videoClip?.defaultModelId ||
-  GLOBALS?.AI_MODELS?.video?.defaultModelId ||
+  AI_MODELS?.videoClip?.defaultModelId ||
+  AI_MODELS?.video?.defaultModelId ||
   process.env.GEMINI_VIDEO_CLIP_MODEL ||
-  GLOBALS?.AI_MODELS?.motion?.defaultModelId ||
+  AI_MODELS?.motion?.defaultModelId ||
   process.env.GEMINI_MOTION_IMAGE_MODEL ||
   'gemini-omni-1.2-flash';
 
 function isMockVideoClipEnabled() {
-  const mockMotion = String(process.env.USE_MOCK_MOTION || '').trim().toLowerCase() === 'true';
-  const mockClips = String(process.env.USE_MOCK_VIDEO_CLIPS || '').trim().toLowerCase() === 'true';
+  const mockMotion =
+    String(process.env.USE_MOCK_MOTION || '')
+      .trim()
+      .toLowerCase() === 'true';
+  const mockClips =
+    String(process.env.USE_MOCK_VIDEO_CLIPS || '')
+      .trim()
+      .toLowerCase() === 'true';
   return mockMotion || mockClips;
 }
 
@@ -60,74 +92,125 @@ function resolveClipModelId({ explicitModelId, preset, userPlan } = {}) {
     resolveAiModelId('video', { explicitModelId, preset, userPlan }) ||
     resolveAiModelId('motion', { explicitModelId, preset, userPlan });
 
-  return extractClipModelString(explicitModelId || fromGlobals, DEFAULT_CLIP_MODEL);
+  return extractClipModelString(
+    explicitModelId || fromGlobals,
+    DEFAULT_CLIP_MODEL
+  );
 }
 
-function estimateSceneDurationSeconds(scene = {}, fallbackSeconds = 6) {
-  if (Number.isFinite(Number(scene?.audio?.durationSeconds)) && Number(scene.audio.durationSeconds) > 0) {
-    return Math.min(10, Math.max(4, Math.round(Number(scene.audio.durationSeconds))));
+function boundClipDuration(rawSeconds) {
+  return clampNumber(
+    Math.round(Number(rawSeconds)),
+    VIDEO_CLIP_DEFAULTS.minDurationSeconds,
+    VIDEO_CLIP_DEFAULTS.maxDurationSeconds,
+    0
+  );
+}
+
+function estimateSceneDurationSeconds(
+  scene = {},
+  fallbackSeconds = VIDEO_CLIP_DEFAULTS.defaultDurationSeconds
+) {
+  if (
+    Number.isFinite(Number(scene?.audio?.durationSeconds)) &&
+    Number(scene.audio.durationSeconds) > 0
+  ) {
+    return boundClipDuration(scene.audio.durationSeconds);
   }
 
   const segments = Array.isArray(scene?.audio?.subtitleSegments)
     ? scene.audio.subtitleSegments
     : [];
-  const lastSegEnd = segments.length > 0 ? Number(segments[segments.length - 1]?.end) : NaN;
+  const lastSegEnd =
+    segments.length > 0 ? Number(segments[segments.length - 1]?.end) : NaN;
   if (Number.isFinite(lastSegEnd) && lastSegEnd > 0) {
-    return Math.min(10, Math.max(4, Math.round(lastSegEnd)));
+    return boundClipDuration(lastSegEnd);
   }
 
   const words = Array.isArray(scene?.audio?.words) ? scene.audio.words : [];
-  const lastWordEnd = words.length > 0 ? Number(words[words.length - 1]?.end) : NaN;
+  const lastWordEnd =
+    words.length > 0 ? Number(words[words.length - 1]?.end) : NaN;
   if (Number.isFinite(lastWordEnd) && lastWordEnd > 0) {
-    return Math.min(10, Math.max(4, Math.round(lastWordEnd)));
+    return boundClipDuration(lastWordEnd);
   }
 
-  if (Number.isFinite(Number(scene?.durationSeconds)) && Number(scene.durationSeconds) > 0) {
-    return Math.min(10, Math.max(4, Math.round(Number(scene.durationSeconds))));
+  if (
+    Number.isFinite(Number(scene?.durationSeconds)) &&
+    Number(scene.durationSeconds) > 0
+  ) {
+    return boundClipDuration(scene.durationSeconds);
   }
 
-  return Math.min(10, Math.max(4, Math.round(Number(fallbackSeconds) || 6)));
+  return boundClipDuration(
+    Number(fallbackSeconds) || VIDEO_CLIP_DEFAULTS.defaultDurationSeconds
+  );
 }
 
-function buildShortVideoClipPrompt(scene = {}, structuredScript = {}, options = {}) {
-  const explicitClipPrompt = String(scene?.videoClipPrompt || scene?.motionPrompt || '').trim();
+function buildShortVideoClipPrompt(
+  scene = {},
+  structuredScript = {},
+  options = {}
+) {
+  const explicitClipPrompt = String(
+    scene?.videoClipPrompt || scene?.motionPrompt || ''
+  ).trim();
   if (explicitClipPrompt) {
-    return `${explicitClipPrompt}. Silent visual motion clip only, no audio, no sound effects, no dialogue, no music.`;
+    return `${explicitClipPrompt}. ${VIDEO_CLIP_DEFAULTS.silentSuffix}`;
   }
 
   const baseAction = String(
-    scene?.visualPrompt || scene?.imagePrompt || scene?.description || scene?.voiceoverText || ''
+    scene?.visualPrompt ||
+      scene?.imagePrompt ||
+      scene?.description ||
+      scene?.voiceoverText ||
+      ''
   ).trim();
   const styleAnchor = String(
     options?.styleAnchor || structuredScript?.styleGuide?.styleAnchor || ''
   ).trim();
   const negativeGuard = String(
-    options?.negativeStyleGuard || structuredScript?.styleGuide?.avoidStyles || ''
+    options?.negativeStyleGuard ||
+      structuredScript?.styleGuide?.avoidStyles ||
+      ''
   ).trim();
   const aspectRatio = options?.aspectRatio || '9:16';
-  const durationSec = options?.durationSeconds || 6;
+  const durationSec =
+    options?.durationSeconds || VIDEO_CLIP_DEFAULTS.defaultDurationSeconds;
 
   return [
     `Create a silent short video clip (${aspectRatio}, ~${durationSec}s) showing smooth camera motion and natural subject movement`,
-    baseAction ? `Action and setting: ${baseAction}` : 'Atmospheric scene with natural subject and camera motion',
+    baseAction
+      ? `Action and setting: ${baseAction}`
+      : 'Atmospheric scene with natural subject and camera motion',
     styleAnchor ? `Visual style: ${styleAnchor}` : '',
-    'Strictly silent visual output with no audio track, no sound effects, no background music, no spoken voice, and no text overlays',
+    VIDEO_CLIP_DEFAULTS.strictSilentDirective,
     negativeGuard ? `Avoid: ${negativeGuard}` : ''
   ]
     .filter(Boolean)
     .join('. ');
 }
 
-function extractVideoBufferFromResponse(response) {
-  const candidates = Array.isArray(response?.candidates) ? response.candidates : [];
+function extractVideoPayloadFromResponse(response) {
+  const candidates = Array.isArray(response?.candidates)
+    ? response.candidates
+    : [];
   for (const cand of candidates) {
     const parts = Array.isArray(cand?.content?.parts) ? cand.content.parts : [];
     for (const part of parts) {
-      if (part?.inlineData?.data && String(part.inlineData.mimeType || '').startsWith('video/')) {
-        return Buffer.from(part.inlineData.data, 'base64');
+      if (
+        part?.inlineData?.data &&
+        String(part.inlineData.mimeType || '').startsWith('video/')
+      ) {
+        return {
+          buffer: Buffer.from(part.inlineData.data, 'base64'),
+          mimeType: part.inlineData.mimeType || 'video/mp4'
+        };
       }
       if (part?.fileData?.fileUri) {
-        return { fileUri: part.fileData.fileUri, mimeType: part.fileData.mimeType || 'video/mp4' };
+        return {
+          fileUri: part.fileData.fileUri,
+          mimeType: part.fileData.mimeType || 'video/mp4'
+        };
       }
     }
   }
@@ -142,7 +225,10 @@ function resolveExistingSceneImage(scene = {}, jobId = '', sceneNumber = 1) {
 
   if (jobId) {
     for (const ext of ['.jpg', '.png', '.webp']) {
-      const candidate = path.join(IMAGE_OUTPUT_DIR, `${jobId}_scene_${sceneNumber}${ext}`);
+      const candidate = path.join(
+        IMAGE_OUTPUT_DIR,
+        `${jobId}_scene_${sceneNumber}${ext}`
+      );
       if (fs.existsSync(candidate)) {
         return candidate;
       }
@@ -168,19 +254,13 @@ function findDedicatedMockClips() {
   return [];
 }
 
-function getDimensionsForAspectRatio(aspectRatio = '9:16') {
-  if (aspectRatio === '16:9') return { w: 1280, h: 720 };
-  if (aspectRatio === '1:1') return { w: 720, h: 720 };
-  return { w: 720, h: 1280 };
-}
-
 async function generateMockShortVideoClip({
   jobId,
   scene,
   sceneNumber,
   aspectRatio = '9:16',
   resolution = '720p',
-  durationSeconds = 6,
+  durationSeconds = VIDEO_CLIP_DEFAULTS.defaultDurationSeconds,
   clipPrompt = ''
 }) {
   const fileName = `${jobId}_scene_${sceneNumber}_clip.mp4`;
@@ -188,9 +268,12 @@ async function generateMockShortVideoClip({
   const existingImg = resolveExistingSceneImage(scene, jobId, sceneNumber);
 
   if (existingImg) {
-    const { w, h } = getDimensionsForAspectRatio(aspectRatio);
-    const fps = 30;
-    const totalFrames = Math.max(30, Math.round(durationSeconds * fps));
+    const { width: w, height: h } = getAspectDimensions(
+      aspectRatio,
+      resolution
+    );
+    const fps = VIDEO_CLIP_DEFAULTS.defaultFps;
+    const totalFrames = Math.max(fps, Math.round(durationSeconds * fps));
 
     const motionExpr =
       sceneNumber % 2 === 1
@@ -199,13 +282,19 @@ async function generateMockShortVideoClip({
 
     await execFileAsync('ffmpeg', [
       '-y',
-      '-loop', '1',
-      '-i', existingImg,
+      '-loop',
+      '1',
+      '-i',
+      existingImg,
       '-an',
-      '-vf', `${motionExpr},format=yuv420p`,
-      '-t', String(durationSeconds),
-      '-c:v', 'libx264',
-      '-pix_fmt', 'yuv420p',
+      '-vf',
+      `${motionExpr},format=yuv420p`,
+      '-t',
+      String(durationSeconds),
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
       filePath
     ]);
 
@@ -282,11 +371,11 @@ async function generateSingleShortVideoClip({
   resolution = '720p',
   styleAnchor = '',
   negativeStyleGuard = '',
-  includeNativeAudio = false,
+  includeNativeAudio = VIDEO_CLIP_DEFAULTS.includeNativeAudio,
   modelId = null,
   preset = 'default',
   userPlan = 'free_trial',
-  maxRetries = 2
+  maxRetries = VIDEO_CLIP_DEFAULTS.maxRetries
 }) {
   const sceneNumber = scene?.sceneNumber ?? 1;
   const resolvedModel = resolveClipModelId({
@@ -294,8 +383,11 @@ async function generateSingleShortVideoClip({
     preset,
     userPlan
   });
-  const durationSeconds = estimateSceneDurationSeconds(scene, 6);
-  const silentAudio = Boolean(includeNativeAudio) ? false : false;
+  const durationSeconds = estimateSceneDurationSeconds(
+    scene,
+    VIDEO_CLIP_DEFAULTS.defaultDurationSeconds
+  );
+  const silentAudio = false;
   const clipPrompt = buildShortVideoClipPrompt(scene, structuredScript, {
     aspectRatio,
     durationSeconds,
@@ -329,22 +421,48 @@ async function generateSingleShortVideoClip({
         }
       });
 
-      const extracted = extractVideoBufferFromResponse(response);
-      if (!extracted || !(extracted instanceof Buffer)) {
+      const extracted = extractVideoPayloadFromResponse(response);
+      if (!extracted) {
         throw new Error(
-          `El modelo ${resolvedModel} no devolvió bytes de video inline para la escena ${sceneNumber}`
+          `El modelo ${resolvedModel} no devolvió video para la escena ${sceneNumber}`
         );
       }
 
       const fileName = `${jobId}_scene_${sceneNumber}_clip.mp4`;
       const filePath = path.join(VIDEO_OUTPUT_DIR, fileName);
-      fs.writeFileSync(filePath, extracted);
+
+      if (extracted.buffer instanceof Buffer) {
+        fs.writeFileSync(filePath, extracted.buffer);
+      } else if (
+        extracted.fileUri &&
+        typeof ai.files?.download === 'function'
+      ) {
+        await ai.files.download({
+          file: extracted.fileUri,
+          downloadPath: filePath
+        });
+      } else {
+        throw new Error(
+          `El modelo ${resolvedModel} devolvió una referencia de archivo no descargable (${extracted.fileUri || 'sin uri'}) para la escena ${sceneNumber}`
+        );
+      }
 
       const usageMeta = response?.usageMetadata || {};
-      const inputTokens = Number(usageMeta.promptTokenCount || usageMeta.inputTokens || 0);
-      const outputTokens = Number(usageMeta.candidatesTokenCount || usageMeta.outputVideoTokens || 0);
-      const totalTokens = Number(usageMeta.totalTokenCount || inputTokens + outputTokens || 0);
-      const estimatedCostUsd = Number(((outputTokens / 1_000_000) * 5).toFixed(6));
+      const inputTokens = Number(
+        usageMeta.promptTokenCount || usageMeta.inputTokens || 0
+      );
+      const outputTokens = Number(
+        usageMeta.candidatesTokenCount || usageMeta.outputVideoTokens || 0
+      );
+      const totalTokens = Number(
+        usageMeta.totalTokenCount || inputTokens + outputTokens || 0
+      );
+      const estimatedCostUsd = Number(
+        (
+          (outputTokens / 1_000_000) *
+          VIDEO_CLIP_DEFAULTS.estimatedCostPer1MOutputTokensUsd
+        ).toFixed(6)
+      );
 
       return {
         fileName,
@@ -376,8 +494,8 @@ async function generateSingleShortVideoClip({
     },
     {
       maxRetries,
-      baseDelayMs: 1500,
-      timeoutMs: 60000,
+      baseDelayMs: VIDEO_CLIP_DEFAULTS.baseDelayMs,
+      timeoutMs: VIDEO_CLIP_DEFAULTS.timeoutMs,
       label: `short_video_clip_scene_${sceneNumber}`
     }
   );
@@ -393,8 +511,8 @@ async function generateShortVideoClipsBatch({
   resolution = '720p',
   styleAnchor = '',
   negativeStyleGuard = '',
-  includeNativeAudio = false,
-  concurrency = 2,
+  includeNativeAudio = VIDEO_CLIP_DEFAULTS.includeNativeAudio,
+  concurrency = VIDEO_CLIP_DEFAULTS.defaultConcurrency,
   modelId = null,
   preset = 'default',
   userPlan = 'free_trial'
@@ -406,7 +524,13 @@ async function generateShortVideoClipsBatch({
   let totalTokens = 0;
   let totalCostUsd = 0;
 
-  const workerCount = Math.max(1, Math.min(Number(concurrency) || 2, list.length || 1));
+  const workerCount = Math.max(
+    1,
+    Math.min(
+      Number(concurrency) || VIDEO_CLIP_DEFAULTS.defaultConcurrency,
+      list.length || 1
+    )
+  );
   let cursor = 0;
 
   async function worker() {
