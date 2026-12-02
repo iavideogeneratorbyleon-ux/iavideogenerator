@@ -13,11 +13,12 @@ import WizardStep5 from "./WizardStep5";
 import {
   PRESET_CATEGORY_ITEMS,
   PRESET_VARIANT_ITEMS,
-  getOptionAccessState,
   getPlanWizardPolicy,
   normalizePlanTier,
   type AllowedDurationSec,
   type PlanTier,
+  type PresetCategoryDefinition,
+  type PresetVariantDefinition,
   type ResolutionOption,
   type WizardInputMode,
   type WizardMediaMode,
@@ -32,7 +33,6 @@ import {
   type StudioLiteDraft,
   type WizardAspectRatio,
 } from "./wizardStorage";
-
 import styles from "./StudioLiteWorkspaceWizard.module.css";
 
 const API_BASE_URL = import.meta.env?.VITE_API_URL || "http://localhost:3030";
@@ -73,6 +73,9 @@ export interface PresetOptionItem {
   label: { en: string; es: string };
   description: { en: string; es: string };
   isPaidOnly?: boolean;
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
 }
 
 export interface VisualFormatItem {
@@ -81,6 +84,9 @@ export interface VisualFormatItem {
   label: { en: string; es: string };
   description: { en: string; es: string };
   isPaidOnly?: boolean;
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
 }
 
 export interface VoiceOptionItem {
@@ -91,6 +97,9 @@ export interface VoiceOptionItem {
   profile: string;
   tier: "free" | "pro";
   label: { en: string; es: string };
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
 }
 
 export interface SubtitleStyleOptionItem {
@@ -99,6 +108,164 @@ export interface SubtitleStyleOptionItem {
   label: { en: string; es: string };
   description: { en: string; es: string };
 }
+
+export interface CatalogCategoryDef extends PresetCategoryDefinition {
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
+  subPresets?: string[];
+}
+
+export interface CatalogVariantDef extends PresetVariantDefinition {
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
+}
+
+const PRESET_LOCALIZED_TEXT: Record<
+  string,
+  {
+    label: { en: string; es: string };
+    description: { en: string; es: string };
+  }
+> = {
+  default: {
+    label: { en: "Default", es: "Default" },
+    description: {
+      en: "Balanced, clear, and engaging pacing with natural framing.",
+      es: "Ritmo equilibrado, claro y atractivo con encuadre natural.",
+    },
+  },
+  cinematic: {
+    label: { en: "Cinematic", es: "Cinematográficos" },
+    description: {
+      en: "Dramatic, evocative storytelling with cinema lighting and depth.",
+      es: "Narrativa dramática y evocadora con iluminación y profundidad de cine.",
+    },
+  },
+  educational: {
+    label: {
+      en: "Educational & Explanatory",
+      es: "Educativos y explicativos",
+    },
+    description: {
+      en: "Clear, structured explanations designed for easy learning.",
+      es: "Explicaciones claras y estructuradas diseñadas para aprender fácil.",
+    },
+  },
+  storytelling: {
+    label: { en: "Storytelling & Narrative", es: "Storytelling y narrativos" },
+    description: {
+      en: "Narrative arc with setup, rising tension, and memorable resolution.",
+      es: "Arco narrativo con inicio, desarrollo y desenlace memorable.",
+    },
+  },
+  animated_entertainment: {
+    label: {
+      en: "Animation & Entertainment",
+      es: "Animación y entretenimiento",
+    },
+    description: {
+      en: "Expressive, lively, character-driven visual storytelling.",
+      es: "Narrativa visual expresiva, dinámica y centrada en personajes.",
+    },
+  },
+  viral_social: {
+    label: {
+      en: "Social & Viral",
+      es: "Redes sociales y contenido viral",
+    },
+    description: {
+      en: "Punchy, fast-paced hooks built for short-form retention.",
+      es: "Ganchos directos y ritmo ágil pensados para retención viral.",
+    },
+  },
+  motivational: {
+    label: {
+      en: "Motivational & Inspirational",
+      es: "Motivacionales e inspiracionales",
+    },
+    description: {
+      en: "Uplifting, emotional momentum with aspirational imagery.",
+      es: "Impulso emocional e inspirador con narrativa de superación.",
+    },
+  },
+  tech_futuristic: {
+    label: {
+      en: "Technology & Futuristic",
+      es: "Tecnológicos y futuristas",
+    },
+    description: {
+      en: "Sharp, forward-looking visuals for AI, science, and innovation.",
+      es: "Visuales modernos y futuristas para IA, ciencia e innovación.",
+    },
+  },
+  travel_nature: {
+    label: {
+      en: "Travel, Nature & Experiences",
+      es: "Viajes, naturaleza y experiencias",
+    },
+    description: {
+      en: "Immersive landscapes, journeys, and observational documentary pacing.",
+      es: "Paisajes inmersivos, viajes y ritmo documental observacional.",
+    },
+  },
+  corporate_pro: {
+    label: {
+      en: "Corporate & Professional",
+      es: "Corporativos y profesionales",
+    },
+    description: {
+      en: "Formal, structured, credible presentation for brands and teams.",
+      es: "Presentación formal, estructurada y profesional para marcas y equipos.",
+    },
+  },
+  horror_mystery: {
+    label: { en: "Horror & Mystery", es: "Terror y misterio" },
+    description: {
+      en: "Eerie, suspenseful pacing with moody shadows and tension.",
+      es: "Ritmo inquietante y de suspenso con atmósfera oscura y tensión.",
+    },
+  },
+  humor_comedy: {
+    label: { en: "Humor & Comedy", es: "Humor y comedia" },
+    description: {
+      en: "Lighthearted, witty, playful delivery with snappy timing.",
+      es: "Entrega ingeniosa, ligera y divertida con ritmo ágil.",
+    },
+  },
+  biographies: {
+    label: {
+      en: "Biographies & Personal History",
+      es: "Biografías e historia personal",
+    },
+    description: {
+      en: "Reflective, chronological life stories and defining turning points.",
+      es: "Historias de vida cronológicas y momentos clave con tono humano.",
+    },
+  },
+  finance_business: {
+    label: { en: "Finance & Business", es: "Finanzas y negocios" },
+    description: {
+      en: "Pragmatic, analytical breakdowns of markets, money, and strategy.",
+      es: "Análisis claros y prácticos sobre mercados, dinero y estrategia.",
+    },
+  },
+  reviews_comparisons: {
+    label: { en: "Reviews & Comparisons", es: "Reviews y comparativas" },
+    description: {
+      en: "Candid, structured verdicts and side-by-side product comparisons.",
+      es: "Veredictos honestos y comparativas estructuradas lado a lado.",
+    },
+  },
+  minimalist: {
+    label: { en: "Minimalist", es: "Minimalista" },
+    description: {
+      en: "Calm, concise, intentional pacing with clean visual space.",
+      es: "Ritmo sereno, conciso e intencional con composición limpia.",
+    },
+  },
+};
 
 export const SUBTITLE_STYLE_OPTIONS: SubtitleStyleOptionItem[] = [
   {
@@ -134,10 +301,7 @@ export const SUBTITLE_STYLE_OPTIONS: SubtitleStyleOptionItem[] = [
   {
     id: "minimalist_editorial",
     fontFamily: "Inter",
-    label: {
-      en: "Minimalist Editorial (Inter)",
-      es: "Editorial Minimalista (Inter)",
-    },
+    label: { en: "Minimalist Editorial (Inter)", es: "Editorial Minimalista (Inter)" },
     description: {
       en: "Subtle, refined editorial captions with wider line spacing.",
       es: "Subtítulos sobrios y editoriales con mayor interlineado.",
@@ -238,387 +402,6 @@ export const SUBTITLE_STYLE_OPTIONS: SubtitleStyleOptionItem[] = [
   },
 ];
 
-export const PRESET_OPTIONS: PresetOptionItem[] = [
-  {
-    id: "default",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "default", es: "default" },
-    description: {
-      en: "Default balanced pacing and voice delivery (speed 0.98, stability 0.48).",
-      es: "Ritmo base equilibrado y locución estable (velocidad 0.98, estabilidad 0.48).",
-    },
-  },
-  {
-    id: "educational",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "educational", es: "educational" },
-    description: {
-      en: "Clear, articulate teaching delivery (speed 0.97, stability 0.56).",
-      es: "Locución clara y articulada para explicar (velocidad 0.97, estabilidad 0.56).",
-    },
-  },
-  {
-    id: "minimalist",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "minimalist", es: "minimalist" },
-    description: {
-      en: "Calm, unhurried rhythm with low style variation (speed 0.96, stability 0.55).",
-      es: "Ritmo sereno y pausado con variación baja (velocidad 0.96, estabilidad 0.55).",
-    },
-  },
-  {
-    id: "documentary",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "documentary", es: "documentary" },
-    description: {
-      en: "Investigative, grounded narrative pacing (speed 0.95, stability 0.52).",
-      es: "Ritmo narrativo documental e investigativo (velocidad 0.95, estabilidad 0.52).",
-    },
-  },
-  {
-    id: "cinematic",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "cinematic", es: "cinematic" },
-    description: {
-      en: "Dramatic, atmospheric delivery with expressive style (speed 0.96, stability 0.43).",
-      es: "Entrega dramática y atmosférica con mayor expresividad (velocidad 0.96, estabilidad 0.43).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "tiktok_viral",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "tiktok_viral", es: "tiktok_viral" },
-    description: {
-      en: "Upbeat, conversational short-form pacing (speed 1.04, stability 0.43).",
-      es: "Ritmo ágil y conversacional para formato corto (velocidad 1.04, estabilidad 0.43).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "mr_beast",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "mr_beast", es: "mr_beast" },
-    description: {
-      en: "High-energy, punchy delivery with fast momentum (speed 1.06, stability 0.42).",
-      es: "Entrega de alta energía y ritmo acelerado (velocidad 1.06, estabilidad 0.42).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "netflix",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "netflix", es: "netflix" },
-    description: {
-      en: "Series docuseries pacing with hooked transitions (speed 0.97, stability 0.44).",
-      es: "Ritmo de docuserie con transiciones envolventes (velocidad 0.97, estabilidad 0.44).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "luxury_brand",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "luxury_brand", es: "luxury_brand" },
-    description: {
-      en: "Refined, poised brand tone (speed 0.94, stability 0.54).",
-      es: "Tono refinado y pausado para marca (velocidad 0.94, estabilidad 0.54).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "tech_modern",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "tech_modern", es: "tech_modern" },
-    description: {
-      en: "Crisp, forward-looking technical pacing (speed 1.01, stability 0.50).",
-      es: "Ritmo técnico claro y directo (velocidad 1.01, estabilidad 0.50).",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "dark_mystery",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "dark_mystery", es: "dark_mystery" },
-    description: {
-      en: "Low, suspenseful narration with deliberate pauses (speed 0.96, stability 0.39).",
-      es: "Narración grave y de suspenso con pausas marcadas (velocidad 0.96, estabilidad 0.39).",
-    },
-    isPaidOnly: true,
-  },
-];
-
-export const VISUAL_FORMATS: VisualFormatItem[] = [
-  {
-    id: "minimalist_flat",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "Minimalist Editorial", es: "Minimalist Editorial" },
-    description: {
-      en: "Clean minimalist visual composition, uncluttered framing, refined studio lighting.",
-      es: "Composición minimalista limpia, encuadre despejado e iluminación de estudio.",
-    },
-  },
-  {
-    id: "realistic",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "Realistic", es: "Realistic" },
-    description: {
-      en: "Photorealistic cinematic live-action photography, natural textures, authentic lighting.",
-      es: "Fotografía fotorrealista, texturas naturales e iluminación auténtica.",
-    },
-  },
-  {
-    id: "cartoon_2d",
-    badge: { en: "Free Trial", es: "Prueba Gratis" },
-    label: { en: "2D Cartoon", es: "2D Cartoon" },
-    description: {
-      en: "Expressive 2D cartoon illustration, clean ink outlines, vibrant cel shading.",
-      es: "Ilustración 2D expresiva con contornos limpios y sombreado vibrante.",
-    },
-  },
-  {
-    id: "3d_animation",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "3D Animation", es: "3D Animation" },
-    description: {
-      en: "Stylized 3D animated studio look with smooth surfaces and soft global illumination.",
-      es: "Estilo animado 3D de estudio con superficies suaves e iluminación cuidada.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "3d_render",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "3D Render", es: "3D Render" },
-    description: {
-      en: "High-detail 3D CGI render, subsurface scattering, studio and volumetric lighting.",
-      es: "Render 3D detallado con iluminación volumétrica y profundidad.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "cinematic_film",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Cinematic Film", es: "Cinematic Film" },
-    description: {
-      en: "Feature film cinematography, rich color grading, subtle lens flare, shallow depth of field.",
-      es: "Cinematografía de cine, gradación de color y profundidad de campo.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "anime",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Anime", es: "Anime" },
-    description: {
-      en: "High-craft Japanese anime illustration style, expressive lighting, clean linework.",
-      es: "Ilustración estilo anime japonés con iluminación expresiva y línea limpia.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "comic",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Comic", es: "Comic" },
-    description: {
-      en: "Graphic novel comic art style, bold ink outlines, halftone shading.",
-      es: "Estilo cómic con contornos de tinta marcados y sombreado de semitonos.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "retro_vintage",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Retro Vintage", es: "Retro Vintage" },
-    description: {
-      en: "Vintage analog aesthetic, warm faded film tones, subtle grain, nostalgic lighting.",
-      es: "Estética analógica vintage con tonos cálidos, grano sutil y luz nostálgica.",
-    },
-    isPaidOnly: true,
-  },
-  {
-    id: "surreal_editorial",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Surreal Editorial", es: "Surreal Editorial" },
-    description: {
-      en: "Surrealist editorial art direction, imaginative composition, dramatic contrast.",
-      es: "Dirección artística surrealista con composición imaginativa y contraste.",
-    },
-    isPaidOnly: true,
-  },
-];
-
-export const VOICE_OPTIONS: VoiceOptionItem[] = [
-  {
-    id: "es_voice_1",
-    voiceId: "QmPfzE500cXXHM9uQKGc",
-    voiceName: "Issac",
-    language: "es",
-    profile: "flexible_dynamic",
-    tier: "free",
-    label: {
-      en: "Issac · es_voice_1 (ES · Free)",
-      es: "Issac · es_voice_1 (ES · Gratis)",
-    },
-  },
-  {
-    id: "es_voice_2",
-    voiceId: "p5EUznrYaWnafKvUkNiR",
-    voiceName: "Gaby",
-    language: "es",
-    profile: "flexible_conversational",
-    tier: "free",
-    label: {
-      en: "Gaby · es_voice_2 (ES · Free)",
-      es: "Gaby · es_voice_2 (ES · Gratis)",
-    },
-  },
-  {
-    id: "es_voice_3",
-    voiceId: "htFfPSZGJwjBv1CL0aMD",
-    voiceName: "Atonio",
-    language: "es",
-    profile: "flexible_clear",
-    tier: "free",
-    label: {
-      en: "Atonio · es_voice_3 (ES · Free)",
-      es: "Atonio · es_voice_3 (ES · Gratis)",
-    },
-  },
-  {
-    id: "es_voice_4",
-    voiceId: "p1Q3ihQuPjyyENa1RGtl",
-    voiceName: "Tom",
-    language: "es",
-    profile: "flexible_narrative",
-    tier: "pro",
-    label: {
-      en: "Tom · es_voice_4 (ES · Pro)",
-      es: "Tom · es_voice_4 (ES · Pro)",
-    },
-  },
-  {
-    id: "es_voice_5",
-    voiceId: "dQ0C8BEdKF2odmELvNee",
-    voiceName: "David",
-    language: "es",
-    profile: "flexible_polished",
-    tier: "pro",
-    label: {
-      en: "David · es_voice_5 (ES · Pro)",
-      es: "David · es_voice_5 (ES · Pro)",
-    },
-  },
-  {
-    id: "es_voice_6",
-    voiceId: "kcQkGnn0HAT2JRDQ4Ljp",
-    voiceName: "Norah",
-    language: "es",
-    profile: "flexible_warm",
-    tier: "pro",
-    label: {
-      en: "Norah · es_voice_6 (ES · Pro)",
-      es: "Norah · es_voice_6 (ES · Pro)",
-    },
-  },
-  {
-    id: "en_voice_1",
-    voiceId: "FSZ4QLofSALZxepAyq63",
-    voiceName: "Liam",
-    language: "en",
-    profile: "flexible_dynamic",
-    tier: "free",
-    label: {
-      en: "Liam · en_voice_1 (EN · Free)",
-      es: "Liam · en_voice_1 (EN · Gratis)",
-    },
-  },
-  {
-    id: "en_voice_2",
-    voiceId: "MClEFoImJXBTgLwdLI5n",
-    voiceName: "Ivy",
-    language: "en",
-    profile: "flexible_conversational",
-    tier: "free",
-    label: {
-      en: "Ivy · en_voice_2 (EN · Free)",
-      es: "Ivy · en_voice_2 (EN · Gratis)",
-    },
-  },
-  {
-    id: "en_voice_3",
-    voiceId: "gSaBu1pZi4Eb56QGbOoS",
-    voiceName: "David",
-    language: "en",
-    profile: "flexible_clear",
-    tier: "free",
-    label: {
-      en: "David · en_voice_3 (EN · Free)",
-      es: "David · en_voice_3 (EN · Gratis)",
-    },
-  },
-  {
-    id: "en_voice_4",
-    voiceId: "iq1GS1mcjc63xtqTrsFh",
-    voiceName: "Piksel",
-    language: "en",
-    profile: "flexible_narrative",
-    tier: "pro",
-    label: {
-      en: "Piksel · en_voice_4 (EN · Pro)",
-      es: "Piksel · en_voice_4 (EN · Pro)",
-    },
-  },
-  {
-    id: "en_voice_5",
-    voiceId: "lJ00RZOOoE490i3hnZDL",
-    voiceName: "Stu G",
-    language: "en",
-    profile: "flexible_polished",
-    tier: "pro",
-    label: {
-      en: "Stu G · en_voice_5 (EN · Pro)",
-      es: "Stu G · en_voice_5 (EN · Pro)",
-    },
-  },
-  {
-    id: "en_voice_6",
-    voiceId: "SQQyvkXssth4s6HD2OuR",
-    voiceName: "Belle B",
-    language: "en",
-    profile: "flexible_warm",
-    tier: "pro",
-    label: {
-      en: "Belle B · en_voice_6 (EN · Pro)",
-      es: "Belle B · en_voice_6 (EN · Pro)",
-    },
-  },
-];
-
-const STYLE_ALIAS_TO_CANONICAL: Record<string, string> = {
-  "3d-render": "3d_render",
-  cempasuchil: "minimalist_flat",
-  "cempasuchil-editorial": "minimalist_flat",
-};
-
-const PRESET_ALIAS_TO_CANONICAL: Record<string, string> = {
-  "short-hook": "tiktok_viral",
-  "luxury-brand": "luxury_brand",
-  "tech-modern": "tech_modern",
-  "dark-mystery": "dark_mystery",
-  tiktok: "tiktok_viral",
-  viral: "tiktok_viral",
-  mrbeast: "mr_beast",
-  luxury: "luxury_brand",
-  tech: "tech_modern",
-  mystery: "dark_mystery",
-  documental: "documentary",
-  doc: "documentary",
-  cine: "cinematic",
-  dramatic: "cinematic",
-  educativo: "educational",
-  explainer: "educational",
-};
-
 type DraftWithOptions = StudioLiteDraft & {
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
@@ -626,93 +409,217 @@ type DraftWithOptions = StudioLiteDraft & {
   resolution?: ResolutionOption;
 };
 
+interface RemoteCatalogState {
+  categories?: CatalogCategoryDef[];
+  variants?: CatalogVariantDef[];
+  formats?: VisualFormatItem[];
+  voices?: VoiceOptionItem[];
+  presets?: PresetOptionItem[];
+  defaults?: {
+    preset?: string;
+    presetVariant?: string;
+    visualStyle?: string;
+    mediaMode?: string;
+    aspectRatio?: WizardAspectRatio;
+    resolution?: ResolutionOption;
+    durationSeconds?: number;
+    allowedDurationsSec?: AllowedDurationSec[];
+  };
+}
+
+function dedupeById<T extends { id: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+function isPolicyListAllowed(policyRule: unknown, itemId: string): boolean {
+  if (Array.isArray(policyRule)) {
+    return policyRule.includes(itemId);
+  }
+  if (policyRule && typeof policyRule === "object") {
+    const ruleObj = policyRule as {
+      allowed?: unknown;
+      enabled?: unknown;
+      locked?: unknown;
+      [key: string]: unknown;
+    };
+    if (Array.isArray(ruleObj.locked) && ruleObj.locked.includes(itemId)) {
+      return false;
+    }
+    if (Array.isArray(ruleObj.allowed)) {
+      return ruleObj.allowed.includes(itemId);
+    }
+    if (Array.isArray(ruleObj.enabled)) {
+      return ruleObj.enabled.includes(itemId);
+    }
+    if (typeof ruleObj[itemId] === "boolean") {
+      return Boolean(ruleObj[itemId]);
+    }
+  }
+  return true;
+}
+
+function isCategoryEnabledForCatalog(
+  cat: CatalogCategoryDef,
+  policyCategories: unknown,
+  hasRemoteCategories: boolean
+): boolean {
+  if (typeof cat.availableForPlan === "boolean") {
+    return cat.availableForPlan;
+  }
+  if (hasRemoteCategories) {
+    return !cat.isPaidOnly;
+  }
+  return isPolicyListAllowed(policyCategories, cat.id);
+}
+
+function isVariantEnabledForCatalog(
+  variant: CatalogVariantDef,
+  policyVariants: unknown,
+  hasRemoteVariants: boolean
+): boolean {
+  if (typeof variant.availableForPlan === "boolean") {
+    return variant.availableForPlan;
+  }
+  if (hasRemoteVariants) {
+    return !variant.isPaidOnly;
+  }
+  return isPolicyListAllowed(policyVariants, variant.id);
+}
+
+function isFormatEnabledForCatalog(
+  fmt: VisualFormatItem,
+  policyFormats: unknown,
+  hasRemoteFormats: boolean
+): boolean {
+  if (typeof fmt.availableForPlan === "boolean") {
+    return fmt.availableForPlan;
+  }
+  if (hasRemoteFormats) {
+    return !fmt.isPaidOnly;
+  }
+  return isPolicyListAllowed(policyFormats, fmt.id);
+}
+
 function sanitizeDraftForPolicy(
   draft: DraftWithOptions,
   planTier: PlanTier,
-  lang: "es" | "en"
+  lang: "es" | "en",
+  catalogOverride?: RemoteCatalogState | null
 ): DraftWithOptions {
   const policy = getPlanWizardPolicy(planTier);
+  const hasRemoteCategories = Boolean(catalogOverride?.categories?.length);
+  const hasRemoteVariants = Boolean(catalogOverride?.variants?.length);
+  const hasRemoteFormats = Boolean(catalogOverride?.formats?.length);
+
+  const categoryList: CatalogCategoryDef[] = hasRemoteCategories
+    ? dedupeById(catalogOverride!.categories!)
+    : PRESET_CATEGORY_ITEMS;
+  const variantList: CatalogVariantDef[] = hasRemoteVariants
+    ? dedupeById(catalogOverride!.variants!)
+    : PRESET_VARIANT_ITEMS;
+  const formatList: VisualFormatItem[] = hasRemoteFormats
+    ? dedupeById(catalogOverride!.formats!)
+    : [];
+  const voiceList: VoiceOptionItem[] = catalogOverride?.voices?.length
+    ? dedupeById(catalogOverride.voices)
+    : [];
+  const presetList: PresetOptionItem[] = catalogOverride?.presets?.length
+    ? dedupeById(catalogOverride.presets)
+    : [];
 
   const requestedScriptMode =
     draft.mode === "custom_script" || (draft.mode as string) === "script";
   const nextMode: WizardInputMode =
     requestedScriptMode && policy.allowCustomScript ? "custom_script" : "idea";
 
-  // 1. Categoría
-  const matchedCategory = PRESET_CATEGORY_ITEMS.find(
-    (c) => c.id === draft.categoryId
-  );
-  const categoryAccess = matchedCategory
-    ? getOptionAccessState(
-        policy.categories,
-        matchedCategory.id,
-        matchedCategory.isPaidOnly
-      )
-    : { enabled: false, locked: true };
-  const nextCategoryId = categoryAccess.enabled
-    ? matchedCategory!.id
-    : policy.defaultCategoryId;
-  const activeCategoryDef =
-    PRESET_CATEGORY_ITEMS.find((c) => c.id === nextCategoryId) ??
-    PRESET_CATEGORY_ITEMS[0];
+  const defaultCatCandidate =
+    categoryList.find((c) => c.id === policy.defaultCategoryId) ||
+    categoryList.find((c) =>
+      isCategoryEnabledForCatalog(c, policy.categories, hasRemoteCategories)
+    ) ||
+    categoryList[0];
 
-  // 2. Variante del preset
-  const matchedVariant = PRESET_VARIANT_ITEMS.find(
-    (v) => v.id === draft.presetVariant
-  );
-  const variantAccess = matchedVariant
-    ? getOptionAccessState(
-        policy.variants,
-        matchedVariant.id,
-        matchedVariant.isPaidOnly
+  const matchedCategory = categoryList.find((c) => c.id === draft.categoryId);
+  const categoryEnabled = matchedCategory
+    ? isCategoryEnabledForCatalog(
+        matchedCategory,
+        policy.categories,
+        hasRemoteCategories
       )
-    : { enabled: false, locked: true };
+    : false;
+  const nextCategoryId = categoryEnabled
+    ? matchedCategory!.id
+    : defaultCatCandidate?.id || policy.defaultCategoryId;
+  const activeCategoryDef =
+    categoryList.find((c) => c.id === nextCategoryId) || defaultCatCandidate;
+
+  const matchedVariant = variantList.find((v) => v.id === draft.presetVariant);
+  const variantEnabled = matchedVariant
+    ? isVariantEnabledForCatalog(
+        matchedVariant,
+        policy.variants,
+        hasRemoteVariants
+      )
+    : false;
 
   const validVariantForCategory =
-    variantAccess.enabled && matchedVariant!.categoryId === nextCategoryId
+    variantEnabled && matchedVariant!.categoryId === nextCategoryId
       ? matchedVariant!
-      : PRESET_VARIANT_ITEMS.find(
+      : variantList.find(
           (v) =>
-            v.id === activeCategoryDef.defaultVariantId &&
-            getOptionAccessState(policy.variants, v.id, v.isPaidOnly).enabled
+            v.id === activeCategoryDef?.defaultVariantId &&
+            isVariantEnabledForCatalog(v, policy.variants, hasRemoteVariants)
         ) ||
-        PRESET_VARIANT_ITEMS.find(
+        variantList.find(
           (v) =>
             v.categoryId === nextCategoryId &&
-            getOptionAccessState(policy.variants, v.id, v.isPaidOnly).enabled
+            isVariantEnabledForCatalog(v, policy.variants, hasRemoteVariants)
         ) ||
-        PRESET_VARIANT_ITEMS[0];
+        variantList.find((v) => v.categoryId === nextCategoryId) ||
+        variantList[0];
 
-  // 3. Preset base
   const rawPresetCandidate =
-    validVariantForCategory?.basePreset ||
-    PRESET_ALIAS_TO_CANONICAL[draft.presetId] ||
     draft.presetId ||
-    activeCategoryDef.basePreset;
-  const mappedPreset =
-    PRESET_ALIAS_TO_CANONICAL[rawPresetCandidate] || rawPresetCandidate;
-  const presetAccess = getOptionAccessState(
-    policy.presets,
-    mappedPreset,
-    PRESET_OPTIONS.find((p) => p.id === mappedPreset)?.isPaidOnly
-  );
-  const nextPresetId = presetAccess.enabled
-    ? mappedPreset
-    : policy.defaultPresetId;
+    validVariantForCategory?.basePreset ||
+    activeCategoryDef?.basePreset ||
+    catalogOverride?.defaults?.preset ||
+    "default";
+  const matchedPreset = presetList.find((p) => p.id === rawPresetCandidate);
+  const presetEnabled = matchedPreset
+    ? typeof matchedPreset.availableForPlan === "boolean"
+      ? matchedPreset.availableForPlan
+      : !matchedPreset.isPaidOnly ||
+        isPolicyListAllowed(policy.presets, rawPresetCandidate)
+    : isPolicyListAllowed(policy.presets, rawPresetCandidate);
+  const nextPresetId = presetEnabled
+    ? rawPresetCandidate
+    : catalogOverride?.defaults?.preset || policy.defaultPresetId;
 
-  // 4. Estilo visual
-  const mappedStyle =
-    STYLE_ALIAS_TO_CANONICAL[draft.visualFormatId] || draft.visualFormatId;
-  const formatAccess = getOptionAccessState(
-    policy.styleFormats,
-    mappedStyle,
-    VISUAL_FORMATS.find((f) => f.id === mappedStyle)?.isPaidOnly
-  );
-  const nextVisualFormatId = formatAccess.enabled
+  const mappedStyle = draft.visualFormatId;
+  const matchedFormat = formatList.find((f) => f.id === mappedStyle);
+  const formatEnabled = matchedFormat
+    ? isFormatEnabledForCatalog(
+        matchedFormat,
+        policy.styleFormats,
+        hasRemoteFormats
+      )
+    : false;
+  const defaultStyleCandidate =
+    catalogOverride?.defaults?.visualStyle &&
+    formatList.some((f) => f.id === catalogOverride.defaults?.visualStyle)
+      ? catalogOverride.defaults.visualStyle
+      : policy.defaultStyleFormatId;
+  const nextVisualFormatId = formatEnabled
     ? mappedStyle
-    : policy.defaultStyleFormatId;
+    : defaultStyleCandidate;
 
-  // 5. Estructura de narración y hook/CTA personalizados
   const nextNarrationMode: WizardNarrationMode =
     draft.narrationMode &&
     policy.allowedNarrationModes.includes(draft.narrationMode)
@@ -731,11 +638,11 @@ function sanitizeDraftForPolicy(
       ? String(draft.customOutroCta || "").slice(0, maxHookLen)
       : "";
 
-  // 6. Aspect ratio, duración, resolución y voz
   const nextAspectRatio: WizardAspectRatio =
     policy.allowedAspectRatios.includes(draft.aspectRatio)
       ? draft.aspectRatio
-      : (policy.defaultAspectRatio as WizardAspectRatio);
+      : catalogOverride?.defaults?.aspectRatio ||
+        (policy.defaultAspectRatio as WizardAspectRatio);
 
   const nextDurationSec: AllowedDurationSec =
     policy.allowedDurationsSec.includes(draft.durationSec as AllowedDurationSec)
@@ -745,15 +652,17 @@ function sanitizeDraftForPolicy(
   const nextResolution: ResolutionOption =
     draft.resolution && policy.allowedResolutions.includes(draft.resolution)
       ? draft.resolution
-      : policy.defaultResolution;
+      : catalogOverride?.defaults?.resolution || policy.defaultResolution;
 
-  const matchedVoice = VOICE_OPTIONS.find((v) => v.id === draft.voice);
+  const matchedVoice = voiceList.find((v) => v.id === draft.voice);
   const allowProVoices = policy.allowProVoices;
   const fallbackVoiceId = lang === "es" ? "es_voice_1" : "en_voice_1";
-  const nextVoice =
-    matchedVoice && (matchedVoice.tier === "free" || allowProVoices)
-      ? matchedVoice.id
-      : fallbackVoiceId;
+  const voiceAllowed = matchedVoice
+    ? typeof matchedVoice.availableForPlan === "boolean"
+      ? matchedVoice.availableForPlan
+      : matchedVoice.tier === "free" || allowProVoices
+    : false;
+  const nextVoice = voiceAllowed ? matchedVoice!.id : fallbackVoiceId;
 
   const subtitlesEnabled =
     typeof draft.subtitlesEnabled === "boolean"
@@ -782,7 +691,7 @@ function sanitizeDraftForPolicy(
     ...draft,
     mode: nextMode,
     categoryId: nextCategoryId,
-    presetVariant: validVariantForCategory.id,
+    presetVariant: validVariantForCategory?.id ?? draft.presetVariant,
     presetId: nextPresetId,
     visualFormatId: nextVisualFormatId,
     narrationMode: nextNarrationMode,
@@ -813,6 +722,31 @@ function StudioLiteWorkspaceWizard({
     [normalizedPlan]
   );
 
+  const [remoteCatalog, setRemoteCatalog] = useState<RemoteCatalogState | null>(
+    null
+  );
+
+  const activeCategories: CatalogCategoryDef[] =
+    remoteCatalog?.categories?.length
+      ? dedupeById(remoteCatalog.categories)
+      : PRESET_CATEGORY_ITEMS;
+
+  const activeVariants: CatalogVariantDef[] = remoteCatalog?.variants?.length
+    ? dedupeById(remoteCatalog.variants)
+    : PRESET_VARIANT_ITEMS;
+
+  const activeFormats: VisualFormatItem[] = remoteCatalog?.formats?.length
+    ? dedupeById(remoteCatalog.formats)
+    : [];
+
+  const activeVoices: VoiceOptionItem[] = remoteCatalog?.voices?.length
+    ? dedupeById(remoteCatalog.voices)
+    : [];
+
+  const activePresets: PresetOptionItem[] = remoteCatalog?.presets?.length
+    ? dedupeById(remoteCatalog.presets)
+    : [];
+
   const [wizardState, setWizardState] = useState<PersistedWizardState>(() => {
     const loaded = loadWizardState(initialPrompt);
     return {
@@ -838,13 +772,263 @@ function StudioLiteWorkspaceWizard({
   const [termsModalType, setTermsModalType] = useState<LegalDocType>("terms");
   const [isTermsModalOpen, setIsTermsModalOpen] = useState<boolean>(false);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadBackendCatalog() {
+      try {
+        const params = new URLSearchParams({
+          plan: normalizedPlan,
+          language: lang,
+        });
+        const res = await fetch(
+          `${API_BASE_URL}/api/studio-lite/catalog?${params.toString()}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data?.success || !data?.catalog || cancelled) return;
+
+        const catData = data.catalog;
+
+        const mappedCategories: CatalogCategoryDef[] | undefined =
+          Array.isArray(catData.categories)
+            ? dedupeById(
+                catData.categories.map((c: any) => {
+                  const fallbackCat = PRESET_CATEGORY_ITEMS.find(
+                    (item) => item.id === c.key
+                  );
+                  const subPresetsList: string[] = Array.isArray(c.subPresets)
+                    ? c.subPresets.filter(Boolean)
+                    : [];
+                  const autoDesc =
+                    subPresetsList.length > 0
+                      ? `${c.description || ""} (${subPresetsList.join(", ")})`.trim()
+                      : c.description || "";
+                  return {
+                    id: c.key,
+                    basePreset:
+                      c.basePreset || fallbackCat?.basePreset || "default",
+                    defaultVariantId:
+                      c.defaultVariant || fallbackCat?.defaultVariantId || "",
+                    badge: fallbackCat?.badge || {
+                      en: c.trending ? "Trending" : c.isNew ? "New" : "Catalog",
+                      es: c.trending
+                        ? "Tendencia"
+                        : c.isNew
+                        ? "Nuevo"
+                        : "Catálogo",
+                    },
+                    label: {
+                      en: c.label || fallbackCat?.label.en || c.key,
+                      es: c.label || fallbackCat?.label.es || c.key,
+                    },
+                    description: {
+                      en: autoDesc || fallbackCat?.description.en || "",
+                      es: autoDesc || fallbackCat?.description.es || "",
+                    },
+                    isPaidOnly:
+                      typeof c.isPaidOnly === "boolean"
+                        ? c.isPaidOnly
+                        : fallbackCat?.isPaidOnly,
+                    trending: Boolean(c.trending),
+                    isNew: Boolean(c.isNew),
+                    availableForPlan:
+                      typeof c.availableForPlan === "boolean"
+                        ? c.availableForPlan
+                        : true,
+                    subPresets: subPresetsList,
+                  };
+                })
+              )
+            : undefined;
+
+        const mappedVariants: CatalogVariantDef[] | undefined =
+          Array.isArray(catData.presetVariants)
+            ? dedupeById(
+                catData.presetVariants.map((v: any) => {
+                  const fallbackVar = PRESET_VARIANT_ITEMS.find(
+                    (item) => item.id === v.key
+                  );
+                  const motionDesc = v.motion
+                    ? `${lang === "es" ? "Movimiento" : "Motion"}: ${v.motion}`
+                    : "";
+                  return {
+                    id: v.key,
+                    categoryId: v.category || fallbackVar?.categoryId || "",
+                    basePreset:
+                      v.basePreset || fallbackVar?.basePreset || "default",
+                    suggestedVisualStyle:
+                      v.visualStyle ||
+                      fallbackVar?.suggestedVisualStyle ||
+                      "minimalist_flat",
+                    badge: fallbackVar?.badge || {
+                      en: v.trending ? "Trending" : v.isNew ? "New" : "Variant",
+                      es: v.trending
+                        ? "Tendencia"
+                        : v.isNew
+                        ? "Nuevo"
+                        : "Variante",
+                    },
+                    label: {
+                      en: v.label || fallbackVar?.label.en || v.key,
+                      es: v.label || fallbackVar?.label.es || v.key,
+                    },
+                    description: {
+                      en: motionDesc || fallbackVar?.description.en || "",
+                      es: motionDesc || fallbackVar?.description.es || "",
+                    },
+                    isPaidOnly:
+                      typeof v.isPaidOnly === "boolean"
+                        ? v.isPaidOnly
+                        : v.availableForPlan === false,
+                    trending: Boolean(v.trending),
+                    isNew: Boolean(v.isNew),
+                    availableForPlan:
+                      typeof v.availableForPlan === "boolean"
+                        ? v.availableForPlan
+                        : v.enabled !== false,
+                    motion: v.motion || "",
+                  };
+                })
+              )
+            : undefined;
+
+        const mappedFormats: VisualFormatItem[] | undefined = Array.isArray(
+          catData.visualFormats?.visualStyles
+        )
+          ? dedupeById(
+              catData.visualFormats.visualStyles.map((s: any) => ({
+                id: s.key,
+                badge: {
+                  en: s.trending ? "Trending" : s.isNew ? "New" : "Style",
+                  es: s.trending ? "Tendencia" : s.isNew ? "Nuevo" : "Estilo",
+                },
+                label: {
+                  en: s.label || s.key,
+                  es: s.label || s.key,
+                },
+                description: {
+                  en: "",
+                  es: "",
+                },
+                isPaidOnly:
+                  typeof s.availableForPlan === "boolean"
+                    ? !s.availableForPlan
+                    : undefined,
+                trending: Boolean(s.trending),
+                isNew: Boolean(s.isNew),
+                availableForPlan:
+                  typeof s.availableForPlan === "boolean"
+                    ? s.availableForPlan
+                    : true,
+              }))
+            )
+          : undefined;
+
+        const mappedVoices: VoiceOptionItem[] | undefined = Array.isArray(
+          catData.voices
+        )
+          ? dedupeById(
+              catData.voices.map((vc: any) => ({
+                id: vc.key || vc.id,
+                voiceId: vc.id || "",
+                voiceName: vc.voiceName || vc.name || vc.key,
+                language: (vc.language === "es" ? "es" : "en") as "es" | "en",
+                profile: vc.profile || "flexible_dynamic",
+                tier: (vc.tier === "pro" ? "pro" : "free") as "free" | "pro",
+                label: {
+                  en: `${vc.voiceName} · ${vc.key}`,
+                  es: `${vc.voiceName} · ${vc.key}`,
+                },
+                trending: Boolean(vc.trending),
+                isNew: Boolean(vc.isNew),
+                availableForPlan:
+                  typeof vc.availableForPlan === "boolean"
+                    ? vc.availableForPlan
+                    : true,
+              }))
+            )
+          : undefined;
+
+        const mappedPresets: PresetOptionItem[] | undefined = Array.isArray(
+          catData.presets
+        )
+          ? dedupeById(
+              catData.presets
+                .filter((pr: any) => pr?.enabled !== false)
+                .map((pr: any) => {
+                  const localized = PRESET_LOCALIZED_TEXT[pr.key];
+                  const fallbackToneDesc = pr.scriptDirective?.tone
+                    ? `${pr.scriptDirective.tone}${
+                        pr.scriptDirective.pacing
+                          ? ` (${pr.scriptDirective.pacing})`
+                          : ""
+                      }`
+                    : "";
+                  const resolvedEnLabel =
+                    localized?.label.en ||
+                    (catData.language === "en" && pr.label
+                      ? pr.label
+                      : pr.key);
+                  const resolvedEsLabel =
+                    localized?.label.es || pr.label || pr.key;
+
+                  return {
+                    id: pr.key,
+                    badge: {
+                      en: pr.availableForPlan === false ? "Plan+" : "Catalog",
+                      es: pr.availableForPlan === false ? "Plan+" : "Catálogo",
+                    },
+                    label: {
+                      en: resolvedEnLabel,
+                      es: resolvedEsLabel,
+                    },
+                    description: {
+                      en: localized?.description.en || fallbackToneDesc,
+                      es: localized?.description.es || fallbackToneDesc,
+                    },
+                    isPaidOnly:
+                      typeof pr.availableForPlan === "boolean"
+                        ? !pr.availableForPlan
+                        : undefined,
+                    trending: Boolean(pr.trending),
+                    isNew: Boolean(pr.isNew),
+                    availableForPlan:
+                      typeof pr.availableForPlan === "boolean"
+                        ? pr.availableForPlan
+                        : true,
+                  };
+                })
+            )
+          : undefined;
+
+        setRemoteCatalog({
+          categories: mappedCategories,
+          variants: mappedVariants,
+          formats: mappedFormats,
+          voices: mappedVoices,
+          presets: mappedPresets,
+          defaults: catData.defaults,
+        });
+      } catch {
+        // Mantiene fallback seguro si no hay conexión
+      }
+    }
+
+    void loadBackendCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, [lang, normalizedPlan]);
+
   const updateDraft = useCallback(
     (updater: (prev: DraftWithOptions) => DraftWithOptions) => {
       setWizardState((prev) => {
         const nextDraft = sanitizeDraftForPolicy(
           updater(prev.draft as DraftWithOptions),
           normalizedPlan,
-          lang
+          lang,
+          remoteCatalog
         );
         const nextState: PersistedWizardState = {
           ...prev,
@@ -856,7 +1040,7 @@ function StudioLiteWorkspaceWizard({
       });
       setValidationError("");
     },
-    [lang, normalizedPlan]
+    [lang, normalizedPlan, remoteCatalog]
   );
 
   useEffect(() => {
@@ -864,7 +1048,8 @@ function StudioLiteWorkspaceWizard({
       const sanitized = sanitizeDraftForPolicy(
         prev.draft as DraftWithOptions,
         normalizedPlan,
-        lang
+        lang,
+        remoteCatalog
       );
       const nextState: PersistedWizardState = {
         ...prev,
@@ -874,7 +1059,7 @@ function StudioLiteWorkspaceWizard({
       saveWizardState(nextState);
       return nextState;
     });
-  }, [lang, normalizedPlan]);
+  }, [lang, normalizedPlan, remoteCatalog]);
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim().length > 0) {
@@ -885,68 +1070,97 @@ function StudioLiteWorkspaceWizard({
     }
   }, [initialPrompt, updateDraft]);
 
-  const handleCategorySelect = useCallback(
-    (categoryId: string) => {
-      const catDef = PRESET_CATEGORY_ITEMS.find((c) => c.id === categoryId);
-      updateDraft((prev) => {
-        if (prev.categoryId === categoryId) return prev;
-        const firstVariantForCat =
-          PRESET_VARIANT_ITEMS.find(
-            (v) =>
-              v.id === catDef?.defaultVariantId &&
-              v.categoryId === categoryId &&
-              getOptionAccessState(planPolicy.variants, v.id, v.isPaidOnly)
-                .enabled
-          ) ||
-          PRESET_VARIANT_ITEMS.find(
-            (v) =>
-              v.categoryId === categoryId &&
-              getOptionAccessState(planPolicy.variants, v.id, v.isPaidOnly)
-                .enabled
-          ) ||
-          PRESET_VARIANT_ITEMS.find((v) => v.categoryId === categoryId);
+  const handlePresetSelect = useCallback(
+    (presetId: string) => {
+      const matchedCategory =
+        activeCategories.find((c) => c.basePreset === presetId) ||
+        activeCategories.find((c) => c.id === presetId);
+      const hasRemoteVariants = Boolean(remoteCatalog?.variants?.length);
+      const hasRemoteFormats = Boolean(remoteCatalog?.formats?.length);
 
+      updateDraft((prev) => {
+        const targetCategoryId = matchedCategory?.id || prev.categoryId;
+        const firstVariant =
+          activeVariants.find(
+            (v) =>
+              v.basePreset === presetId &&
+              isVariantEnabledForCatalog(
+                v,
+                planPolicy.variants,
+                hasRemoteVariants
+              )
+          ) ||
+          activeVariants.find(
+            (v) =>
+              v.id === matchedCategory?.defaultVariantId &&
+              isVariantEnabledForCatalog(
+                v,
+                planPolicy.variants,
+                hasRemoteVariants
+              )
+          ) ||
+          activeVariants.find(
+            (v) =>
+              v.categoryId === targetCategoryId &&
+              isVariantEnabledForCatalog(
+                v,
+                planPolicy.variants,
+                hasRemoteVariants
+              )
+          ) ||
+          activeVariants.find((v) => v.basePreset === presetId);
+
+        const suggestedFmt = activeFormats.find(
+          (f) => f.id === firstVariant?.suggestedVisualStyle
+        );
         const nextStyle =
-          firstVariantForCat?.suggestedVisualStyle &&
-          getOptionAccessState(
+          suggestedFmt &&
+          isFormatEnabledForCatalog(
+            suggestedFmt,
             planPolicy.styleFormats,
-            firstVariantForCat.suggestedVisualStyle,
-            VISUAL_FORMATS.find(
-              (f) => f.id === firstVariantForCat.suggestedVisualStyle
-            )?.isPaidOnly
-          ).enabled
-            ? firstVariantForCat.suggestedVisualStyle
+            hasRemoteFormats
+          )
+            ? suggestedFmt.id
             : prev.visualFormatId;
 
         return {
           ...prev,
-          categoryId,
-          presetVariant: firstVariantForCat?.id ?? prev.presetVariant,
-          presetId:
-            firstVariantForCat?.basePreset ??
-            catDef?.basePreset ??
-            prev.presetId,
+          categoryId: firstVariant?.categoryId || targetCategoryId,
+          presetVariant: firstVariant?.id ?? prev.presetVariant,
+          presetId,
           visualFormatId: nextStyle,
         };
       });
     },
-    [planPolicy.styleFormats, planPolicy.variants, updateDraft]
+    [
+      activeCategories,
+      activeFormats,
+      activeVariants,
+      planPolicy.styleFormats,
+      planPolicy.variants,
+      remoteCatalog?.formats?.length,
+      remoteCatalog?.variants?.length,
+      updateDraft,
+    ]
   );
 
   const handleVariantSelect = useCallback(
     (variantId: string) => {
-      const varDef = PRESET_VARIANT_ITEMS.find((v) => v.id === variantId);
+      const varDef = activeVariants.find((v) => v.id === variantId);
       if (!varDef) return;
+      const hasRemoteFormats = Boolean(remoteCatalog?.formats?.length);
 
       updateDraft((prev) => {
+        const suggestedFmt = activeFormats.find(
+          (f) => f.id === varDef.suggestedVisualStyle
+        );
         const suggestedAllowed =
-          varDef.suggestedVisualStyle &&
-          getOptionAccessState(
+          suggestedFmt &&
+          isFormatEnabledForCatalog(
+            suggestedFmt,
             planPolicy.styleFormats,
-            varDef.suggestedVisualStyle,
-            VISUAL_FORMATS.find((f) => f.id === varDef.suggestedVisualStyle)
-              ?.isPaidOnly
-          ).enabled;
+            hasRemoteFormats
+          );
 
         return {
           ...prev,
@@ -959,7 +1173,13 @@ function StudioLiteWorkspaceWizard({
         };
       });
     },
-    [planPolicy.styleFormats, updateDraft]
+    [
+      activeFormats,
+      activeVariants,
+      planPolicy.styleFormats,
+      remoteCatalog?.formats?.length,
+      updateDraft,
+    ]
   );
 
   const startGenerationFlow = useCallback(
@@ -988,9 +1208,9 @@ function StudioLiteWorkspaceWizard({
           : planPolicy.defaultResolution || "720p";
 
       const chosenVoice =
-        VOICE_OPTIONS.find((v) => v.id === draftToRun.voice) ||
-        VOICE_OPTIONS.find((v) => v.language === lang && v.tier === "free") ||
-        VOICE_OPTIONS[0];
+        activeVoices.find((v) => v.id === draftToRun.voice) ||
+        activeVoices.find((v) => v.language === lang && v.tier === "free") ||
+        activeVoices[0];
 
       const subtitlesEnabled =
         typeof draftToRun.subtitlesEnabled === "boolean"
@@ -1058,7 +1278,7 @@ function StudioLiteWorkspaceWizard({
           aspectRatio: draftToRun.aspectRatio,
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
-          voice: chosenVoice.id,
+          voice: chosenVoice?.id || draftToRun.voice,
           subtitlesEnabled,
           subtitleStyle: resolvedSubtitleStyle,
           plan: normalizedPlan,
@@ -1127,11 +1347,11 @@ function StudioLiteWorkspaceWizard({
             subtitleStyle: resolvedSubtitleStyle,
           },
           voiceConfig: {
-            key: chosenVoice.id,
-            voiceKey: chosenVoice.id,
-            voiceId: chosenVoice.voiceId,
-            voiceName: chosenVoice.voiceName,
-            language: chosenVoice.language,
+            key: chosenVoice?.id || draftToRun.voice,
+            voiceKey: chosenVoice?.id || draftToRun.voice,
+            voiceId: chosenVoice?.voiceId || "",
+            voiceName: chosenVoice?.voiceName || draftToRun.voice,
+            language: chosenVoice?.language || lang,
           },
         };
 
@@ -1198,7 +1418,8 @@ function StudioLiteWorkspaceWizard({
               subtitleStyle: "auto",
             } as DraftWithOptions,
             normalizedPlan,
-            lang
+            lang,
+            remoteCatalog
           ),
           pendingGenerateAfterAuth: false,
           updatedAt: Date.now(),
@@ -1222,7 +1443,7 @@ function StudioLiteWorkspaceWizard({
           aspectRatio: draftToRun.aspectRatio,
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
-          voice: chosenVoice.id,
+          voice: chosenVoice?.id || draftToRun.voice,
           subtitlesEnabled,
           subtitleStyle: resolvedSubtitleStyle,
           creditsRemaining: updatedCredits,
@@ -1238,6 +1459,7 @@ function StudioLiteWorkspaceWizard({
       }
     },
     [
+      activeVoices,
       lang,
       normalizedPlan,
       onGenerationCompleted,
@@ -1245,6 +1467,7 @@ function StudioLiteWorkspaceWizard({
       planPolicy.allowedResolutions,
       planPolicy.defaultResolution,
       planPolicy.subtitleMode,
+      remoteCatalog,
       user,
     ]
   );
@@ -1343,35 +1566,35 @@ function StudioLiteWorkspaceWizard({
   };
 
   const selectedCategory =
-    PRESET_CATEGORY_ITEMS.find(
+    activeCategories.find(
       (item) => item.id === wizardState.draft.categoryId
-    ) || PRESET_CATEGORY_ITEMS[0];
+    ) || activeCategories[0];
 
   const selectedVariant =
-    PRESET_VARIANT_ITEMS.find(
+    activeVariants.find(
       (item) => item.id === wizardState.draft.presetVariant
-    ) || PRESET_VARIANT_ITEMS[0];
+    ) || activeVariants[0];
 
   const selectedPreset =
-    PRESET_OPTIONS.find((item) => item.id === wizardState.draft.presetId) ||
-    PRESET_OPTIONS.find((item) => item.id === planPolicy.defaultPresetId) ||
-    PRESET_OPTIONS[0];
+    activePresets.find((item) => item.id === wizardState.draft.presetId) ||
+    activePresets.find((item) => item.id === planPolicy.defaultPresetId) ||
+    activePresets[0];
 
   const selectedFormat =
-    VISUAL_FORMATS.find(
+    activeFormats.find(
       (item) => item.id === wizardState.draft.visualFormatId
     ) ||
-    VISUAL_FORMATS.find(
+    activeFormats.find(
       (item) => item.id === planPolicy.defaultStyleFormatId
     ) ||
-    VISUAL_FORMATS[0];
+    activeFormats[0];
 
   const selectedVoice =
-    VOICE_OPTIONS.find((item) => item.id === wizardState.draft.voice) ||
-    VOICE_OPTIONS.find(
+    activeVoices.find((item) => item.id === wizardState.draft.voice) ||
+    activeVoices.find(
       (item) => item.language === lang && item.tier === "free"
     ) ||
-    VOICE_OPTIONS[0];
+    activeVoices[0];
 
   const draftWithOpts = wizardState.draft as DraftWithOptions;
   const subtitlesEnabled =
@@ -1410,8 +1633,8 @@ function StudioLiteWorkspaceWizard({
                 key={`step1-${resetNonce}`}
                 mode={wizardState.draft.mode}
                 prompt={wizardState.draft.prompt}
-                categoryId={wizardState.draft.categoryId}
-                categories={PRESET_CATEGORY_ITEMS}
+                presets={activePresets}
+                presetId={wizardState.draft.presetId}
                 planTier={normalizedPlan}
                 onModeChange={(mode) =>
                   updateDraft((prev) => ({ ...prev, mode }))
@@ -1419,7 +1642,7 @@ function StudioLiteWorkspaceWizard({
                 onPromptChange={(prompt) =>
                   updateDraft((prev) => ({ ...prev, prompt }))
                 }
-                onSelectCategory={handleCategorySelect}
+                onSelectPreset={handlePresetSelect}
                 onLockedScriptMode={() =>
                   setValidationError(
                     lang === "es"
@@ -1436,8 +1659,8 @@ function StudioLiteWorkspaceWizard({
                 selectedVariantId={wizardState.draft.presetVariant}
                 selectedFormatId={wizardState.draft.visualFormatId}
                 planTier={normalizedPlan}
-                variants={PRESET_VARIANT_ITEMS}
-                formats={VISUAL_FORMATS}
+                variants={activeVariants}
+                formats={activeFormats}
                 onSelectVariant={handleVariantSelect}
                 onSelectFormat={(visualFormatId) =>
                   updateDraft((prev) => ({ ...prev, visualFormatId }))
@@ -1484,6 +1707,7 @@ function StudioLiteWorkspaceWizard({
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}
                 subtitleStyles={SUBTITLE_STYLE_OPTIONS}
+                voices={activeVoices}
                 onVoiceChange={(voice) =>
                   updateDraft((prev) => ({ ...prev, voice }))
                 }
@@ -1508,10 +1732,10 @@ function StudioLiteWorkspaceWizard({
             {currentStep === 5 && (
               <WizardStep5
                 draft={wizardState.draft}
-                categoryLabel={selectedCategory.label[lang]}
-                variantLabel={selectedVariant.label[lang]}
-                presetLabel={selectedPreset.label[lang]}
-                visualFormatLabel={selectedFormat.label[lang]}
+                categoryLabel={selectedCategory?.label[lang] || ""}
+                variantLabel={selectedVariant?.label[lang] || ""}
+                presetLabel={selectedPreset?.label[lang] || ""}
+                visualFormatLabel={selectedFormat?.label[lang] || ""}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}

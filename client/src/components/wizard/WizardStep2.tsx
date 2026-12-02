@@ -10,13 +10,25 @@ import {
 } from './wizardPlanConfig';
 import styles from './WizardStep2.module.css';
 
+export interface CatalogVariantItem extends PresetVariantDefinition {
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
+}
+
+export interface CatalogFormatItem extends VisualFormatItem {
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
+}
+
 interface WizardStep2Props {
   categoryId: string;
   selectedVariantId: string;
   selectedFormatId: string;
   planTier: PlanTier;
-  variants: PresetVariantDefinition[];
-  formats: VisualFormatItem[];
+  variants: CatalogVariantItem[];
+  formats: CatalogFormatItem[];
   onSelectVariant: (variantId: string) => void;
   onSelectFormat: (formatId: string) => void;
 }
@@ -83,12 +95,29 @@ function WizardStep2({
 
         <div className={styles.cardsGrid}>
           {categoryVariants.map((variant) => {
-            const access = getOptionAccessState(
+            const policyAccess = getOptionAccessState(
               policy.variants,
               variant.id,
               variant.isPaidOnly
             );
+            const catalogAvailable =
+              typeof variant.availableForPlan === 'boolean'
+                ? variant.availableForPlan
+                : true;
+            const access = {
+              enabled: policyAccess.enabled && catalogAvailable,
+              locked: policyAccess.locked || !catalogAvailable,
+            };
             const isSelected = selectedVariantId === variant.id;
+            const catalogTag = variant.trending
+              ? isSpanish
+                ? 'Tendencia'
+                : 'Trending'
+              : variant.isNew
+              ? isSpanish
+                ? 'Nuevo'
+                : 'New'
+              : null;
 
             return (
               <button
@@ -111,7 +140,7 @@ function WizardStep2({
                     {variant.label[lang]}
                   </span>
                   <span className={styles.cardBadge}>
-                    {variant.badge[lang]}
+                    {catalogTag || variant.badge[lang]}
                   </span>
                 </div>
                 <p className={styles.cardDesc}>{variant.description[lang]}</p>
@@ -132,12 +161,29 @@ function WizardStep2({
 
         <div className={styles.cardsGrid}>
           {formats.map((fmt) => {
-            const access = getOptionAccessState(
+            const policyAccess = getOptionAccessState(
               policy.styleFormats,
               fmt.id,
               fmt.isPaidOnly
             );
+            const catalogAvailable =
+              typeof fmt.availableForPlan === 'boolean'
+                ? fmt.availableForPlan
+                : true;
+            const access = {
+              enabled: policyAccess.enabled && catalogAvailable,
+              locked: policyAccess.locked || !catalogAvailable,
+            };
             const isSelected = selectedFormatId === fmt.id;
+            const catalogTag = fmt.trending
+              ? isSpanish
+                ? 'Tendencia'
+                : 'Trending'
+              : fmt.isNew
+              ? isSpanish
+                ? 'Nuevo'
+                : 'New'
+              : null;
 
             return (
               <button
@@ -159,7 +205,9 @@ function WizardStep2({
                     {access.locked ? '🔒 ' : ''}
                     {fmt.label[lang]}
                   </span>
-                  <span className={styles.cardBadge}>{fmt.badge[lang]}</span>
+                  <span className={styles.cardBadge}>
+                    {catalogTag || fmt.badge[lang]}
+                  </span>
                 </div>
                 <p className={styles.cardDesc}>{fmt.description[lang]}</p>
               </button>

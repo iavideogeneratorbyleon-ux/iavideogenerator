@@ -11,6 +11,17 @@ import {
 } from './wizardPlanConfig';
 import styles from './WizardStep3.module.css';
 
+export interface CatalogMediaModeOption {
+  id: WizardMediaMode;
+  badge: { en: string; es: string };
+  label: { en: string; es: string };
+  description: { en: string; es: string };
+  requiresPaidPlan?: boolean;
+  trending?: boolean;
+  isNew?: boolean;
+  availableForPlan?: boolean;
+}
+
 interface WizardStep3Props {
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
@@ -19,6 +30,9 @@ interface WizardStep3Props {
   durationSec: number;
   planTier: PlanTier;
   mediaMode?: WizardMediaMode;
+  mediaModeOptions?: CatalogMediaModeOption[];
+  allowedDurationsSec?: AllowedDurationSec[];
+  allowedAspectRatios?: WizardAspectRatio[];
   onNarrationModeChange: (mode: WizardNarrationMode) => void;
   onCustomNarrationHookChange: (hook: string) => void;
   onCustomOutroCtaChange: (cta: string) => void;
@@ -65,13 +79,7 @@ const NARRATION_OPTIONS: Array<{
   },
 ];
 
-export const MEDIA_MODE_OPTIONS: Array<{
-  id: WizardMediaMode;
-  badge: { en: string; es: string };
-  label: { en: string; es: string };
-  description: { en: string; es: string };
-  requiresPaidPlan?: boolean;
-}> = [
+export const MEDIA_MODE_OPTIONS: CatalogMediaModeOption[] = [
   {
     id: 'image_motion',
     badge: { en: 'Image + Motion', es: 'Imagen + Paneo' },
@@ -106,8 +114,12 @@ export const MEDIA_MODE_OPTIONS: Array<{
 
 export const isMediaModeLockedForPlan = (
   modeId: WizardMediaMode,
-  planKey: PlanTier | WizardPlanKey
+  planKey: PlanTier | WizardPlanKey,
+  catalogAvailable?: boolean
 ): boolean => {
+  if (typeof catalogAvailable === 'boolean' && !catalogAvailable) {
+    return true;
+  }
   if (planKey !== 'free_trial') return false;
   return modeId !== 'image_motion';
 };
@@ -123,6 +135,9 @@ function WizardStep3({
   durationSec,
   planTier,
   mediaMode,
+  mediaModeOptions,
+  allowedDurationsSec,
+  allowedAspectRatios,
   onNarrationModeChange,
   onCustomNarrationHookChange,
   onCustomOutroCtaChange,
@@ -134,6 +149,18 @@ function WizardStep3({
   const isSpanish = language === 'es';
   const lang = isSpanish ? 'es' : 'en';
   const policy = getPlanWizardPolicy(planTier);
+
+  const activeMediaModes = mediaModeOptions?.length
+    ? mediaModeOptions
+    : MEDIA_MODE_OPTIONS;
+
+  const effectiveDurations = allowedDurationsSec?.length
+    ? allowedDurationsSec
+    : policy.allowedDurationsSec;
+
+  const effectiveAspectRatios = allowedAspectRatios?.length
+    ? allowedAspectRatios
+    : policy.allowedAspectRatios;
 
   const effectiveMediaMode: WizardMediaMode =
     planTier === 'free_trial'
@@ -259,9 +286,22 @@ function WizardStep3({
         </h3>
 
         <div className={styles.narrationGrid}>
-          {MEDIA_MODE_OPTIONS.map((item) => {
-            const isLocked = isMediaModeLockedForPlan(item.id, planTier);
+          {activeMediaModes.map((item) => {
+            const isLocked = isMediaModeLockedForPlan(
+              item.id,
+              planTier,
+              item.availableForPlan
+            );
             const isSelected = effectiveMediaMode === item.id && !isLocked;
+            const catalogTag = item.trending
+              ? isSpanish
+                ? 'Tendencia'
+                : 'Trending'
+              : item.isNew
+              ? isSpanish
+                ? 'Nuevo'
+                : 'New'
+              : null;
 
             return (
               <button
@@ -282,7 +322,9 @@ function WizardStep3({
                     {isLocked ? '🔒 ' : ''}
                     {item.label[lang]}
                   </span>
-                  <span className={styles.cardBadge}>{item.badge[lang]}</span>
+                  <span className={styles.cardBadge}>
+                    {catalogTag || item.badge[lang]}
+                  </span>
                 </div>
                 <p className={styles.cardDesc}>{item.description[lang]}</p>
               </button>
@@ -298,7 +340,7 @@ function WizardStep3({
           </h3>
           <div className={styles.pillRow}>
             {DURATIONS.map((sec) => {
-              const allowed = policy.allowedDurationsSec.includes(sec);
+              const allowed = effectiveDurations.includes(sec);
               const isSelected = durationSec === sec;
               return (
                 <button
@@ -324,7 +366,7 @@ function WizardStep3({
           </h3>
           <div className={styles.pillRow}>
             {ASPECT_RATIOS.map((ratio) => {
-              const allowed = policy.allowedAspectRatios.includes(ratio);
+              const allowed = effectiveAspectRatios.includes(ratio);
               const isSelected = aspectRatio === ratio;
               return (
                 <button
