@@ -68,7 +68,7 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 30,
     sceneRange: '4 to 5',
     allowedPresets: ['default', 'cinematic', 'educational', 'minimalist'],
-    allowedPresetVariants: 'none',
+    allowedPresetVariants: 'null',
     allowedVisualStyles: ['realistic', 'cartoon_2d', 'minimalist_flat'],
     allowedAspectRatios: ['9:16'],
     defaultAspectRatio: '9:16',
@@ -94,7 +94,7 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 60,
     sceneRange: '6 to 8',
     allowedPresets: 'all',
-    allowedPresetVariants: 'all',
+    allowedPresetVariants: 'null',
     allowedVisualStyles: 'all',
     allowedAspectRatios: ['9:16', '1:1', '16:9'],
     defaultAspectRatio: '9:16',
@@ -120,7 +120,7 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 60,
     sceneRange: '8 to 10',
     allowedPresets: 'all',
-    allowedPresetVariants: 'all',
+    allowedPresetVariants: 'null',
     allowedVisualStyles: 'all',
     allowedAspectRatios: ['9:16', '1:1', '16:9'],
     defaultAspectRatio: '9:16',
@@ -152,7 +152,7 @@ const PLAN_POLICIES = {
     defaultDurationSeconds: 90,
     sceneRange: '8 to 12',
     allowedPresets: 'all',
-    allowedPresetVariants: 'all',
+    allowedPresetVariants: 'null',
     allowedVisualStyles: 'all',
     allowedAspectRatios: ['9:16', '1:1', '16:9'],
     defaultAspectRatio: '9:16',
@@ -1872,23 +1872,6 @@ const PRESET_VARIANTS = {
 };
 
 function resolvePresetVariant(rawVariant) {
-  if (!rawVariant || typeof rawVariant !== 'string') return null;
-  const cleaned = rawVariant
-    .trim()
-    .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  if (!cleaned) return null;
-
-  const variants = PRESET_VARIANTS || {};
-  if (Object.prototype.hasOwnProperty.call(variants, cleaned)) {
-    return variants[cleaned]?.key || cleaned;
-  }
-  const underscored = cleaned.replace(/-/g, '_');
-  if (Object.prototype.hasOwnProperty.call(variants, underscored)) {
-    return variants[underscored]?.key || underscored;
-  }
   return null;
 }
 
@@ -1935,44 +1918,36 @@ const PLAN_PRESET_POLICIES = {
       'travel_and_nature',
       'corporate_and_business'
     ],
-    allowedVariants: [
-      'educational_explainer',
-      'nature_documentary',
-      'corporate_presentation'
-    ],
+   allowedVariants: [],
     defaultCategory: 'educational_and_explanatory',
-    defaultVariantByCategory: {
-      educational_and_explanatory: 'educational_explainer',
-      travel_and_nature: 'nature_documentary',
-      corporate_and_business: 'corporate_presentation'
-    }
+    defaultVariantByCategory: [],
   },
   pay_per_video: {
     planKey: 'pay_per_video',
     allowAllCategories: true,
-    allowAllVariants: true,
+    allowAllVariants: false,
     allowedCategories: ALL_PRESET_CATEGORY_KEYS,
-    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    allowedVariants: [],
     defaultCategory: 'educational_and_explanatory',
-    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+    defaultVariantByCategory: []
   },
   pro: {
     planKey: 'pro',
     allowAllCategories: true,
-    allowAllVariants: true,
+    allowAllVariants: false,
     allowedCategories: ALL_PRESET_CATEGORY_KEYS,
-    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    allowedVariants: [],
     defaultCategory: 'educational_and_explanatory',
-    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+    defaultVariantByCategory: []
   },
   unlimited: {
     planKey: 'unlimited',
     allowAllCategories: true,
-    allowAllVariants: true,
+    allowAllVariants: false,
     allowedCategories: ALL_PRESET_CATEGORY_KEYS,
-    allowedVariants: ALL_PRESET_VARIANT_KEYS,
+    allowedVariants: [],
     defaultCategory: 'educational_and_explanatory',
-    defaultVariantByCategory: DEFAULT_VARIANT_BY_CATEGORY
+    defaultVariantByCategory: []
   }
 };
 
@@ -2567,17 +2542,9 @@ const JOB_SETTINGS_DEFAULTS = {
       'travel_and_nature',
       'corporate_and_business'
     ],
-    allowedVariants: [
-      'educational_explainer',
-      'nature_documentary',
-      'corporate_presentation'
-    ],
+    allowedVariants: [],
     defaultCategory: 'educational_and_explanatory',
-    defaultVariantByCategory: {
-      educational_and_explanatory: 'educational_explainer',
-      travel_and_nature: 'nature_documentary',
-      corporate_and_business: 'corporate_presentation'
-    }
+    defaultVariantByCategory: [],
   }
 };
 
@@ -2801,7 +2768,6 @@ const GLOBALS = {
   LLM_DEFAULTS,
   VOICE_PRESET_OVERRIDES,
   SAFETY_LIMITS,
-  resolvePresetVariant
 };
 
 module.exports = {
@@ -2858,5 +2824,4 @@ module.exports = {
   resolveVoiceModelId,
   modelSupportsAudioTags,
   resolvePresetKey,
-  resolvePresetVariant
 };

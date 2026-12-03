@@ -207,10 +207,7 @@ function buildStudioLiteCatalog({
     language: normalizedLang,
     defaults: {
       preset: planPolicy.allowedPresets?.[0] || 'default',
-      presetVariant:
-        presetPolicy.defaultVariantByCategory?.[
-        presetPolicy.defaultCategory || 'educational_and_explanatory'
-        ] || null,
+      presetVariant: null,
       visualStyle: planPolicy.defaultVisualStyle || 'minimalist_flat',
       mediaMode: planPolicy.defaultMediaMode || 'static_only',
       aspectRatio: planPolicy.defaultAspectRatio || '9:16',
@@ -291,20 +288,7 @@ router.post('/generate-video', async (req, res) => {
       body.meta?.preset
     );
 
-    const resolvedPresetVariant =
-      resolvePresetVariant(
-        body.userInputs?.presetVariant ??
-        body.settings?.presetVariant ??
-        body.videoConfig?.presetVariant ??
-        body.presetVariant ??
-        body.meta?.presetVariant
-      ) ??
-      body.userInputs?.presetVariant ??
-      body.settings?.presetVariant ??
-      body.videoConfig?.presetVariant ??
-      body.presetVariant ??
-      body.meta?.presetVariant ??
-      null;
+    const resolvedPresetVariant = [];
 
     const resolvedVisualStyle =
       body.userInputs?.visualStyle ??

@@ -1,23 +1,27 @@
 //WizardStep1
-import { useState } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import {
   getPlanWizardPolicy,
+  type AllowedDurationSec,
   type PlanTier,
   type WizardInputMode,
 } from "./wizardPlanConfig";
-import type { PresetOptionItem } from "./StudioLiteWorkspaceWizard";
+import { type WizardAspectRatio } from "./wizardStorage";
+import step3Styles from "./WizardStep3.module.css";
 import styles from "./WizardStep1.module.css";
 
 interface WizardStep1Props {
   mode: WizardInputMode;
   prompt: string;
-  presets: PresetOptionItem[];
-  presetId: string;
+  durationSec: number;
+  aspectRatio: WizardAspectRatio;
   planTier: PlanTier;
+  allowedDurationsSec?: AllowedDurationSec[];
+  allowedAspectRatios?: WizardAspectRatio[];
   onModeChange: (mode: WizardInputMode) => void;
   onPromptChange: (prompt: string) => void;
-  onSelectPreset: (presetId: string) => void;
+  onDurationChange: (duration: AllowedDurationSec) => void;
+  onAspectRatioChange: (ratio: WizardAspectRatio) => void;
   onLockedScriptMode?: () => void;
 }
 
@@ -53,47 +57,34 @@ const SAMPLE_IDEAS: Array<{
   },
 ];
 
-function PresetCardImage({
-  presetId,
-  label,
-}: {
-  presetId: string;
-  label: string;
-}) {
-  const [hidden, setHidden] = useState(false);
-  if (hidden) return null;
-
-  return (
-    <img
-      src={`/images/categories/${presetId}.png`}
-      alt={label}
-      loading="lazy"
-      onError={() => setHidden(true)}
-      className={styles.cardImage}
-    />
-  );
-}
+const DURATIONS: AllowedDurationSec[] = [30, 60, 90];
+const ASPECT_RATIOS: WizardAspectRatio[] = ["9:16", "1:1", "16:9"];
 
 function WizardStep1({
   mode,
   prompt,
-  presets,
-  presetId,
+  durationSec,
+  aspectRatio,
   planTier,
+  allowedDurationsSec,
+  allowedAspectRatios,
   onModeChange,
   onPromptChange,
-  onSelectPreset,
+  onDurationChange,
+  onAspectRatioChange,
   onLockedScriptMode,
 }: WizardStep1Props) {
   const { language } = useTranslation();
   const isSpanish = language === "es";
-  const lang = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
 
-  const uniquePresets = presets.filter(
-    (item, idx, arr) =>
-      item?.id && arr.findIndex((p) => p.id === item.id) === idx
-  );
+  const effectiveDurations = allowedDurationsSec?.length
+    ? allowedDurationsSec
+    : policy.allowedDurationsSec;
+
+  const effectiveAspectRatios = allowedAspectRatios?.length
+    ? allowedAspectRatios
+    : policy.allowedAspectRatios;
 
   const handleScriptClick = () => {
     if (!policy.allowCustomScript) {
@@ -109,13 +100,13 @@ function WizardStep1({
         <div>
           <h2 className={styles.stepTitle}>
             {isSpanish
-              ? "1. Idea o Guion y Preset Narrativo"
-              : "1. Idea or Script & Narrative Preset"}
+              ? "1. Idea o Guion, Duración y Encuadre"
+              : "1. Idea or Script, Duration & Aspect Ratio"}
           </h2>
           <p className={styles.stepSubtitle}>
             {isSpanish
-              ? "Escribe tu concepto o guion y elige visualmente el preset."
-              : "Write your concept or script and visually pick the preset."}
+              ? "Define tu idea o guion, la duración del video y su relación de aspecto desde el inicio."
+              : "Set your idea or script, video duration, and aspect ratio right from the start."}
           </p>
         </div>
 
@@ -183,57 +174,57 @@ function WizardStep1({
         </div>
       </div>
 
-      <div className={styles.categorySection}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Preset narrativo" : "Narrative preset"}
-        </h3>
+      <div className={step3Styles.twoCols}>
+        <div className={step3Styles.sectionBlock}>
+          <h3 className={step3Styles.sectionHeading}>
+            {isSpanish ? "Duración del video" : "Video duration"}
+          </h3>
+          <div className={step3Styles.pillRow}>
+            {DURATIONS.map((sec) => {
+              const allowed = effectiveDurations.includes(sec);
+              const isSelected = durationSec === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  disabled={!allowed}
+                  onClick={() => onDurationChange(sec)}
+                  className={`${step3Styles.pillBtn} ${
+                    isSelected ? step3Styles.pillBtnActive : ""
+                  } ${!allowed ? step3Styles.pillBtnLocked : ""}`}
+                >
+                  {!allowed ? "🔒 " : ""}
+                  {sec}s
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-        <div className={styles.categoryGrid}>
-          {uniquePresets.map((preset) => {
-            const catalogAvailable =
-              typeof preset.availableForPlan === "boolean"
-                ? preset.availableForPlan
-                : !preset.isPaidOnly;
-            const isSelected = presetId === preset.id;
-            const catalogTag = preset.trending
-              ? isSpanish
-                ? "Tendencia"
-                : "Trending"
-              : preset.isNew
-              ? isSpanish
-                ? "Nuevo"
-                : "New"
-              : null;
-
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={!catalogAvailable}
-                onClick={() => onSelectPreset(preset.id)}
-                className={`${styles.categoryCard} ${
-                  isSelected ? styles.categoryCardSelected : ""
-                } ${!catalogAvailable ? styles.categoryCardLocked : ""}`}
-              >
-                <PresetCardImage
-                  presetId={preset.id}
-                  label={preset.label[lang]}
-                />
-                <div className={styles.cardTopRow}>
-                  <span className={styles.cardTitle}>
-                    {!catalogAvailable ? "🔒 " : ""}
-                    {preset.label[lang]}
-                  </span>
-                  <span className={styles.cardBadge}>
-                    {catalogTag || preset.badge[lang]}
-                  </span>
-                </div>
-                {preset.description[lang] && (
-                  <p className={styles.cardDesc}>{preset.description[lang]}</p>
-                )}
-              </button>
-            );
-          })}
+        <div className={step3Styles.sectionBlock}>
+          <h3 className={step3Styles.sectionHeading}>
+            {isSpanish ? "Aspect Ratio" : "Aspect Ratio"}
+          </h3>
+          <div className={step3Styles.pillRow}>
+            {ASPECT_RATIOS.map((ratio) => {
+              const allowed = effectiveAspectRatios.includes(ratio);
+              const isSelected = aspectRatio === ratio;
+              return (
+                <button
+                  key={ratio}
+                  type="button"
+                  disabled={!allowed}
+                  onClick={() => onAspectRatioChange(ratio)}
+                  className={`${step3Styles.pillBtn} ${
+                    isSelected ? step3Styles.pillBtnActive : ""
+                  } ${!allowed ? step3Styles.pillBtnLocked : ""}`}
+                >
+                  {!allowed ? "🔒 " : ""}
+                  {ratio}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

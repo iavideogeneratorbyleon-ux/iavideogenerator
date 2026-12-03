@@ -301,7 +301,10 @@ export const SUBTITLE_STYLE_OPTIONS: SubtitleStyleOptionItem[] = [
   {
     id: "minimalist_editorial",
     fontFamily: "Inter",
-    label: { en: "Minimalist Editorial (Inter)", es: "Editorial Minimalista (Inter)" },
+    label: {
+      en: "Minimalist Editorial (Inter)",
+      es: "Editorial Minimalista (Inter)",
+    },
     description: {
       en: "Subtle, refined editorial captions with wider line spacing.",
       es: "Subtítulos sobrios y editoriales con mayor interlineado.",
@@ -417,7 +420,7 @@ interface RemoteCatalogState {
   presets?: PresetOptionItem[];
   defaults?: {
     preset?: string;
-    presetVariant?: string;
+    presetVariant?: string | null;
     visualStyle?: string;
     mediaMode?: string;
     aspectRatio?: WizardAspectRatio;
@@ -479,20 +482,6 @@ function isCategoryEnabledForCatalog(
   return isPolicyListAllowed(policyCategories, cat.id);
 }
 
-function isVariantEnabledForCatalog(
-  variant: CatalogVariantDef,
-  policyVariants: unknown,
-  hasRemoteVariants: boolean
-): boolean {
-  if (typeof variant.availableForPlan === "boolean") {
-    return variant.availableForPlan;
-  }
-  if (hasRemoteVariants) {
-    return !variant.isPaidOnly;
-  }
-  return isPolicyListAllowed(policyVariants, variant.id);
-}
-
 function isFormatEnabledForCatalog(
   fmt: VisualFormatItem,
   policyFormats: unknown,
@@ -515,15 +504,11 @@ function sanitizeDraftForPolicy(
 ): DraftWithOptions {
   const policy = getPlanWizardPolicy(planTier);
   const hasRemoteCategories = Boolean(catalogOverride?.categories?.length);
-  const hasRemoteVariants = Boolean(catalogOverride?.variants?.length);
   const hasRemoteFormats = Boolean(catalogOverride?.formats?.length);
 
   const categoryList: CatalogCategoryDef[] = hasRemoteCategories
     ? dedupeById(catalogOverride!.categories!)
     : PRESET_CATEGORY_ITEMS;
-  const variantList: CatalogVariantDef[] = hasRemoteVariants
-    ? dedupeById(catalogOverride!.variants!)
-    : PRESET_VARIANT_ITEMS;
   const formatList: VisualFormatItem[] = hasRemoteFormats
     ? dedupeById(catalogOverride!.formats!)
     : [];
@@ -560,34 +545,8 @@ function sanitizeDraftForPolicy(
   const activeCategoryDef =
     categoryList.find((c) => c.id === nextCategoryId) || defaultCatCandidate;
 
-  const matchedVariant = variantList.find((v) => v.id === draft.presetVariant);
-  const variantEnabled = matchedVariant
-    ? isVariantEnabledForCatalog(
-        matchedVariant,
-        policy.variants,
-        hasRemoteVariants
-      )
-    : false;
-
-  const validVariantForCategory =
-    variantEnabled && matchedVariant!.categoryId === nextCategoryId
-      ? matchedVariant!
-      : variantList.find(
-          (v) =>
-            v.id === activeCategoryDef?.defaultVariantId &&
-            isVariantEnabledForCatalog(v, policy.variants, hasRemoteVariants)
-        ) ||
-        variantList.find(
-          (v) =>
-            v.categoryId === nextCategoryId &&
-            isVariantEnabledForCatalog(v, policy.variants, hasRemoteVariants)
-        ) ||
-        variantList.find((v) => v.categoryId === nextCategoryId) ||
-        variantList[0];
-
   const rawPresetCandidate =
     draft.presetId ||
-    validVariantForCategory?.basePreset ||
     activeCategoryDef?.basePreset ||
     catalogOverride?.defaults?.preset ||
     "default";
@@ -691,7 +650,7 @@ function sanitizeDraftForPolicy(
     ...draft,
     mode: nextMode,
     categoryId: nextCategoryId,
-    presetVariant: validVariantForCategory?.id ?? draft.presetVariant,
+    presetVariant: null,
     presetId: nextPresetId,
     visualFormatId: nextVisualFormatId,
     narrationMode: nextNarrationMode,
@@ -726,14 +685,12 @@ function StudioLiteWorkspaceWizard({
     null
   );
 
-  const activeCategories: CatalogCategoryDef[] =
-    remoteCatalog?.categories?.length
-      ? dedupeById(remoteCatalog.categories)
-      : PRESET_CATEGORY_ITEMS;
+  const activeCategories: CatalogCategoryDef[] = remoteCatalog?.categories
+    ?.length
+    ? dedupeById(remoteCatalog.categories)
+    : PRESET_CATEGORY_ITEMS;
 
-  const activeVariants: CatalogVariantDef[] = remoteCatalog?.variants?.length
-    ? dedupeById(remoteCatalog.variants)
-    : PRESET_VARIANT_ITEMS;
+  const activeVariants: CatalogVariantDef[] = PRESET_VARIANT_ITEMS;
 
   const activeFormats: VisualFormatItem[] = remoteCatalog?.formats?.length
     ? dedupeById(remoteCatalog.formats)
@@ -802,14 +759,15 @@ function StudioLiteWorkspaceWizard({
                     : [];
                   const autoDesc =
                     subPresetsList.length > 0
-                      ? `${c.description || ""} (${subPresetsList.join(", ")})`.trim()
+                      ? `${c.description || ""} (${subPresetsList.join(
+                          ", "
+                        )})`.trim()
                       : c.description || "";
                   return {
                     id: c.key,
                     basePreset:
                       c.basePreset || fallbackCat?.basePreset || "default",
-                    defaultVariantId:
-                      c.defaultVariant || fallbackCat?.defaultVariantId || "",
+                    defaultVariantId: "",
                     badge: fallbackCat?.badge || {
                       en: c.trending ? "Trending" : c.isNew ? "New" : "Catalog",
                       es: c.trending
@@ -837,57 +795,6 @@ function StudioLiteWorkspaceWizard({
                         ? c.availableForPlan
                         : true,
                     subPresets: subPresetsList,
-                  };
-                })
-              )
-            : undefined;
-
-        const mappedVariants: CatalogVariantDef[] | undefined =
-          Array.isArray(catData.presetVariants)
-            ? dedupeById(
-                catData.presetVariants.map((v: any) => {
-                  const fallbackVar = PRESET_VARIANT_ITEMS.find(
-                    (item) => item.id === v.key
-                  );
-                  const motionDesc = v.motion
-                    ? `${lang === "es" ? "Movimiento" : "Motion"}: ${v.motion}`
-                    : "";
-                  return {
-                    id: v.key,
-                    categoryId: v.category || fallbackVar?.categoryId || "",
-                    basePreset:
-                      v.basePreset || fallbackVar?.basePreset || "default",
-                    suggestedVisualStyle:
-                      v.visualStyle ||
-                      fallbackVar?.suggestedVisualStyle ||
-                      "minimalist_flat",
-                    badge: fallbackVar?.badge || {
-                      en: v.trending ? "Trending" : v.isNew ? "New" : "Variant",
-                      es: v.trending
-                        ? "Tendencia"
-                        : v.isNew
-                        ? "Nuevo"
-                        : "Variante",
-                    },
-                    label: {
-                      en: v.label || fallbackVar?.label.en || v.key,
-                      es: v.label || fallbackVar?.label.es || v.key,
-                    },
-                    description: {
-                      en: motionDesc || fallbackVar?.description.en || "",
-                      es: motionDesc || fallbackVar?.description.es || "",
-                    },
-                    isPaidOnly:
-                      typeof v.isPaidOnly === "boolean"
-                        ? v.isPaidOnly
-                        : v.availableForPlan === false,
-                    trending: Boolean(v.trending),
-                    isNew: Boolean(v.isNew),
-                    availableForPlan:
-                      typeof v.availableForPlan === "boolean"
-                        ? v.availableForPlan
-                        : v.enabled !== false,
-                    motion: v.motion || "",
                   };
                 })
               )
@@ -967,9 +874,7 @@ function StudioLiteWorkspaceWizard({
                     : "";
                   const resolvedEnLabel =
                     localized?.label.en ||
-                    (catData.language === "en" && pr.label
-                      ? pr.label
-                      : pr.key);
+                    (catData.language === "en" && pr.label ? pr.label : pr.key);
                   const resolvedEsLabel =
                     localized?.label.es || pr.label || pr.key;
 
@@ -1004,11 +909,13 @@ function StudioLiteWorkspaceWizard({
 
         setRemoteCatalog({
           categories: mappedCategories,
-          variants: mappedVariants,
+          variants: [],
           formats: mappedFormats,
           voices: mappedVoices,
           presets: mappedPresets,
-          defaults: catData.defaults,
+          defaults: catData.defaults
+            ? { ...catData.defaults, presetVariant: null }
+            : undefined,
         });
       } catch {
         // Mantiene fallback seguro si no hay conexión
@@ -1075,58 +982,27 @@ function StudioLiteWorkspaceWizard({
       const matchedCategory =
         activeCategories.find((c) => c.basePreset === presetId) ||
         activeCategories.find((c) => c.id === presetId);
-      const hasRemoteVariants = Boolean(remoteCatalog?.variants?.length);
       const hasRemoteFormats = Boolean(remoteCatalog?.formats?.length);
 
       updateDraft((prev) => {
         const targetCategoryId = matchedCategory?.id || prev.categoryId;
-        const firstVariant =
-          activeVariants.find(
-            (v) =>
-              v.basePreset === presetId &&
-              isVariantEnabledForCatalog(
-                v,
-                planPolicy.variants,
-                hasRemoteVariants
-              )
-          ) ||
-          activeVariants.find(
-            (v) =>
-              v.id === matchedCategory?.defaultVariantId &&
-              isVariantEnabledForCatalog(
-                v,
-                planPolicy.variants,
-                hasRemoteVariants
-              )
-          ) ||
-          activeVariants.find(
-            (v) =>
-              v.categoryId === targetCategoryId &&
-              isVariantEnabledForCatalog(
-                v,
-                planPolicy.variants,
-                hasRemoteVariants
-              )
-          ) ||
-          activeVariants.find((v) => v.basePreset === presetId);
-
-        const suggestedFmt = activeFormats.find(
-          (f) => f.id === firstVariant?.suggestedVisualStyle
-        );
+        const defaultFmt =
+          activeFormats.find((f) => f.id === planPolicy.defaultStyleFormatId) ||
+          activeFormats[0];
         const nextStyle =
-          suggestedFmt &&
+          defaultFmt &&
           isFormatEnabledForCatalog(
-            suggestedFmt,
+            defaultFmt,
             planPolicy.styleFormats,
             hasRemoteFormats
           )
-            ? suggestedFmt.id
+            ? defaultFmt.id
             : prev.visualFormatId;
 
         return {
           ...prev,
-          categoryId: firstVariant?.categoryId || targetCategoryId,
-          presetVariant: firstVariant?.id ?? prev.presetVariant,
+          categoryId: targetCategoryId,
+          presetVariant: null,
           presetId,
           visualFormatId: nextStyle,
         };
@@ -1135,47 +1011,7 @@ function StudioLiteWorkspaceWizard({
     [
       activeCategories,
       activeFormats,
-      activeVariants,
-      planPolicy.styleFormats,
-      planPolicy.variants,
-      remoteCatalog?.formats?.length,
-      remoteCatalog?.variants?.length,
-      updateDraft,
-    ]
-  );
-
-  const handleVariantSelect = useCallback(
-    (variantId: string) => {
-      const varDef = activeVariants.find((v) => v.id === variantId);
-      if (!varDef) return;
-      const hasRemoteFormats = Boolean(remoteCatalog?.formats?.length);
-
-      updateDraft((prev) => {
-        const suggestedFmt = activeFormats.find(
-          (f) => f.id === varDef.suggestedVisualStyle
-        );
-        const suggestedAllowed =
-          suggestedFmt &&
-          isFormatEnabledForCatalog(
-            suggestedFmt,
-            planPolicy.styleFormats,
-            hasRemoteFormats
-          );
-
-        return {
-          ...prev,
-          categoryId: varDef.categoryId,
-          presetVariant: varDef.id,
-          presetId: varDef.basePreset,
-          visualFormatId: suggestedAllowed
-            ? varDef.suggestedVisualStyle
-            : prev.visualFormatId,
-        };
-      });
-    },
-    [
-      activeFormats,
-      activeVariants,
+      planPolicy.defaultStyleFormatId,
       planPolicy.styleFormats,
       remoteCatalog?.formats?.length,
       updateDraft,
@@ -1267,7 +1103,7 @@ function StudioLiteWorkspaceWizard({
           mode: draftToRun.mode,
           category: draftToRun.categoryId,
           preset: draftToRun.presetId,
-          presetVariant: draftToRun.presetVariant,
+          presetVariant: null,
           visualStyle: draftToRun.visualFormatId,
           styleFormat: draftToRun.visualFormatId,
           narrationMode: resolvedNarrationMode,
@@ -1293,7 +1129,7 @@ function StudioLiteWorkspaceWizard({
             product: "studio_lite",
             category: draftToRun.categoryId,
             preset: draftToRun.presetId,
-            presetVariant: draftToRun.presetVariant,
+            presetVariant: null,
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
             customOutroCta: trimmedCustomOutroCta,
@@ -1315,7 +1151,7 @@ function StudioLiteWorkspaceWizard({
             mode: draftToRun.mode,
             category: draftToRun.categoryId,
             preset: draftToRun.presetId,
-            presetVariant: draftToRun.presetVariant,
+            presetVariant: null,
             visualStyle: draftToRun.visualFormatId,
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
@@ -1325,7 +1161,7 @@ function StudioLiteWorkspaceWizard({
           videoConfig: {
             category: draftToRun.categoryId,
             preset: draftToRun.presetId,
-            presetVariant: draftToRun.presetVariant,
+            presetVariant: null,
             visualStyle: draftToRun.visualFormatId,
             styleFormat: draftToRun.visualFormatId,
             narrationMode: resolvedNarrationMode,
@@ -1414,6 +1250,7 @@ function StudioLiteWorkspaceWizard({
               ...freshInitial.draft,
               currentStep: 1,
               prompt: "",
+              presetVariant: null,
               subtitlesEnabled: true,
               subtitleStyle: "auto",
             } as DraftWithOptions,
@@ -1566,14 +1403,10 @@ function StudioLiteWorkspaceWizard({
   };
 
   const selectedCategory =
-    activeCategories.find(
-      (item) => item.id === wizardState.draft.categoryId
-    ) || activeCategories[0];
+    activeCategories.find((item) => item.id === wizardState.draft.categoryId) ||
+    activeCategories[0];
 
-  const selectedVariant =
-    activeVariants.find(
-      (item) => item.id === wizardState.draft.presetVariant
-    ) || activeVariants[0];
+  const selectedVariant = activeVariants[0];
 
   const selectedPreset =
     activePresets.find((item) => item.id === wizardState.draft.presetId) ||
@@ -1584,9 +1417,7 @@ function StudioLiteWorkspaceWizard({
     activeFormats.find(
       (item) => item.id === wizardState.draft.visualFormatId
     ) ||
-    activeFormats.find(
-      (item) => item.id === planPolicy.defaultStyleFormatId
-    ) ||
+    activeFormats.find((item) => item.id === planPolicy.defaultStyleFormatId) ||
     activeFormats[0];
 
   const selectedVoice =
@@ -1633,8 +1464,8 @@ function StudioLiteWorkspaceWizard({
                 key={`step1-${resetNonce}`}
                 mode={wizardState.draft.mode}
                 prompt={wizardState.draft.prompt}
-                presets={activePresets}
-                presetId={wizardState.draft.presetId}
+                durationSec={wizardState.draft.durationSec}
+                aspectRatio={wizardState.draft.aspectRatio}
                 planTier={normalizedPlan}
                 onModeChange={(mode) =>
                   updateDraft((prev) => ({ ...prev, mode }))
@@ -1642,7 +1473,12 @@ function StudioLiteWorkspaceWizard({
                 onPromptChange={(prompt) =>
                   updateDraft((prev) => ({ ...prev, prompt }))
                 }
-                onSelectPreset={handlePresetSelect}
+                onDurationChange={(durationSec) =>
+                  updateDraft((prev) => ({ ...prev, durationSec }))
+                }
+                onAspectRatioChange={(aspectRatio) =>
+                  updateDraft((prev) => ({ ...prev, aspectRatio }))
+                }
                 onLockedScriptMode={() =>
                   setValidationError(
                     lang === "es"
@@ -1655,13 +1491,12 @@ function StudioLiteWorkspaceWizard({
 
             {currentStep === 2 && (
               <WizardStep2
-                categoryId={wizardState.draft.categoryId}
-                selectedVariantId={wizardState.draft.presetVariant}
+                presets={activePresets}
+                presetId={wizardState.draft.presetId}
                 selectedFormatId={wizardState.draft.visualFormatId}
                 planTier={normalizedPlan}
-                variants={activeVariants}
                 formats={activeFormats}
-                onSelectVariant={handleVariantSelect}
+                onSelectPreset={handlePresetSelect}
                 onSelectFormat={(visualFormatId) =>
                   updateDraft((prev) => ({ ...prev, visualFormatId }))
                 }
@@ -1670,46 +1505,14 @@ function StudioLiteWorkspaceWizard({
 
             {currentStep === 3 && (
               <WizardStep3
-                narrationMode={wizardState.draft.narrationMode}
-                customNarrationHook={wizardState.draft.customNarrationHook}
-                customOutroCta={wizardState.draft.customOutroCta}
-                aspectRatio={wizardState.draft.aspectRatio}
-                durationSec={wizardState.draft.durationSec}
                 planTier={normalizedPlan}
-                onNarrationModeChange={(narrationMode) =>
-                  updateDraft((prev) => ({ ...prev, narrationMode }))
-                }
-                onCustomNarrationHookChange={(customNarrationHook) =>
-                  updateDraft((prev) => ({ ...prev, customNarrationHook }))
-                }
-                onCustomOutroCtaChange={(customOutroCta) =>
-                  updateDraft((prev) => ({ ...prev, customOutroCta }))
-                }
-                onAspectRatioChange={(aspectRatio) =>
-                  updateDraft((prev) => ({ ...prev, aspectRatio }))
-                }
-                onDurationChange={(durationSec) =>
-                  updateDraft((prev) => ({ ...prev, durationSec }))
-                }
                 mediaMode={wizardState.draft.mediaMode || "motion"}
-                onMediaModeChange={(mediaMode) =>
-                  updateDraft((prev) => ({ ...prev, mediaMode }))
-                }
-              />
-            )}
-
-            {currentStep === 4 && (
-              <WizardStep4
-                voice={wizardState.draft.voice}
-                planTier={normalizedPlan}
-                promptText={wizardState.draft.prompt}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}
                 subtitleStyles={SUBTITLE_STYLE_OPTIONS}
-                voices={activeVoices}
-                onVoiceChange={(voice) =>
-                  updateDraft((prev) => ({ ...prev, voice }))
+                onMediaModeChange={(mediaMode) =>
+                  updateDraft((prev) => ({ ...prev, mediaMode }))
                 }
                 onSubtitlesEnabledChange={(enabled) =>
                   updateDraft((prev) => ({
@@ -1725,6 +1528,31 @@ function StudioLiteWorkspaceWizard({
                     ...prev,
                     subtitleStyle: canChooseSubtitleStyle ? styleId : "auto",
                   }))
+                }
+              />
+            )}
+
+            {currentStep === 4 && (
+              <WizardStep4
+                voice={wizardState.draft.voice}
+                narrationMode={wizardState.draft.narrationMode}
+                customNarrationHook={wizardState.draft.customNarrationHook}
+                customOutroCta={wizardState.draft.customOutroCta}
+                presetId={wizardState.draft.presetId}
+                planTier={normalizedPlan}
+                promptText={wizardState.draft.prompt}
+                voices={activeVoices}
+                onVoiceChange={(voice) =>
+                  updateDraft((prev) => ({ ...prev, voice }))
+                }
+                onNarrationModeChange={(narrationMode) =>
+                  updateDraft((prev) => ({ ...prev, narrationMode }))
+                }
+                onCustomNarrationHookChange={(customNarrationHook) =>
+                  updateDraft((prev) => ({ ...prev, customNarrationHook }))
+                }
+                onCustomOutroCtaChange={(customOutroCta) =>
+                  updateDraft((prev) => ({ ...prev, customOutroCta }))
                 }
               />
             )}

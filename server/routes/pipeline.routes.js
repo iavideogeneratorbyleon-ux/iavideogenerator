@@ -16,12 +16,20 @@ router.post('/generate-video-project', async (req, res) => {
     const masterPayload = {
       ...body,
       product: body.product || body.meta?.product || 'studio_lite',
+      presetVariant:
+        (body.product || body.meta?.product || 'studio_lite') === 'studio_lite'
+          ? null
+          : body.presetVariant ?? null,
       meta: {
         ...(body.meta || {}),
         jobId,
-        product: body.product || body.meta?.product || 'studio_lite'
+        product: body.product || body.meta?.product || 'studio_lite',
+        presetVariant:
+          (body.product || body.meta?.product || 'studio_lite') === 'studio_lite'
+            ? null
+            : body.meta?.presetVariant ?? body.presetVariant ?? null
       }
-    };
+    };    
 
     const result = await runCompletePipeline(masterPayload);
     const usageSummary =

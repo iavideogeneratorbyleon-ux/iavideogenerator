@@ -52,29 +52,6 @@ const DEFAULT_NARRATION = NARRATION_DEFAULTS || {
 };
 
 function normalizeVariantKeySafe(rawVariant) {
-  if (!rawVariant) return null;
-  if (typeof resolvePresetVariant === 'function') {
-    const resolved = resolvePresetVariant(rawVariant);
-    if (resolved && PRESET_VARIANTS?.[resolved]) {
-      return resolved;
-    }
-  }
-  if (typeof rawVariant !== 'string') return null;
-  const cleaned = rawVariant
-    .trim()
-    .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  if (!cleaned) return null;
-  const variants = PRESET_VARIANTS || {};
-  if (Object.prototype.hasOwnProperty.call(variants, cleaned)) {
-    return variants[cleaned]?.key || cleaned;
-  }
-  const underscored = cleaned.replace(/-/g, '_');
-  if (Object.prototype.hasOwnProperty.call(variants, underscored)) {
-    return variants[underscored]?.key || underscored;
-  }
   return null;
 }
 

@@ -133,7 +133,7 @@ function WizardStep5({
         <div className={styles.summaryCard}>
           <div className={styles.summaryTopRow}>
             <span className={styles.summaryLabel}>
-              {isSpanish ? 'Categoría y Preset' : 'Category & Preset'}
+              {isSpanish ? 'Duración y Aspect Ratio' : 'Duration & Aspect Ratio'}
             </span>
             <button
               type="button"
@@ -144,14 +144,15 @@ function WizardStep5({
             </button>
           </div>
           <span className={styles.summaryValue}>
-            {categoryLabel} ({presetLabel})
+            {draft.durationSec}s · {draft.aspectRatio} ·{' '}
+            {policy.defaultResolution}
           </span>
         </div>
 
         <div className={styles.summaryCard}>
           <div className={styles.summaryTopRow}>
             <span className={styles.summaryLabel}>
-              {isSpanish ? 'Variante y Formato Visual' : 'Variant & Visual Format'}
+              {isSpanish ? 'Preset y Formato Visual' : 'Preset & Visual Format'}
             </span>
             <button
               type="button"
@@ -162,30 +163,15 @@ function WizardStep5({
             </button>
           </div>
           <span className={styles.summaryValue}>
-            {variantLabel} · {visualFormatLabel}
+            {presetLabel || categoryLabel} · {visualFormatLabel}
+            {variantLabel ? ` · ${variantLabel}` : ''}
           </span>
         </div>
 
         <div className={styles.summaryCard}>
           <div className={styles.summaryTopRow}>
             <span className={styles.summaryLabel}>
-              {isSpanish ? 'Narración' : 'Narration'}
-            </span>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(3)}
-              className={styles.editLinkBtn}
-            >
-              {isSpanish ? 'Editar' : 'Edit'}
-            </button>
-          </div>
-          <span className={styles.summaryValue}>{narrationSummary}</span>
-        </div>
-
-        <div className={styles.summaryCard}>
-          <div className={styles.summaryTopRow}>
-            <span className={styles.summaryLabel}>
-              {isSpanish ? 'Modo Visual, Formato y Duración' : 'Visual Mode, Ratio & Duration'}
+              {isSpanish ? 'Modo Visual y Subtítulos' : 'Visual Mode & Subtitles'}
             </span>
             <button
               type="button"
@@ -196,15 +182,14 @@ function WizardStep5({
             </button>
           </div>
           <span className={styles.summaryValue}>
-            {mediaModeSummary} · {draft.aspectRatio} · {draft.durationSec}s ·{' '}
-            {policy.defaultResolution}
+            {mediaModeSummary} · {subtitlesSummary}
           </span>
         </div>
 
         <div className={styles.summaryCard}>
           <div className={styles.summaryTopRow}>
             <span className={styles.summaryLabel}>
-              {isSpanish ? 'Voz' : 'Voice'}
+              {isSpanish ? 'Voz y Estructura' : 'Voice & Structure'}
             </span>
             <button
               type="button"
@@ -214,23 +199,9 @@ function WizardStep5({
               {isSpanish ? 'Editar' : 'Edit'}
             </button>
           </div>
-          <span className={styles.summaryValue}>{draft.voice}</span>
-        </div>
-
-        <div className={styles.summaryCard}>
-          <div className={styles.summaryTopRow}>
-            <span className={styles.summaryLabel}>
-              {isSpanish ? 'Subtítulos' : 'Subtitles'}
-            </span>
-            <button
-              type="button"
-              onClick={() => onJumpToStep(4)}
-              className={styles.editLinkBtn}
-            >
-              {isSpanish ? 'Editar' : 'Edit'}
-            </button>
-          </div>
-          <span className={styles.summaryValue}>{subtitlesSummary}</span>
+          <span className={styles.summaryValue}>
+            {draft.voice} · {narrationSummary}
+          </span>
         </div>
       </div>
 

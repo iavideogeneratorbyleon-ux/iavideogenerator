@@ -22,7 +22,7 @@ export interface StudioLiteDraft {
   mode: WizardInputMode;
   prompt: string;
   categoryId: string;
-  presetVariant: string;
+  presetVariant: string | null;
   presetId: string;
   visualFormatId: string;
   narrationMode: WizardNarrationMode;
@@ -49,7 +49,7 @@ export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   mode: 'idea',
   prompt: '',
   categoryId: 'educational_and_explanatory',
-  presetVariant: 'educational_explainer',
+  presetVariant: null,
   presetId: 'educational',
   visualFormatId: 'minimalist_flat',
   narrationMode: 'hook_and_cta',
@@ -121,6 +121,7 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
     const mergedDraft: StudioLiteDraft = {
       ...DEFAULT_WIZARD_DRAFT,
       ...(parsed.draft ?? {}),
+      presetVariant: null,
       mode: normalizeDraftMode(parsed.draft?.mode),
       narrationMode: normalizeNarrationMode(parsed.draft?.narrationMode),
       mediaMode: normalizeMediaMode(parsed.draft?.mediaMode),
@@ -156,6 +157,7 @@ export function saveWizardState(state: PersistedWizardState): void {
       ...state,
       draft: {
         ...state.draft,
+        presetVariant: null,
         mode: normalizeDraftMode(state.draft.mode),
         narrationMode: normalizeNarrationMode(state.draft.narrationMode),
         mediaMode: normalizeMediaMode(state.draft.mediaMode),
