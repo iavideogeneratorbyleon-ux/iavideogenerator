@@ -1,7 +1,12 @@
 .stepStack {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1.1rem;
+}
+
+.stepHeader {
+  display: flex;
+  flex-direction: column;
 }
 
 .stepTitle {
@@ -12,15 +17,22 @@
 }
 
 .stepSubtitle {
-  margin: 0.2rem 0 0;
-  font-size: 0.84rem;
+  margin: 0.18rem 0 0;
+  font-size: 0.82rem;
   color: var(--text-secondary, #94a3b8);
 }
 
 .sectionBlock {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.55rem;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .sectionHeading {
@@ -30,23 +42,53 @@
   color: var(--text-primary, #f8fafc);
 }
 
-.cardImage {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 0.65rem;
-  display: block;
+.sectionSelection {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--brand-primary, #f97316);
 }
 
-
-.cardsGrid {
+/* Narrative presets: compact cards without images */
+.presetsGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+  gap: 0.55rem;
+}
+
+.presetCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background-color: var(--bg-card, #111827);
+  padding: 0.62rem 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease,
+    box-shadow 150ms ease, transform 150ms ease;
+}
+
+.presetCard:hover:not(:disabled) {
+  border-color: color-mix(
+    in srgb,
+    var(--brand-primary, #f97316) 55%,
+    transparent
+  );
+  transform: translateY(-1px);
+}
+
+/* Visual formats: image + metadata cards */
+.formatsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
   gap: 0.65rem;
 }
 
-.optionCard {
+.formatCard {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -54,14 +96,14 @@
   border-radius: 0.85rem;
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
   background-color: var(--bg-card, #111827);
-  padding: 0.78rem 0.88rem;
+  padding: 0.65rem 0.75rem;
   text-align: left;
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease,
     box-shadow 150ms ease, transform 150ms ease;
 }
 
-.optionCard:hover:not(:disabled) {
+.formatCard:hover:not(:disabled) {
   border-color: color-mix(
     in srgb,
     var(--brand-primary, #f97316) 55%,
@@ -87,18 +129,28 @@
   cursor: not-allowed;
 }
 
+.cardImage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0.55rem;
+  display: block;
+}
+
 .cardTopRow {
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 .cardTitle {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--text-primary, #f8fafc);
+  line-height: 1.25;
 }
 
 .cardBadge {
@@ -109,12 +161,13 @@
     var(--bg-page, #0b0f19) 65%,
     var(--bg-card, #111827)
   );
-  padding: 0.14rem 0.48rem;
+  padding: 0.1rem 0.42rem;
   font-family: var(--font-mono, monospace);
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   font-weight: 700;
   color: var(--text-secondary, #94a3b8);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .optionCardSelected .cardBadge {
@@ -122,22 +175,88 @@
   color: var(--brand-primary, #f97316);
 }
 
-.cardDesc {
+.presetDesc,
+.formatDesc {
   margin: 0;
-  font-size: 0.75rem;
-  line-height: 1.42;
+  font-size: 0.73rem;
+  line-height: 1.35;
   color: var(--text-secondary, #94a3b8);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
-.cardMetaTag {
-  margin-top: 0.1rem;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.68rem;
-  color: var(--text-muted, #94a3b8);
-}
-
+/* Mobile portrait & compact screens: dense multi-column cards to reduce vertical scroll */
 @media (max-width: 640px) {
-  .cardsGrid {
-    grid-template-columns: 1fr;
+  .stepStack {
+    gap: 0.75rem;
+  }
+
+  .stepTitle {
+    font-size: 0.96rem;
+  }
+
+  .stepSubtitle {
+    font-size: 0.75rem;
+  }
+
+  .sectionBlock {
+    gap: 0.4rem;
+  }
+
+  .sectionHeading {
+    font-size: 0.84rem;
+  }
+
+  .presetsGrid,
+  .formatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.42rem;
+  }
+
+  .presetCard,
+  .formatCard {
+    padding: 0.5rem 0.55rem;
+    gap: 0.25rem;
+    border-radius: 0.65rem;
+  }
+
+  .cardImage {
+    border-radius: 0.42rem;
+  }
+
+  .cardTopRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.18rem;
+  }
+
+  .cardTitle {
+    font-size: 0.76rem;
+  }
+
+  .cardBadge {
+    font-size: 0.58rem;
+    padding: 0.08rem 0.36rem;
+  }
+
+  .presetDesc,
+  .formatDesc {
+    font-size: 0.67rem;
+    line-height: 1.28;
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* Mobile landscape (short viewport height) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .stepSubtitle {
+    display: none;
+  }
+
+  .presetsGrid,
+  .formatsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

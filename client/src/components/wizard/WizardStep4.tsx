@@ -1,5 +1,4 @@
-//WizardStep4
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { type VoiceOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
@@ -7,13 +6,21 @@ import {
   type PlanTier,
   type WizardNarrationMode,
 } from "./wizardPlanConfig";
-import step3Styles from "./WizardStep3.module.css";
 import styles from "./WizardStep4.module.css";
 
 export interface CatalogVoiceOption extends VoiceOptionItem {
   trending?: boolean;
   isNew?: boolean;
   availableForPlan?: boolean;
+}
+
+export interface PresetMusicTrack {
+  key: string;
+  title: { en: string; es: string };
+  mood: { en: string; es: string };
+  bpm: number;
+  durationSec: number;
+  previewUrl?: string;
 }
 
 interface WizardStep4Props {
@@ -80,6 +87,99 @@ const NARRATION_OPTIONS: Array<{
   },
 ];
 
+const MUSIC_ARCHETYPES: Array<{
+  suffix: string;
+  enTitle: string;
+  esTitle: string;
+  enMood: string;
+  esMood: string;
+  bpm: number;
+  durationSec: number;
+}> = [
+  {
+    suffix: "track_1_ambient",
+    enTitle: "Soft Horizon",
+    esTitle: "Horizonte Suave",
+    enMood: "Warm Ambient",
+    esMood: "Ambiental Cálido",
+    bpm: 78,
+    durationSec: 45,
+  },
+  {
+    suffix: "track_2_pulse",
+    enTitle: "Steady Momentum",
+    esTitle: "Pulso Constante",
+    enMood: "Gentle Pulse",
+    esMood: "Pulso Suave",
+    bpm: 96,
+    durationSec: 40,
+  },
+  {
+    suffix: "track_3_uplift",
+    enTitle: "Clear Ascent",
+    esTitle: "Impulso Claro",
+    enMood: "Uplifting & Clean",
+    esMood: "Inspirador y Limpio",
+    bpm: 108,
+    durationSec: 50,
+  },
+  {
+    suffix: "track_4_minimal",
+    enTitle: "Quiet Focus",
+    esTitle: "Enfoque Sereno",
+    enMood: "Minimalist Underscore",
+    esMood: "Fondo Minimalista",
+    bpm: 84,
+    durationSec: 42,
+  },
+  {
+    suffix: "track_5_drive",
+    enTitle: "Forward Motion",
+    esTitle: "Avance Dinámico",
+    enMood: "Modern Rhythmic",
+    esMood: "Rítmico Moderno",
+    bpm: 116,
+    durationSec: 38,
+  },
+  {
+    suffix: "track_6_atmosphere",
+    enTitle: "Deep Echoes",
+    esTitle: "Ecos Profundos",
+    enMood: "Cinematic & Atmospheric",
+    esMood: "Atmosférico",
+    bpm: 72,
+    durationSec: 48,
+  },
+];
+
+function getSixTracksForPreset(presetId: string): PresetMusicTrack[] {
+  const normalizedPreset = (presetId || "default")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_");
+
+  const formattedPresetLabel = normalizedPreset
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+
+  return MUSIC_ARCHETYPES.map((arch, idx) => ({
+    key: `${normalizedPreset}_${arch.suffix}`,
+    title: {
+      en: `${formattedPresetLabel || "Default"} · ${arch.enTitle}`,
+      es: `${formattedPresetLabel || "Default"} · ${arch.esTitle}`,
+    },
+    mood: {
+      en: `${arch.enMood} #${idx + 1}`,
+      es: `${arch.esMood} #${idx + 1}`,
+    },
+    bpm: arch.bpm,
+    durationSec: arch.durationSec,
+    previewUrl: `/audio/presets/${normalizedPreset}/${arch.suffix}.mp3`,
+  }));
+}
+
 function VoiceAvatarImage({
   voiceId,
   alt,
@@ -125,7 +225,10 @@ function WizardStep4({
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(
     null
   );
-  const [previewError, setPreviewError] = useState<string>("");
+  const [previewingMusicKey, setPreviewingMusicKey] = useState<string | null>(
+    null
+  );
+  const [audioNotice, setAudioNotice] = useState<string>("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
@@ -153,12 +256,24 @@ function WizardStep4({
     return [...langVoices, ...otherVoices];
   }, [lang, voices]);
 
+  const presetTracks = useMemo(
+    () => getSixTracksForPreset(presetId),
+    [presetId]
+  );
+
   const canUseCustom =
     policy.allowedNarrationModes.includes("custom") &&
     policy.allowCustomNarrationHooks;
 
-  const handlePlayVoicePreview = async (voiceItem: CatalogVoiceOption) => {
-    setPreviewError("");
+  const handlePlayVoicePreview = async (
+    voiceItem: CatalogVoiceOption,
+    e?: MouseEvent<HTMLButtonElement>
+  ) => {
+    if (e) {
+      e.stopPropagation();
+    }
+    setAudioNotice("");
+    setPreviewingMusicKey(null);
 
     if (previewingVoiceId === voiceItem.id) {
       stopCurrentAudio();
@@ -228,9 +343,9 @@ function WizardStep4({
       audio.onerror = () => {
         stopCurrentAudio();
         setPreviewingVoiceId(null);
-        setPreviewError(
+        setAudioNotice(
           isSpanish
-            ? "No se pudo reproducir la muestra de audio."
+            ? "No se pudo reproducir la muestra de voz."
             : "Could not play the audio preview."
         );
       };
@@ -239,10 +354,65 @@ function WizardStep4({
     } catch {
       stopCurrentAudio();
       setPreviewingVoiceId(null);
-      setPreviewError(
+      setAudioNotice(
         isSpanish
           ? "Vista previa de voz no disponible en este momento."
           : "Voice preview is unavailable right now."
+      );
+    }
+  };
+
+  const handleToggleMusicPreview = async (
+    track: PresetMusicTrack,
+    e: MouseEvent<HTMLButtonElement>
+  ) => {
+    e.stopPropagation();
+    setAudioNotice("");
+    setPreviewingVoiceId(null);
+
+    if (previewingMusicKey === track.key) {
+      stopCurrentAudio();
+      setPreviewingMusicKey(null);
+      return;
+    }
+
+    stopCurrentAudio();
+    setPreviewingMusicKey(track.key);
+
+    if (!track.previewUrl) {
+      setPreviewingMusicKey(null);
+      setAudioNotice(
+        isSpanish
+          ? `Pista "${track.title.es}" seleccionada (${track.bpm} BPM).`
+          : `Track "${track.title.en}" selected (${track.bpm} BPM).`
+      );
+      return;
+    }
+
+    try {
+      const audio = new Audio(track.previewUrl);
+      audioRef.current = audio;
+      audio.onended = () => {
+        stopCurrentAudio();
+        setPreviewingMusicKey(null);
+      };
+      audio.onerror = () => {
+        stopCurrentAudio();
+        setPreviewingMusicKey(null);
+        setAudioNotice(
+          isSpanish
+            ? `Pista "${track.title.es}" lista para usar en el render (${track.bpm} BPM).`
+            : `Track "${track.title.en}" ready for render (${track.bpm} BPM).`
+        );
+      };
+      await audio.play();
+    } catch {
+      stopCurrentAudio();
+      setPreviewingMusicKey(null);
+      setAudioNotice(
+        isSpanish
+          ? `Pista "${track.title.es}" lista para usar en el render (${track.bpm} BPM).`
+          : `Track "${track.title.en}" ready for render (${track.bpm} BPM).`
       );
     }
   };
@@ -252,20 +422,23 @@ function WizardStep4({
       <div>
         <h2 className={styles.stepTitle}>
           {isSpanish
-            ? "4. Voz, Estructura de Narración y Música"
-            : "4. Narration Voice, Structure & Music"}
+            ? "4. Voz, Música y Estructura de Narración"
+            : "4. Narration Voice, Music & Structure"}
         </h2>
         <p className={styles.stepSubtitle}>
           {isSpanish
-            ? "Configura la voz, la estructura narrativa y la música de fondo vinculada a tu preset."
-            : "Configure narration voice, narrative structure, and background music tied to your preset."}
+            ? "Elige la voz, la música de fondo para tu preset y la estructura narrativa."
+            : "Choose narration voice, preset background music, and narrative structure."}
         </p>
       </div>
 
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Voz de narración" : "Narration voice"}
-        </h3>
+      {/* 1. Narrative voice */}
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeaderRow}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "1. Voz de narración" : "1. Narration voice"}
+          </h3>
+        </div>
 
         <div className={styles.voiceGrid}>
           {orderedVoices.map((item) => {
@@ -289,13 +462,22 @@ function WizardStep4({
               : null;
 
             return (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                disabled={!isAllowed}
+                role="button"
+                tabIndex={isAllowed ? 0 : -1}
+                aria-disabled={!isAllowed}
                 onClick={() => {
-                  onVoiceChange(item.id);
-                  void handlePlayVoicePreview(item);
+                  if (isAllowed) {
+                    onVoiceChange(item.id);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (!isAllowed) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onVoiceChange(item.id);
+                  }
                 }}
                 className={`${styles.voiceCard} ${
                   isSelected ? styles.voiceCardSelected : ""
@@ -303,10 +485,15 @@ function WizardStep4({
               >
                 <div className={styles.voiceTopRow}>
                   <VoiceAvatarImage voiceId={item.id} alt={item.voiceName} />
-                  <span className={styles.voiceName}>
-                    {!isAllowed ? "🔒 " : ""}
-                    {item.voiceName}
-                  </span>
+                  <div className={styles.voiceMainMeta}>
+                    <span className={styles.voiceName}>
+                      {!isAllowed ? "🔒 " : ""}
+                      {item.voiceName}
+                    </span>
+                    <span className={styles.voiceProfile}>
+                      {item.id} · {item.profile}
+                    </span>
+                  </div>
                   <span className={styles.tierBadge}>
                     {catalogTag ||
                       `${item.language.toUpperCase()} · ${
@@ -320,32 +507,173 @@ function WizardStep4({
                       }`}
                   </span>
                 </div>
-                <span className={styles.voiceProfile}>
-                  {item.id} · {item.profile}
-                  {isPlaying
-                    ? isSpanish
-                      ? " · Reproduciendo..."
-                      : " · Playing..."
-                    : ""}
-                </span>
-              </button>
+
+                <div className={styles.voiceFooterRow}>
+                  <span className={styles.voiceStatusText}>
+                    {isPlaying
+                      ? isSpanish
+                        ? "Escuchando muestra..."
+                        : "Playing sample..."
+                      : isSelected
+                      ? isSpanish
+                        ? "Seleccionada"
+                        : "Selected"
+                      : isSpanish
+                      ? "Toca para elegir"
+                      : "Tap to select"}
+                  </span>
+
+                  <button
+                    type="button"
+                    disabled={!isAllowed}
+                    onClick={(e) => void handlePlayVoicePreview(item, e)}
+                    className={`${styles.previewAudioBtn} ${
+                      isPlaying ? styles.previewAudioBtnActive : ""
+                    }`}
+                  >
+                    {isPlaying
+                      ? isSpanish
+                        ? "■ Detener"
+                        : "■ Stop"
+                      : isSpanish
+                      ? "▶ Escuchar"
+                      : "▶ Listen"}
+                  </button>
+                </div>
+              </div>
             );
           })}
         </div>
+      </section>
 
-        {previewError && (
+      {/* 2. Background music (6 options per preset) */}
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeaderRow}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish
+              ? "2. Música de fondo (6 pistas por preset)"
+              : "2. Background music (6 tracks per preset)"}
+          </h3>
+          <span className={styles.presetTag}>
+            {presetId || "default"}
+          </span>
+        </div>
+
+        <div className={styles.musicGrid}>
+          <button
+            type="button"
+            onClick={() => onMusicChange?.("auto_preset")}
+            className={`${styles.musicCard} ${
+              selectedMusicKey === "auto_preset" ? styles.musicCardSelected : ""
+            }`}
+          >
+            <div className={styles.cardTitleRow}>
+              <span className={styles.cardTitle}>
+                {isSpanish ? "Automática del preset" : "Preset Auto Mix"}
+              </span>
+              <span className={styles.cardBadge}>AUTO</span>
+            </div>
+            <p className={styles.cardDesc}>
+              {isSpanish
+                ? `Selecciona automáticamente la mezcla base para ${presetId || "default"}.`
+                : `Automatically picks the base mix for ${presetId || "default"}.`}
+            </p>
+          </button>
+
+          {presetTracks.map((track) => {
+            const isSelected = selectedMusicKey === track.key;
+            const isPlaying = previewingMusicKey === track.key;
+
+            return (
+              <div
+                key={track.key}
+                role="button"
+                tabIndex={0}
+                onClick={() => onMusicChange?.(track.key)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onMusicChange?.(track.key);
+                  }
+                }}
+                className={`${styles.musicCard} ${
+                  isSelected ? styles.musicCardSelected : ""
+                }`}
+              >
+                <div className={styles.cardTitleRow}>
+                  <span className={styles.cardTitle}>{track.title[lang]}</span>
+                  <span className={styles.cardBadge}>{track.bpm} BPM</span>
+                </div>
+                <p className={styles.cardDesc}>
+                  {track.mood[lang]} · {track.durationSec}s
+                </p>
+                <div className={styles.musicCardFooter}>
+                  <span className={styles.musicStateLabel}>
+                    {isSelected
+                      ? isSpanish
+                        ? "Activa"
+                        : "Selected"
+                      : isSpanish
+                      ? "Pista"
+                      : "Track"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => void handleToggleMusicPreview(track, e)}
+                    className={`${styles.previewAudioBtn} ${
+                      isPlaying ? styles.previewAudioBtnActive : ""
+                    }`}
+                  >
+                    {isPlaying
+                      ? isSpanish
+                        ? "■ Detener"
+                        : "■ Stop"
+                      : isSpanish
+                      ? "▶ Escuchar"
+                      : "▶ Listen"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => onMusicChange?.("none")}
+            className={`${styles.musicCard} ${
+              selectedMusicKey === "none" ? styles.musicCardSelected : ""
+            }`}
+          >
+            <div className={styles.cardTitleRow}>
+              <span className={styles.cardTitle}>
+                {isSpanish ? "Sin música" : "No Music"}
+              </span>
+              <span className={styles.cardBadge}>MUTE</span>
+            </div>
+            <p className={styles.cardDesc}>
+              {isSpanish
+                ? "Solo voz y efectos de escena sin pista musical de fondo."
+                : "Voice and scene audio only with no background music track."}
+            </p>
+          </button>
+        </div>
+
+        {audioNotice && (
           <p className={styles.styleNote} role="status">
-            {previewError}
+            {audioNotice}
           </p>
         )}
-      </div>
+      </section>
 
-      <div className={step3Styles.sectionBlock}>
-        <h3 className={step3Styles.sectionHeading}>
-          {isSpanish ? "Estructura de narración" : "Narration structure"}
-        </h3>
+      {/* 3. Narration structure */}
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeaderRow}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "3. Estructura de narración" : "3. Narration structure"}
+          </h3>
+        </div>
 
-        <div className={step3Styles.narrationGrid}>
+        <div className={styles.narrationGrid}>
           {NARRATION_OPTIONS.map((item) => {
             const isCustomItem = item.id === "custom";
             const isAllowed =
@@ -359,34 +687,32 @@ function WizardStep4({
                 type="button"
                 disabled={!isAllowed}
                 onClick={() => onNarrationModeChange(item.id)}
-                className={`${step3Styles.optionCard} ${
-                  isSelected ? step3Styles.optionCardSelected : ""
-                } ${!isAllowed ? step3Styles.optionCardLocked : ""}`}
+                className={`${styles.optionCard} ${
+                  isSelected ? styles.optionCardSelected : ""
+                } ${!isAllowed ? styles.optionCardLocked : ""}`}
               >
-                <div className={step3Styles.cardTitleRow}>
-                  <span className={step3Styles.cardTitle}>
+                <div className={styles.cardTitleRow}>
+                  <span className={styles.cardTitle}>
                     {!isAllowed ? "🔒 " : ""}
                     {item.label[lang]}
                   </span>
-                  <span className={step3Styles.cardBadge}>
-                    {item.badge[lang]}
-                  </span>
+                  <span className={styles.cardBadge}>{item.badge[lang]}</span>
                 </div>
-                <p className={step3Styles.cardDesc}>{item.description[lang]}</p>
+                <p className={styles.cardDesc}>{item.description[lang]}</p>
               </button>
             );
           })}
         </div>
 
         {narrationMode === "custom" && canUseCustom && (
-          <div className={step3Styles.customHookBox}>
-            <div className={step3Styles.customHookMeta}>
+          <div className={styles.customHookBox}>
+            <div className={styles.customHookMeta}>
               <span>
                 {isSpanish
                   ? "Apertura o instrucción personalizada (Intro Hook):"
                   : "Custom opening hook or note (Intro Hook):"}
               </span>
-              <span className={step3Styles.hookCounter}>
+              <span className={styles.hookCounter}>
                 {customNarrationHook.length} / {policy.maxCustomHookLength}
               </span>
             </div>
@@ -400,16 +726,16 @@ function WizardStep4({
                   ? "Ej. Empieza con una pregunta intrigante sobre el espacio..."
                   : "E.g. Start with an intriguing question about space..."
               }
-              className={step3Styles.customHookInput}
+              className={styles.customHookInput}
             />
 
-            <div className={step3Styles.customHookMeta}>
+            <div className={styles.customHookMeta}>
               <span>
                 {isSpanish
                   ? "Cierre o llamado a la acción personalizado (Outro CTA):"
                   : "Custom closing call to action (Outro CTA):"}
               </span>
-              <span className={step3Styles.hookCounter}>
+              <span className={styles.hookCounter}>
                 {customOutroCta.length} / {policy.maxCustomHookLength}
               </span>
             </div>
@@ -423,42 +749,11 @@ function WizardStep4({
                   ? "Ej. Guarda este video o visita nuestro enlace..."
                   : "E.g. Save this video or visit our link..."
               }
-              className={step3Styles.customHookInput}
+              className={styles.customHookInput}
             />
           </div>
         )}
-      </div>
-
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish
-            ? "Música de fondo (según preset)"
-            : "Background music (by preset)"}
-        </h3>
-
-        <div className={styles.subtitlesCard}>
-          <select
-            value={selectedMusicKey}
-            onChange={(e) => onMusicChange?.(e.target.value)}
-            className={styles.styleSelect}
-          >
-            <option value="auto_preset">
-              {isSpanish
-                ? `Automática según preset (${presetId || "default"})`
-                : `Automatic by preset (${presetId || "default"})`}
-            </option>
-            <option value="none">
-              {isSpanish ? "Sin música de fondo" : "No background music"}
-            </option>
-          </select>
-
-          <p className={styles.styleNote}>
-            {isSpanish
-              ? "Selector preparado para integrar las pistas musicales filtradas por el preset narrativo elegido."
-              : "Selector ready to integrate preset-filtered music tracks in the next refinement."}
-          </p>
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

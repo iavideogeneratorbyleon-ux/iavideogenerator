@@ -1,4 +1,4 @@
-//WizardStep3
+import { useMemo } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { type SubtitleStyleOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
@@ -25,10 +25,12 @@ export interface CatalogSubtitleStyleOption extends SubtitleStyleOptionItem {
   trending?: boolean;
   isNew?: boolean;
   availableForPlan?: boolean;
+  recommendedFormats?: string[];
 }
 
 interface WizardStep3Props {
   planTier: PlanTier;
+  visualFormatId?: string;
   mediaMode?: WizardMediaMode;
   mediaModeOptions?: CatalogMediaModeOption[];
   subtitlesEnabled: boolean;
@@ -85,8 +87,65 @@ export const isMediaModeLockedForPlan = (
   return modeId !== "image_motion";
 };
 
+const FORMAT_SUBTITLE_PRIORITY: Record<string, string[]> = {
+  cinematic: ["auto", "cinema_clean", "editorial_serif", "minimal_caption"],
+  reels_shorts: ["auto", "bold_pop", "karaoke_highlight", "clean_modern"],
+  social_feed: ["auto", "bold_pop", "clean_modern", "boxed_pill"],
+  documentary: ["auto", "editorial_serif", "cinema_clean", "minimal_caption"],
+  educational: ["auto", "clean_modern", "boxed_pill", "minimal_caption"],
+  corporate: ["auto", "clean_modern", "minimal_caption", "cinema_clean"],
+  animation: ["auto", "bold_pop", "karaoke_highlight", "boxed_pill"],
+};
+
+function getCuratedSubtitleOptions(
+  subtitleStyles: CatalogSubtitleStyleOption[],
+  visualFormatId?: string,
+  currentStyle?: string
+): CatalogSubtitleStyleOption[] {
+  const uniqueStyles = subtitleStyles.filter(
+    (item, idx, arr) =>
+      item?.id && arr.findIndex((s) => s.id === item.id) === idx
+  );
+
+  if (uniqueStyles.length <= 4) {
+    return uniqueStyles;
+  }
+
+  const normalizedFormat = (visualFormatId || "").toLowerCase();
+  const preferredIds =
+    FORMAT_SUBTITLE_PRIORITY[normalizedFormat] ||
+    uniqueStyles.filter((s) => !s.recommendedFormats?.length || s.recommendedFormats.includes(normalizedFormat)).map((s) => s.id);
+
+  const picked: CatalogSubtitleStyleOption[] = [];
+
+  for (const id of preferredIds) {
+    const match = uniqueStyles.find((s) => s.id === id);
+    if (match && !picked.some((p) => p.id === match.id)) {
+      picked.push(match);
+    }
+    if (picked.length === 4) break;
+  }
+
+  for (const item of uniqueStyles) {
+    if (picked.length === 4) break;
+    if (!picked.some((p) => p.id === item.id)) {
+      picked.push(item);
+    }
+  }
+
+  if (currentStyle && !picked.some((p) => p.id === currentStyle)) {
+    const selectedFromCatalog = uniqueStyles.find((s) => s.id === currentStyle);
+    if (selectedFromCatalog) {
+      picked[picked.length - 1] = selectedFromCatalog;
+    }
+  }
+
+  return picked.slice(0, 4);
+}
+
 function WizardStep3({
   planTier,
+  visualFormatId,
   mediaMode,
   mediaModeOptions,
   subtitlesEnabled,
@@ -111,9 +170,23 @@ function WizardStep3({
       ? "image_motion"
       : mediaMode ?? "image_motion";
 
+  const activeModeItem = activeMediaModes.find(
+    (item) => item.id === effectiveMediaMode
+  );
+
+  const curatedSubtitles = useMemo(
+    () =>
+      getCuratedSubtitleOptions(
+        subtitleStyles,
+        visualFormatId,
+        subtitleStyle
+      ),
+    [subtitleStyles, visualFormatId, subtitleStyle]
+  );
+
   return (
     <div className={styles.stepStack}>
-      <div>
+      <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>
           {isSpanish
             ? "3. Modo Visual de Escenas y Subtítulos"
@@ -126,12 +199,19 @@ function WizardStep3({
         </p>
       </div>
 
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Modo visual de escenas" : "Scene visual mode"}
-        </h3>
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "Modo visual de escenas" : "Scene visual mode"}
+          </h3>
+          {activeModeItem && (
+            <span className={styles.sectionSelection}>
+              {activeModeItem.badge[lang]}
+            </span>
+          )}
+        </div>
 
-        <div className={styles.narrationGrid}>
+        <div className={styles.mediaGrid}>
           {activeMediaModes.map((item) => {
             const isLocked = isMediaModeLockedForPlan(
               item.id,
@@ -177,14 +257,25 @@ function WizardStep3({
             );
           })}
         </div>
-      </div>
+      </section>
 
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Subtítulos en video" : "Video subtitles"}
-        </h3>
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "Subtítulos en video" : "Video subtitles"}
+          </h3>
+          <span className={styles.sectionSelection}>
+            {policy.allowSubtitles && subtitlesEnabled
+              ? isSpanish
+                ? "Activos"
+                : "Enabled"
+              : isSpanish
+              ? "Desactivados"
+              : "Off"}
+          </span>
+        </div>
 
-        <div className={step4Styles.subtitlesCard}>
+        <div className={`${step4Styles.subtitlesCard} ${styles.subtitlesCompact}`}>
           <label className={step4Styles.toggleRow}>
             <div>
               <span className={step4Styles.toggleTitle}>
@@ -212,56 +303,74 @@ function WizardStep3({
           </label>
 
           {policy.allowSubtitles && subtitlesEnabled && (
-            <>
-              <select
-                value={subtitleStyle}
-                disabled={!canChooseSubtitleStyle}
-                onChange={(e) => onSubtitleStyleChange(e.target.value)}
-                className={step4Styles.styleSelect}
-              >
-                {subtitleStyles.map((styleItem) => {
+            <div className={styles.subtitleStylesBlock}>
+              <div className={styles.subtitleHeaderRow}>
+                <span className={styles.subtitleBlockLabel}>
+                  {isSpanish
+                    ? "Estilos recomendados para el formato"
+                    : "Recommended styles for format"}
+                </span>
+                {!canChooseSubtitleStyle && (
+                  <span className={styles.subtitleLockNote}>
+                    {isSpanish ? "🔒 Plan superior" : "🔒 Higher plan"}
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.subtitleCardsGrid}>
+                {curatedSubtitles.map((styleItem) => {
                   const catalogAvailable =
                     typeof styleItem.availableForPlan === "boolean"
                       ? styleItem.availableForPlan
                       : true;
+                  const isStyleAllowed =
+                    catalogAvailable &&
+                    (canChooseSubtitleStyle || styleItem.id === "auto");
+                  const isSelected = subtitleStyle === styleItem.id;
                   const catalogTag = styleItem.trending
                     ? isSpanish
-                      ? " [Tendencia]"
-                      : " [Trending]"
+                      ? "Tendencia"
+                      : "Trending"
                     : styleItem.isNew
                     ? isSpanish
-                      ? " [Nuevo]"
-                      : " [New]"
-                    : "";
+                      ? "Nuevo"
+                      : "New"
+                    : styleItem.fontFamily;
 
                   return (
-                    <option
+                    <button
                       key={styleItem.id}
-                      value={styleItem.id}
-                      disabled={
-                        !catalogAvailable ||
-                        (!canChooseSubtitleStyle && styleItem.id !== "auto")
-                      }
+                      type="button"
+                      disabled={!isStyleAllowed}
+                      onClick={() => {
+                        if (isStyleAllowed) {
+                          onSubtitleStyleChange(styleItem.id);
+                        }
+                      }}
+                      className={`${styles.subtitleCard} ${
+                        isSelected ? styles.subtitleCardSelected : ""
+                      } ${!isStyleAllowed ? styles.optionCardLocked : ""}`}
                     >
-                      {styleItem.label[lang]} ({styleItem.fontFamily}){catalogTag}
-                    </option>
+                      <div className={styles.cardTitleRow}>
+                        <span className={styles.cardTitle}>
+                          {!isStyleAllowed ? "🔒 " : ""}
+                          {styleItem.label[lang]}
+                        </span>
+                        <span className={styles.cardBadge}>{catalogTag}</span>
+                      </div>
+                      {styleItem.description?.[lang] && (
+                        <p className={styles.cardDesc}>
+                          {styleItem.description[lang]}
+                        </p>
+                      )}
+                    </button>
                   );
                 })}
-              </select>
-
-              <p className={step4Styles.styleNote}>
-                {canChooseSubtitleStyle
-                  ? isSpanish
-                    ? 'Selecciona un estilo tipográfico o usa "Según Preset (Automático)".'
-                    : 'Choose a subtitle typography style or use "Match Preset Style".'
-                  : isSpanish
-                  ? "🔒 La selección manual de estilo de subtítulos requiere un plan superior."
-                  : "🔒 Manual subtitle style selection requires a higher plan."}
-              </p>
-            </>
+              </div>
+            </div>
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

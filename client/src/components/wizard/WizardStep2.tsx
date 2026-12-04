@@ -1,4 +1,3 @@
-//WizardStep2
 import { useState } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import {
@@ -10,7 +9,6 @@ import {
   getPlanWizardPolicy,
   type PlanTier,
 } from "./wizardPlanConfig";
-import step1Styles from "./WizardStep1.module.css";
 import styles from "./WizardStep2.module.css";
 
 export interface CatalogFormatItem extends VisualFormatItem {
@@ -69,9 +67,12 @@ function WizardStep2({
       item?.id && arr.findIndex((p) => p.id === item.id) === idx
   );
 
+  const activePreset = uniquePresets.find((p) => p.id === presetId);
+  const activeFormat = formats.find((f) => f.id === selectedFormatId);
+
   return (
     <div className={styles.stepStack}>
-      <div>
+      <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>
           {isSpanish
             ? "2. Preset Narrativo y Formato Visual"
@@ -84,12 +85,20 @@ function WizardStep2({
         </p>
       </div>
 
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Preset narrativo" : "Narrative preset"}
-        </h3>
+      {/* Section 1: Narrative preset (compact text cards without images) */}
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "Preset narrativo" : "Narrative preset"}
+          </h3>
+          {activePreset && (
+            <span className={styles.sectionSelection}>
+              {activePreset.label[lang]}
+            </span>
+          )}
+        </div>
 
-        <div className={step1Styles.categoryGrid}>
+        <div className={styles.presetsGrid}>
           {uniquePresets.map((preset) => {
             const catalogAvailable =
               typeof preset.availableForPlan === "boolean"
@@ -112,36 +121,42 @@ function WizardStep2({
                 type="button"
                 disabled={!catalogAvailable}
                 onClick={() => onSelectPreset(preset.id)}
-                className={`${step1Styles.categoryCard} ${
-                  isSelected ? step1Styles.categoryCardSelected : ""
-                } ${!catalogAvailable ? step1Styles.categoryCardLocked : ""}`}
+                className={`${styles.presetCard} ${
+                  isSelected ? styles.optionCardSelected : ""
+                } ${!catalogAvailable ? styles.optionCardLocked : ""}`}
               >
-                <div className={step1Styles.cardTopRow}>
-                  <span className={step1Styles.cardTitle}>
+                <div className={styles.cardTopRow}>
+                  <span className={styles.cardTitle}>
                     {!catalogAvailable ? "🔒 " : ""}
                     {preset.label[lang]}
                   </span>
-                  <span className={step1Styles.cardBadge}>
+                  <span className={styles.cardBadge}>
                     {catalogTag || preset.badge[lang]}
                   </span>
                 </div>
                 {preset.description[lang] && (
-                  <p className={step1Styles.cardDesc}>
-                    {preset.description[lang]}
-                  </p>
+                  <p className={styles.presetDesc}>{preset.description[lang]}</p>
                 )}
               </button>
             );
           })}
         </div>
-      </div>
+      </section>
 
-      <div className={styles.sectionBlock}>
-        <h3 className={styles.sectionHeading}>
-          {isSpanish ? "Formato visual" : "Visual format"}
-        </h3>
+      {/* Section 2: Visual format */}
+      <section className={styles.sectionBlock}>
+        <div className={styles.sectionHeader}>
+          <h3 className={styles.sectionHeading}>
+            {isSpanish ? "Formato visual" : "Visual format"}
+          </h3>
+          {activeFormat && (
+            <span className={styles.sectionSelection}>
+              {activeFormat.label[lang]}
+            </span>
+          )}
+        </div>
 
-        <div className={styles.cardsGrid}>
+        <div className={styles.formatsGrid}>
           {formats.map((fmt) => {
             const policyAccess = getOptionAccessState(
               policy.styleFormats,
@@ -173,7 +188,7 @@ function WizardStep2({
                 type="button"
                 disabled={!access.enabled}
                 onClick={() => onSelectFormat(fmt.id)}
-                className={`${styles.optionCard} ${
+                className={`${styles.formatCard} ${
                   isSelected ? styles.optionCardSelected : ""
                 } ${access.locked ? styles.optionCardLocked : ""}`}
               >
@@ -188,13 +203,13 @@ function WizardStep2({
                   </span>
                 </div>
                 {fmt.description[lang] && (
-                  <p className={styles.cardDesc}>{fmt.description[lang]}</p>
+                  <p className={styles.formatDesc}>{fmt.description[lang]}</p>
                 )}
               </button>
             );
           })}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

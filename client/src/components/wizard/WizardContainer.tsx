@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import styles from "./WizardContainer.module.css";
 
@@ -20,10 +20,10 @@ const STEP_ITEMS: Array<{
   en: string;
   es: string;
 }> = [
-  { step: 1, en: "Idea, Duration & Ratio", es: "Idea, Duración y Ratio" },
-  { step: 2, en: "Preset & Visual Format", es: "Preset y Formato Visual" },
-  { step: 3, en: "Visual Mode & Subtitles", es: "Modo Visual y Subtítulos" },
-  { step: 4, en: "Sound, Voice & Music", es: "Sonido, Voz y Música" },
+  { step: 1, en: "Idea & Script", es: "Idea y Guion" },
+  { step: 2, en: "Narrative Preset", es: "Preset Narrativo" },
+  { step: 3, en: "Visual Format", es: "Formato Visual" },
+  { step: 4, en: "Voice & Format", es: "Voz y Formato" },
   { step: 5, en: "Review & Generate", es: "Revisar y Generar" },
 ];
 
@@ -42,6 +42,26 @@ function WizardContainer({
   const isLastStep = currentStep === 5;
   const activeItem =
     STEP_ITEMS.find((item) => item.step === currentStep) ?? STEP_ITEMS[0];
+
+  const stepNavRef = useRef<HTMLElement | null>(null);
+  const stepTabRefs = useRef<Partial<Record<WizardStepNumber, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.innerWidth > 640) return;
+
+    const navEl = stepNavRef.current;
+    const activeTabEl = stepTabRefs.current[currentStep];
+    if (!navEl || !activeTabEl) return;
+
+    const targetScrollLeft =
+      activeTabEl.offsetLeft - (navEl.clientWidth - activeTabEl.clientWidth) / 2;
+
+    navEl.scrollTo({
+      left: Math.max(0, targetScrollLeft),
+      behavior: "smooth",
+    });
+  }, [currentStep]);
 
   return (
     <section
@@ -65,6 +85,7 @@ function WizardContainer({
       </div>
 
       <nav
+        ref={stepNavRef}
         className={styles.stepNav}
         aria-label={isSpanish ? "Pasos del asistente" : "Wizard steps"}
       >
@@ -76,6 +97,9 @@ function WizardContainer({
           return (
             <button
               key={item.step}
+              ref={(el) => {
+                stepTabRefs.current[item.step] = el;
+              }}
               type="button"
               disabled={!isClickable}
               aria-current={isActive ? "step" : undefined}
@@ -109,7 +133,7 @@ function WizardContainer({
             <button
               type="button"
               onClick={onBack}
-              disabled={isProcessing || !canAdvance && false}
+              disabled={isProcessing}
               className={styles.backButton}
             >
               {isSpanish ? "Atrás" : "Back"}
