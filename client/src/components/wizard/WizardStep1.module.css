@@ -1,15 +1,25 @@
 .stepStack {
   display: flex;
   flex-direction: column;
-  gap: 1.15rem;
+  gap: 1rem;
+}
+
+.rowBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
 .headerRow {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.6rem;
+}
+
+.headerCopy {
+  min-width: 0;
 }
 
 .stepTitle {
@@ -20,11 +30,33 @@
 }
 
 .stepSubtitle {
-  margin: 0.2rem 0 0;
-  font-size: 0.84rem;
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
   color: var(--text-secondary, #94a3b8);
 }
 
+.rowHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-primary, #f8fafc);
+}
+
+.sectionHint {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary, #94a3b8);
+}
+
+/* Mode Toggle */
 .modeToggleGroup {
   display: inline-flex;
   border-radius: 0.75rem;
@@ -42,11 +74,12 @@
   border: none;
   border-radius: 0.58rem;
   background: transparent;
-  padding: 0.42rem 0.78rem;
+  padding: 0.4rem 0.76rem;
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--text-secondary, #94a3b8);
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 150ms ease, color 150ms ease,
     box-shadow 150ms ease;
 }
@@ -66,31 +99,31 @@
   cursor: not-allowed;
 }
 
+/* Row 1: Textarea & Quick Ideas */
 .inputSection {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.5rem;
 }
 
 .promptTextarea {
   width: 100%;
-  min-height: 7.25rem;
-  border-radius: 0.875rem;
+  min-height: 5.75rem;
+  border-radius: 0.85rem;
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
   background-color: color-mix(
     in srgb,
     var(--bg-page, #0b0f19) 55%,
     var(--bg-card, #111827)
   );
-  padding: 0.85rem 0.95rem;
+  padding: 0.75rem 0.9rem;
   font-family: inherit;
-  font-size: 0.92rem;
-  line-height: 1.5;
+  font-size: 0.9rem;
+  line-height: 1.45;
   color: var(--text-primary, #f8fafc);
   resize: vertical;
   box-sizing: border-box;
-  transition: border-color 150ms ease, box-shadow 150ms ease,
-    background-color 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .promptTextarea::placeholder {
@@ -106,26 +139,35 @@
 
 .samplesRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
 }
 
 .samplesLabel {
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--text-muted, #94a3b8);
+  flex-shrink: 0;
+}
+
+.samplesScroller {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 .sampleChip {
   border-radius: 9999px;
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.25));
   background-color: var(--bg-card, #111827);
-  padding: 0.3rem 0.72rem;
-  font-size: 0.75rem;
+  padding: 0.26rem 0.68rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--text-primary, #f8fafc);
   cursor: pointer;
+  white-space: nowrap;
   transition: border-color 150ms ease, background-color 150ms ease,
     color 150ms ease;
 }
@@ -140,42 +182,29 @@
   color: var(--brand-primary, #f97316);
 }
 
-.categorySection {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  padding-top: 0.25rem;
-}
-
-.sectionHeading {
-  margin: 0;
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--text-primary, #f8fafc);
-}
-
-.categoryGrid {
+/* Row 2: Duration Cards */
+.durationGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
 }
 
-.categoryCard {
+.durationCard {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.32rem;
-  border-radius: 0.85rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  border-radius: 0.8rem;
   border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
   background-color: var(--bg-card, #111827);
-  padding: 0.75rem 0.85rem;
+  padding: 0.65rem 0.85rem;
   text-align: left;
   cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease,
     box-shadow 150ms ease, transform 150ms ease;
 }
 
-.categoryCard:hover:not(:disabled) {
+.durationCard:hover:not(:disabled) {
   border-color: color-mix(
     in srgb,
     var(--brand-primary, #f97316) 55%,
@@ -184,11 +213,98 @@
   transform: translateY(-1px);
 }
 
-.categoryCardSelected {
+.durationValue {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary, #f8fafc);
+}
+
+.durationMeta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary, #94a3b8);
+}
+
+/* Row 3: Aspect Ratio + Visual Stage */
+.aspectLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(13rem, 1fr);
+  gap: 0.85rem;
+  align-items: stretch;
+}
+
+.aspectOptionsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.aspectCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+  border-radius: 0.8rem;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
+  background-color: var(--bg-card, #111827);
+  padding: 0.7rem 0.8rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease,
+    box-shadow 150ms ease, transform 150ms ease;
+}
+
+.aspectCard:hover:not(:disabled) {
+  border-color: color-mix(
+    in srgb,
+    var(--brand-primary, #f97316) 55%,
+    transparent
+  );
+  transform: translateY(-1px);
+}
+
+.aspectCardTop {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.aspectRatioValue {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-primary, #f8fafc);
+}
+
+.aspectTag {
+  border-radius: 9999px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.26));
+  background-color: color-mix(
+    in srgb,
+    var(--bg-page, #0b0f19) 65%,
+    var(--bg-card, #111827)
+  );
+  padding: 0.12rem 0.44rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--text-secondary, #94a3b8);
+}
+
+.aspectUse {
+  font-size: 0.73rem;
+  line-height: 1.35;
+  color: var(--text-secondary, #94a3b8);
+}
+
+/* Shared Active / Locked Card States */
+.cardSelected {
   border-color: var(--brand-primary, #f97316);
   background: linear-gradient(
     145deg,
-    color-mix(in srgb, var(--brand-primary, #f97316) 15%, var(--bg-card, #111827)),
+    color-mix(in srgb, var(--brand-primary, #f97316) 16%, var(--bg-card, #111827)),
     color-mix(in srgb, #f59e0b 8%, var(--bg-card, #111827))
   );
   box-shadow: 0 0 0 1px
@@ -196,65 +312,254 @@
     0 8px 20px -10px color-mix(in srgb, var(--brand-primary, #f97316) 40%, transparent);
 }
 
-.categoryCardLocked {
-  opacity: 0.56;
+.cardSelected .aspectTag,
+.cardSelected .durationMeta {
+  border-color: color-mix(in srgb, var(--brand-primary, #f97316) 48%, transparent);
+  color: var(--brand-primary, #f97316);
+}
+
+.cardLocked {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
-.cardImage {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 0.65rem;
-  display: block;
-}
-
-
-.cardTopRow {
-  width: 100%;
+/* Visual Aspect Ratio Stage */
+.aspectStage {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
+  justify-content: center;
+  gap: 0.9rem;
+  border-radius: 0.85rem;
+  border: 1px dashed var(--border-subtle, rgba(148, 163, 184, 0.3));
+  background-color: color-mix(
+    in srgb,
+    var(--bg-page, #0b0f19) 60%,
+    var(--bg-card, #111827)
+  );
+  padding: 0.75rem 1rem;
+  min-height: 7.4rem;
 }
 
-.cardTitle {
-  font-size: 0.84rem;
+.previewFrame {
+  border: 2px solid var(--brand-primary, #f97316);
+  border-radius: 0.5rem;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--brand-primary, #f97316) 24%, var(--bg-card, #111827)),
+    color-mix(in srgb, #f59e0b 12%, var(--bg-card, #111827))
+  );
+  box-shadow: 0 8px 20px -8px rgba(249, 115, 22, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: width 180ms ease, height 180ms ease;
+}
+
+.frame9x16 {
+  width: 3.25rem;
+  height: 5.75rem;
+}
+
+.frame1x1 {
+  width: 4.5rem;
+  height: 4.5rem;
+}
+
+.frame16x9 {
+  width: 6.4rem;
+  height: 3.6rem;
+}
+
+.previewSafeZone {
+  width: calc(100% - 0.5rem);
+  height: calc(100% - 0.5rem);
+  border-radius: 0.3rem;
+  border: 1px dashed rgba(255, 255, 255, 0.32);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  text-align: center;
+}
+
+.previewRatioBadge {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-primary, #f8fafc);
+}
+
+.previewFormatLabel {
+  font-size: 0.58rem;
+  font-weight: 600;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.previewStageMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.previewStageTitle {
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--text-primary, #f8fafc);
 }
 
-.cardBadge {
-  border-radius: 9999px;
-  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
-  background-color: color-mix(
-    in srgb,
-    var(--bg-page, #0b0f19) 65%,
-    var(--bg-card, #111827)
-  );
-  padding: 0.14rem 0.48rem;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--text-secondary, #94a3b8);
-  white-space: nowrap;
-}
-
-.categoryCardSelected .cardBadge {
-  border-color: color-mix(in srgb, var(--brand-primary, #f97316) 50%, transparent);
-  color: var(--brand-primary, #f97316);
-}
-
-.cardDesc {
-  margin: 0;
-  font-size: 0.75rem;
-  line-height: 1.4;
+.previewStageSub {
+  font-size: 0.74rem;
   color: var(--text-secondary, #94a3b8);
 }
 
-@media (max-width: 640px) {
-  .categoryGrid {
+/* Tablet */
+@media (max-width: 960px) {
+  .aspectLayout {
     grid-template-columns: 1fr;
+  }
+
+  .aspectStage {
+    min-height: 6.2rem;
+    justify-content: flex-start;
+  }
+}
+
+/* Mobile Portrait & Compact Screens */
+@media (max-width: 640px) {
+  .stepStack {
+    gap: 0.75rem;
+  }
+
+  .stepTitle {
+    font-size: 0.96rem;
+  }
+
+  .stepSubtitle {
+    font-size: 0.76rem;
+  }
+
+  .modeToggleGroup {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .modeBtn {
+    text-align: center;
+    padding: 0.38rem 0.5rem;
+    font-size: 0.75rem;
+  }
+
+  .promptTextarea {
+    min-height: 4.5rem;
+    padding: 0.62rem 0.75rem;
+    font-size: 0.84rem;
+  }
+
+  .samplesScroller {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.15rem;
+    scrollbar-width: none;
+  }
+
+  .samplesScroller::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sampleChip {
+    padding: 0.22rem 0.58rem;
+    font-size: 0.71rem;
+  }
+
+  .durationCard {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0.5rem 0.6rem;
+    gap: 0.15rem;
+  }
+
+  .durationValue {
+    font-size: 0.84rem;
+  }
+
+  .durationMeta {
+    font-size: 0.66rem;
+  }
+
+  .aspectCard {
+    padding: 0.5rem 0.55rem;
+    gap: 0.2rem;
+  }
+
+  .aspectCardTop {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.15rem;
+  }
+
+  .aspectRatioValue {
+    font-size: 0.84rem;
+  }
+
+  .aspectTag {
+    font-size: 0.6rem;
+    padding: 0.08rem 0.36rem;
+  }
+
+  .aspectUse {
+    display: none;
+  }
+
+  .aspectStage {
+    min-height: 4.4rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .frame9x16 {
+    width: 2rem;
+    height: 3.55rem;
+  }
+
+  .frame1x1 {
+    width: 2.9rem;
+    height: 2.9rem;
+  }
+
+  .frame16x9 {
+    width: 4.1rem;
+    height: 2.3rem;
+  }
+
+  .previewFormatLabel {
+    display: none;
+  }
+}
+
+/* Mobile Landscape (short viewport height) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .stepStack {
+    gap: 0.6rem;
+  }
+
+  .stepSubtitle {
+    display: none;
+  }
+
+  .promptTextarea {
+    min-height: 3.4rem;
+    padding: 0.5rem 0.7rem;
+  }
+
+  .aspectStage {
+    min-height: 4rem;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .frame9x16 {
+    width: 1.85rem;
+    height: 3.25rem;
   }
 }

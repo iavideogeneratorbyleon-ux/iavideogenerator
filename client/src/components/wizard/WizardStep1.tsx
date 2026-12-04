@@ -1,4 +1,3 @@
-//WizardStep1
 import { useTranslation } from "../../hooks/useTranslations";
 import {
   getPlanWizardPolicy,
@@ -7,7 +6,6 @@ import {
   type WizardInputMode,
 } from "./wizardPlanConfig";
 import { type WizardAspectRatio } from "./wizardStorage";
-import step3Styles from "./WizardStep3.module.css";
 import styles from "./WizardStep1.module.css";
 
 interface WizardStep1Props {
@@ -57,8 +55,45 @@ const SAMPLE_IDEAS: Array<{
   },
 ];
 
-const DURATIONS: AllowedDurationSec[] = [30, 60, 90];
-const ASPECT_RATIOS: WizardAspectRatio[] = ["9:16", "1:1", "16:9"];
+const DURATIONS: Array<{
+  sec: AllowedDurationSec;
+  scenesEs: string;
+  scenesEn: string;
+}> = [
+  { sec: 30, scenesEs: "4–5 escenas", scenesEn: "4–5 scenes" },
+  { sec: 60, scenesEs: "6–8 escenas", scenesEn: "6–8 scenes" },
+  { sec: 90, scenesEs: "8–12 escenas", scenesEn: "8–12 scenes" },
+];
+
+const ASPECT_RATIO_META: Array<{
+  ratio: WizardAspectRatio;
+  labelEs: string;
+  labelEn: string;
+  useEs: string;
+  useEn: string;
+}> = [
+  {
+    ratio: "9:16",
+    labelEs: "Vertical",
+    labelEn: "Vertical",
+    useEs: "Reels · TikTok · Shorts",
+    useEn: "Reels · TikTok · Shorts",
+  },
+  {
+    ratio: "1:1",
+    labelEs: "Cuadrado",
+    labelEn: "Square",
+    useEs: "Feed · Social Posts",
+    useEn: "Feed · Social Posts",
+  },
+  {
+    ratio: "16:9",
+    labelEs: "Horizontal",
+    labelEn: "Landscape",
+    useEs: "YouTube · Web · Pantalla",
+    useEn: "YouTube · Web · Screen",
+  },
+];
 
 function WizardStep1({
   mode,
@@ -86,6 +121,10 @@ function WizardStep1({
     ? allowedAspectRatios
     : policy.allowedAspectRatios;
 
+  const activeRatioMeta =
+    ASPECT_RATIO_META.find((item) => item.ratio === aspectRatio) ??
+    ASPECT_RATIO_META[0];
+
   const handleScriptClick = () => {
     if (!policy.allowCustomScript) {
       onLockedScriptMode?.();
@@ -94,139 +133,216 @@ function WizardStep1({
     onModeChange("custom_script");
   };
 
+  const frameClass =
+    aspectRatio === "16:9"
+      ? styles.frame16x9
+      : aspectRatio === "1:1"
+      ? styles.frame1x1
+      : styles.frame9x16;
+
   return (
     <div className={styles.stepStack}>
-      <div className={styles.headerRow}>
-        <div>
-          <h2 className={styles.stepTitle}>
-            {isSpanish
-              ? "1. Idea o Guion, Duración y Encuadre"
-              : "1. Idea or Script, Duration & Aspect Ratio"}
-          </h2>
-          <p className={styles.stepSubtitle}>
-            {isSpanish
-              ? "Define tu idea o guion, la duración del video y su relación de aspecto desde el inicio."
-              : "Set your idea or script, video duration, and aspect ratio right from the start."}
-          </p>
-        </div>
+      {/* ROW 1: Idea / Script + Quick Ideas */}
+      <section className={styles.rowBlock}>
+        <div className={styles.headerRow}>
+          <div className={styles.headerCopy}>
+            <h2 className={styles.stepTitle}>
+              {isSpanish
+                ? "1. Idea o Guion, Duración y Encuadre"
+                : "1. Idea or Script, Duration & Aspect Ratio"}
+            </h2>
+            <p className={styles.stepSubtitle}>
+              {isSpanish
+                ? "Define tu idea o guion, la duración y el formato desde el inicio."
+                : "Set your idea or script, duration, and framing right from the start."}
+            </p>
+          </div>
 
-        <div
-          className={styles.modeToggleGroup}
-          role="group"
-          aria-label={isSpanish ? "Modo de entrada" : "Input mode"}
-        >
-          <button
-            type="button"
-            onClick={() => onModeChange("idea")}
-            className={`${styles.modeBtn} ${
-              mode === "idea" ? styles.modeBtnActive : ""
-            }`}
+          <div
+            className={styles.modeToggleGroup}
+            role="group"
+            aria-label={isSpanish ? "Modo de entrada" : "Input mode"}
           >
-            {isSpanish ? "Idea rápida" : "Quick Idea"}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleScriptClick}
-            aria-disabled={!policy.allowCustomScript}
-            className={`${styles.modeBtn} ${
-              mode === "custom_script" ? styles.modeBtnActive : ""
-            } ${!policy.allowCustomScript ? styles.modeBtnLocked : ""}`}
-          >
-            {isSpanish ? "Guion propio" : "Custom Script"}{" "}
-            {!policy.allowCustomScript ? "🔒" : ""}
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.inputSection}>
-        <textarea
-          value={prompt}
-          onChange={(e) => onPromptChange(e.target.value)}
-          placeholder={
-            mode === "custom_script"
-              ? isSpanish
-                ? "Pega o escribe aquí tu guion listo para narrar..."
-                : "Paste or write your ready-to-narrate script here..."
-              : isSpanish
-              ? "Ej. Explica cómo funcionan los agujeros negros en un tono claro y visual..."
-              : "E.g. Explain how black holes work in a clear, engaging tone..."
-          }
-          className={styles.promptTextarea}
-        />
-
-        <div className={styles.samplesRow}>
-          <span className={styles.samplesLabel}>
-            {isSpanish ? "Ideas rápidas:" : "Quick ideas:"}
-          </span>
-          {SAMPLE_IDEAS.map((sample) => (
             <button
-              key={sample.en}
               type="button"
-              onClick={() =>
-                onPromptChange(isSpanish ? sample.promptEs : sample.promptEn)
-              }
-              className={styles.sampleChip}
+              onClick={() => onModeChange("idea")}
+              className={`${styles.modeBtn} ${
+                mode === "idea" ? styles.modeBtnActive : ""
+              }`}
             >
-              {isSpanish ? sample.es : sample.en}
+              {isSpanish ? "Idea rápida" : "Quick Idea"}
             </button>
-          ))}
-        </div>
-      </div>
 
-      <div className={step3Styles.twoCols}>
-        <div className={step3Styles.sectionBlock}>
-          <h3 className={step3Styles.sectionHeading}>
+            <button
+              type="button"
+              onClick={handleScriptClick}
+              aria-disabled={!policy.allowCustomScript}
+              className={`${styles.modeBtn} ${
+                mode === "custom_script" ? styles.modeBtnActive : ""
+              } ${!policy.allowCustomScript ? styles.modeBtnLocked : ""}`}
+            >
+              {isSpanish ? "Guion propio" : "Custom Script"}
+              {!policy.allowCustomScript ? " 🔒" : ""}
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.inputSection}>
+          <textarea
+            value={prompt}
+            onChange={(e) => onPromptChange(e.target.value)}
+            placeholder={
+              mode === "custom_script"
+                ? isSpanish
+                  ? "Pega o escribe aquí tu guion listo para narrar..."
+                  : "Paste or write your ready-to-narrate script here..."
+                : isSpanish
+                ? "Ej. Explica cómo funcionan los agujeros negros en un tono claro y visual..."
+                : "E.g. Explain how black holes work in a clear, engaging tone..."
+            }
+            className={styles.promptTextarea}
+          />
+
+          <div className={styles.samplesRow}>
+            <span className={styles.samplesLabel}>
+              {isSpanish ? "Ideas:" : "Ideas:"}
+            </span>
+            <div className={styles.samplesScroller}>
+              {SAMPLE_IDEAS.map((sample) => (
+                <button
+                  key={sample.en}
+                  type="button"
+                  onClick={() =>
+                    onPromptChange(
+                      isSpanish ? sample.promptEs : sample.promptEn
+                    )
+                  }
+                  className={styles.sampleChip}
+                >
+                  {isSpanish ? sample.es : sample.en}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ROW 2: Video Duration */}
+      <section className={styles.rowBlock}>
+        <div className={styles.rowHeader}>
+          <h3 className={styles.sectionHeading}>
             {isSpanish ? "Duración del video" : "Video duration"}
           </h3>
-          <div className={step3Styles.pillRow}>
-            {DURATIONS.map((sec) => {
-              const allowed = effectiveDurations.includes(sec);
-              const isSelected = durationSec === sec;
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  disabled={!allowed}
-                  onClick={() => onDurationChange(sec)}
-                  className={`${step3Styles.pillBtn} ${
-                    isSelected ? step3Styles.pillBtnActive : ""
-                  } ${!allowed ? step3Styles.pillBtnLocked : ""}`}
-                >
-                  {!allowed ? "🔒 " : ""}
-                  {sec}s
-                </button>
-              );
-            })}
-          </div>
+          <span className={styles.sectionHint}>
+            {isSpanish
+              ? `${durationSec}s · ${policy.defaultResolution}`
+              : `${durationSec}s · ${policy.defaultResolution}`}
+          </span>
         </div>
 
-        <div className={step3Styles.sectionBlock}>
-          <h3 className={step3Styles.sectionHeading}>
+        <div className={styles.durationGrid}>
+          {DURATIONS.map(({ sec, scenesEs, scenesEn }) => {
+            const allowed = effectiveDurations.includes(sec);
+            const isSelected = durationSec === sec;
+            return (
+              <button
+                key={sec}
+                type="button"
+                disabled={!allowed}
+                onClick={() => onDurationChange(sec)}
+                className={`${styles.durationCard} ${
+                  isSelected ? styles.cardSelected : ""
+                } ${!allowed ? styles.cardLocked : ""}`}
+              >
+                <span className={styles.durationValue}>
+                  {!allowed ? "🔒 " : ""}
+                  {sec}s
+                </span>
+                <span className={styles.durationMeta}>
+                  {isSpanish ? scenesEs : scenesEn}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ROW 3: Aspect Ratio + Visual Format Frame Preview */}
+      <section className={styles.rowBlock}>
+        <div className={styles.rowHeader}>
+          <h3 className={styles.sectionHeading}>
             {isSpanish ? "Aspect Ratio" : "Aspect Ratio"}
           </h3>
-          <div className={step3Styles.pillRow}>
-            {ASPECT_RATIOS.map((ratio) => {
-              const allowed = effectiveAspectRatios.includes(ratio);
-              const isSelected = aspectRatio === ratio;
+          <span className={styles.sectionHint}>
+            {isSpanish
+              ? `${activeRatioMeta.labelEs} · ${activeRatioMeta.useEs}`
+              : `${activeRatioMeta.labelEn} · ${activeRatioMeta.useEn}`}
+          </span>
+        </div>
+
+        <div className={styles.aspectLayout}>
+          <div className={styles.aspectOptionsGrid}>
+            {ASPECT_RATIO_META.map((item) => {
+              const allowed = effectiveAspectRatios.includes(item.ratio);
+              const isSelected = aspectRatio === item.ratio;
               return (
                 <button
-                  key={ratio}
+                  key={item.ratio}
                   type="button"
                   disabled={!allowed}
-                  onClick={() => onAspectRatioChange(ratio)}
-                  className={`${step3Styles.pillBtn} ${
-                    isSelected ? step3Styles.pillBtnActive : ""
-                  } ${!allowed ? step3Styles.pillBtnLocked : ""}`}
+                  onClick={() => onAspectRatioChange(item.ratio)}
+                  className={`${styles.aspectCard} ${
+                    isSelected ? styles.cardSelected : ""
+                  } ${!allowed ? styles.cardLocked : ""}`}
                 >
-                  {!allowed ? "🔒 " : ""}
-                  {ratio}
+                  <div className={styles.aspectCardTop}>
+                    <span className={styles.aspectRatioValue}>
+                      {!allowed ? "🔒 " : ""}
+                      {item.ratio}
+                    </span>
+                    <span className={styles.aspectTag}>
+                      {isSpanish ? item.labelEs : item.labelEn}
+                    </span>
+                  </div>
+                  <span className={styles.aspectUse}>
+                    {isSpanish ? item.useEs : item.useEn}
+                  </span>
                 </button>
               );
             })}
           </div>
+
+          <div
+            className={styles.aspectStage}
+            aria-label={
+              isSpanish
+                ? `Vista previa de proporción ${aspectRatio}`
+                : `Aspect ratio preview ${aspectRatio}`
+            }
+          >
+            <div className={`${styles.previewFrame} ${frameClass}`}>
+              <div className={styles.previewSafeZone}>
+                <span className={styles.previewRatioBadge}>{aspectRatio}</span>
+                <span className={styles.previewFormatLabel}>
+                  {isSpanish
+                    ? activeRatioMeta.labelEs
+                    : activeRatioMeta.labelEn}
+                </span>
+              </div>
+            </div>
+            <div className={styles.previewStageMeta}>
+              <span className={styles.previewStageTitle}>
+                {isSpanish
+                  ? `Lienzo ${aspectRatio} (${policy.defaultResolution})`
+                  : `Canvas ${aspectRatio} (${policy.defaultResolution})`}
+              </span>
+              <span className={styles.previewStageSub}>
+                {isSpanish ? activeRatioMeta.useEs : activeRatioMeta.useEn}
+              </span>
+            </div>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

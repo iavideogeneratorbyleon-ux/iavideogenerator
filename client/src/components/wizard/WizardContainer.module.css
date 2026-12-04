@@ -23,7 +23,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem;
   padding: 0.75rem 1.1rem;
   border-bottom: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.2));
   background-color: color-mix(
@@ -32,13 +32,16 @@
     var(--bg-card, #111827)
   );
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .brandMeta {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.5rem;
   min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .brandMark {
@@ -52,6 +55,7 @@
   text-transform: uppercase;
   color: var(--brand-primary, #f97316);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stepCounter {
@@ -60,6 +64,9 @@
   font-weight: 600;
   color: var(--text-muted, #94a3b8);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .planBadge {
@@ -187,6 +194,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 1.05rem 1.15rem;
   box-sizing: border-box;
 }
@@ -282,22 +291,43 @@
   box-shadow: none;
 }
 
-/* Tablet y móvil: stepper horizontal compacto y barra inferior fija */
+/* Tablet y móvil: stepper horizontal compacto, cabecera sin empalme y scroll interno */
 @media (max-width: 860px) {
   .wizardFrame {
     border-radius: 0.875rem;
+    height: 100%;
+    max-height: 100%;
   }
 
   .topHeader {
-    padding: 0.6rem 0.85rem;
+    padding: 0.55rem 0.75rem;
+    gap: 0.4rem;
+  }
+
+  .brandMeta {
+    gap: 0.35rem;
+  }
+
+  .brandMark {
+    font-size: 0.66rem;
+    letter-spacing: 0.03em;
+  }
+
+  .stepCounter {
+    font-size: 0.66rem;
+  }
+
+  .planBadge {
+    padding: 0.16rem 0.5rem;
+    font-size: 0.62rem;
   }
 
   .stepNav {
     display: flex;
     overflow-x: auto;
     scrollbar-width: none;
-    gap: 0.4rem;
-    padding: 0.55rem 0.85rem;
+    gap: 0.35rem;
+    padding: 0.5rem 0.75rem;
   }
 
   .stepNav::-webkit-scrollbar {
@@ -306,46 +336,56 @@
 
   .stepTab {
     flex: 0 0 auto;
-    padding: 0.42rem 0.65rem;
-    font-size: 0.74rem;
+    padding: 0.38rem 0.58rem;
+    font-size: 0.72rem;
   }
 
   .stepBody {
-    padding: 0.85rem 0.85rem 5.25rem;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem 0.75rem 1rem;
   }
 
   .footerBar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 40;
-    padding: 0.65rem 0.85rem calc(0.65rem + env(safe-area-inset-bottom, 0px));
+    position: relative;
+    padding: 0.6rem 0.75rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.24));
     background-color: color-mix(
       in srgb,
       var(--bg-card, #111827) 94%,
       var(--bg-page, #0b0f19)
     );
-    backdrop-filter: blur(10px);
-    box-shadow: 0 -8px 24px rgba(2, 6, 23, 0.18);
+    flex-shrink: 0;
   }
 
   .footerActions {
     width: 100%;
     margin-left: 0;
-    gap: 0.55rem;
+    gap: 0.5rem;
   }
 
   .secondaryBtn,
   .primaryBtn {
     flex: 1 1 0;
     text-align: center;
-    padding: 0.62rem 0.8rem;
+    padding: 0.56rem 0.75rem;
   }
 }
 
-/* Botones de navegación del Wizard (móvil fijo abajo + tablet/laptop) */
+/* En pantallas muy angostas (<= 400px), compactamos aún más la barra superior */
+@media (max-width: 400px) {
+  .brandMark span:last-child {
+    display: none;
+  }
+
+  .stepCounter {
+    font-size: 0.68rem;
+  }
+}
+
+/* Botones de navegación del Wizard */
 .backButton {
   display: inline-flex;
   align-items: center;
