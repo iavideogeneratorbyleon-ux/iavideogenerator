@@ -1,9 +1,13 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
+import { InfoPopover } from '../ui/InfoPopover/InfoPopover';
 import { type LegalDocType } from '../terms-modal/TermsModal';
 import { type WizardStepNumber } from './WizardContainer';
 import { getPlanWizardPolicy, type PlanTier } from './wizardPlanConfig';
 import { type StudioLiteDraft } from './wizardStorage';
 import styles from './WizardStep5.module.css';
+
+export type WizardStep5ErrorField = 'terms' | 'aiDisclaimer' | null;
 
 interface WizardStep5Props {
   draft: StudioLiteDraft;
@@ -21,6 +25,8 @@ interface WizardStep5Props {
   acceptedAiDisclaimer: boolean;
   showTermsError: boolean;
   showAiDisclaimerError: boolean;
+  errorField?: WizardStep5ErrorField;
+  errorNonce?: number;
   onAcceptedTermsChange: (checked: boolean) => void;
   onAcceptedAiDisclaimerChange: (checked: boolean) => void;
   onOpenLegalDoc: (docType: LegalDocType) => void;
@@ -42,6 +48,8 @@ function WizardStep5({
   acceptedAiDisclaimer,
   showTermsError,
   showAiDisclaimerError,
+  errorField = null,
+  errorNonce = 0,
   onAcceptedTermsChange,
   onAcceptedAiDisclaimerChange,
   onOpenLegalDoc,
@@ -50,6 +58,30 @@ function WizardStep5({
   const { language } = useTranslation();
   const isSpanish = language === 'es';
   const policy = getPlanWizardPolicy(planTier);
+
+  const termsRowRef = useRef<HTMLLabelElement | null>(null);
+  const aiDisclaimerRowRef = useRef<HTMLLabelElement | null>(null);
+
+  useEffect(() => {
+    const activeError =
+      errorField ??
+      (showTermsError
+        ? 'terms'
+        : showAiDisclaimerError
+        ? 'aiDisclaimer'
+        : null);
+    if (!activeError) return;
+
+    const targetEl =
+      activeError === 'terms'
+        ? termsRowRef.current
+        : aiDisclaimerRowRef.current;
+
+    targetEl?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }, [errorField, errorNonce, showTermsError, showAiDisclaimerError]);
 
   const effectiveMusicKey =
     selectedMusicKey ??
@@ -184,6 +216,10 @@ function WizardStep5({
     },
   ];
 
+  const termsNeedsAttention = showTermsError || errorField === 'terms';
+  const disclaimerNeedsAttention =
+    showAiDisclaimerError || errorField === 'aiDisclaimer';
+
   return (
     <div className={styles.stepStack}>
       <div className={styles.stepHeader}>
@@ -191,6 +227,18 @@ function WizardStep5({
           {isSpanish
             ? '5. Revisión de tus 10 Opciones y Generación'
             : '5. Review Your 10 Selections & Generate'}
+          <InfoPopover
+            title={
+              isSpanish
+                ? 'Revisión final'
+                : 'Final review'
+            }
+            text={
+              isSpanish
+                ? 'Puedes pulsar Editar en cualquier tarjeta para volver directo a ese paso y ajustar tu selección.'
+                : 'Click Edit on any card to jump back to that step and fine-tune your selection.'
+            }
+          />
         </h2>
         <p className={styles.stepSubtitle}>
           {isSpanish
@@ -251,9 +299,11 @@ function WizardStep5({
 
       <div className={styles.legalBox}>
         <label
+          key={termsNeedsAttention ? `terms-err-${errorNonce}` : 'terms-ok'}
+          ref={termsRowRef}
           className={`${styles.checkboxRow} ${
-            showTermsError ? styles.checkboxRowError : ''
-          }`}
+            termsNeedsAttention ? styles.checkboxRowError : ''
+          } ${termsNeedsAttention ? styles.fieldErrorShake : ''}`}
         >
           <input
             type="checkbox"
@@ -285,9 +335,15 @@ function WizardStep5({
         </label>
 
         <label
+          key={
+            disclaimerNeedsAttention
+              ? `disclaimer-err-${errorNonce}`
+              : 'disclaimer-ok'
+          }
+          ref={aiDisclaimerRowRef}
           className={`${styles.checkboxRow} ${
-            showAiDisclaimerError ? styles.checkboxRowError : ''
-          }`}
+            disclaimerNeedsAttention ? styles.checkboxRowError : ''
+          } ${disclaimerNeedsAttention ? styles.fieldErrorShake : ''}`}
         >
           <input
             type="checkbox"

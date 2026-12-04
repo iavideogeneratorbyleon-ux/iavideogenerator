@@ -1,15 +1,14 @@
-//StudioLiteWorkspaceWizard
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useTranslation } from "../../hooks/useTranslations";
 import { TermsModal, type LegalDocType } from "../terms-modal/TermsModal";
 import WizardContainer, { type WizardStepNumber } from "./WizardContainer";
 import WizardProcessingStep from "./WizardProcessingStep";
-import WizardStep1 from "./WizardStep1";
+import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
 import WizardStep3 from "./WizardStep3";
 import WizardStep4 from "./WizardStep4";
-import WizardStep5 from "./WizardStep5";
+import WizardStep5, { type WizardStep5ErrorField } from "./WizardStep5";
 import {
   PRESET_CATEGORY_ITEMS,
   PRESET_VARIANT_ITEMS,
@@ -718,6 +717,12 @@ function StudioLiteWorkspaceWizard({
   });
 
   const [validationError, setValidationError] = useState<string>("");
+  const [validationAlertKey, setValidationAlertKey] = useState<number>(0);
+  const [step1ErrorField, setStep1ErrorField] =
+    useState<WizardStep1ErrorField>(null);
+  const [step5ErrorField, setStep5ErrorField] =
+    useState<WizardStep5ErrorField>(null);
+  const [fieldErrorNonce, setFieldErrorNonce] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [resetNonce, setResetNonce] = useState<number>(0);
   const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
@@ -728,6 +733,33 @@ function StudioLiteWorkspaceWizard({
     useState<boolean>(false);
   const [termsModalType, setTermsModalType] = useState<LegalDocType>("terms");
   const [isTermsModalOpen, setIsTermsModalOpen] = useState<boolean>(false);
+
+  const triggerValidationAlert = useCallback(
+    (
+      message: string,
+      options?: {
+        step1Field?: WizardStep1ErrorField;
+        step5Field?: WizardStep5ErrorField;
+      }
+    ) => {
+      setValidationError(message);
+      setValidationAlertKey((k) => k + 1);
+      if (options?.step1Field) {
+        setStep1ErrorField(options.step1Field);
+      }
+      if (options?.step5Field) {
+        setStep5ErrorField(options.step5Field);
+      }
+      setFieldErrorNonce((n) => n + 1);
+    },
+    []
+  );
+
+  const clearValidationAlert = useCallback(() => {
+    setValidationError("");
+    setStep1ErrorField(null);
+    setStep5ErrorField(null);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -945,9 +977,9 @@ function StudioLiteWorkspaceWizard({
         saveWizardState(nextState);
         return nextState;
       });
-      setValidationError("");
+      clearValidationAlert();
     },
-    [lang, normalizedPlan, remoteCatalog]
+    [clearValidationAlert, lang, normalizedPlan, remoteCatalog]
   );
 
   useEffect(() => {
@@ -1022,16 +1054,17 @@ function StudioLiteWorkspaceWizard({
     async (draftToRun: DraftWithOptions) => {
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
-        setValidationError(
+        triggerValidationAlert(
           lang === "es"
             ? "El campo de idea o guion es obligatorio para generar el video."
-            : "Idea or script content is required to generate the video."
+            : "Idea or script content is required to generate the video.",
+          { step1Field: "prompt" }
         );
         return;
       }
 
       setIsProcessing(true);
-      setValidationError("");
+      clearValidationAlert();
 
       const jobId = `job_${Date.now()}`;
       const videoTitle =
@@ -1201,7 +1234,7 @@ function StudioLiteWorkspaceWizard({
 
         if (!response.ok || data?.success === false) {
           setIsProcessing(false);
-          setValidationError(
+          triggerValidationAlert(
             data?.error ||
               data?.details ||
               data?.message ||
@@ -1288,7 +1321,7 @@ function StudioLiteWorkspaceWizard({
       } catch (err) {
         console.error("Error connecting Wizard to pipeline backend:", err);
         setIsProcessing(false);
-        setValidationError(
+        triggerValidationAlert(
           lang === "es"
             ? "Error de conexión con el servidor del pipeline. Verifica que el backend esté activo."
             : "Connection error with the pipeline server. Make sure the backend is running."
@@ -1297,6 +1330,7 @@ function StudioLiteWorkspaceWizard({
     },
     [
       activeVoices,
+      clearValidationAlert,
       lang,
       normalizedPlan,
       onGenerationCompleted,
@@ -1305,6 +1339,7 @@ function StudioLiteWorkspaceWizard({
       planPolicy.defaultResolution,
       planPolicy.subtitleMode,
       remoteCatalog,
+      triggerValidationAlert,
       user,
     ]
   );
@@ -1331,13 +1366,13 @@ function StudioLiteWorkspaceWizard({
 
   const handleStepSelect = (targetStep: WizardStepNumber) => {
     if (targetStep <= currentStep) {
-      setValidationError("");
+      clearValidationAlert();
       updateDraft((prev) => ({ ...prev, currentStep: targetStep }));
     }
   };
 
   const handleBack = () => {
-    setValidationError("");
+    clearValidationAlert();
     if (currentStep > 1) {
       const prevStep = (currentStep - 1) as WizardStepNumber;
       updateDraft((prev) => ({ ...prev, currentStep: prevStep }));
@@ -1348,26 +1383,29 @@ function StudioLiteWorkspaceWizard({
 
   const handleNextOrGenerate = () => {
     if (currentStep === 1 && !wizardState.draft.prompt.trim()) {
-      setValidationError(
+      triggerValidationAlert(
         lang === "es"
           ? "Escribe una idea o guion breve antes de pasar al Paso 2."
-          : "Enter a brief idea or script before moving to Step 2."
+          : "Enter a brief idea or script before moving to Step 2.",
+        { step1Field: "prompt" }
       );
       return;
     }
 
     if (currentStep < 5) {
-      setValidationError("");
+      clearValidationAlert();
       const nextStep = (currentStep + 1) as WizardStepNumber;
       updateDraft((prev) => ({ ...prev, currentStep: nextStep }));
       return;
     }
 
     if (!wizardState.draft.prompt.trim()) {
-      setValidationError(
+      updateDraft((prev) => ({ ...prev, currentStep: 1 }));
+      triggerValidationAlert(
         lang === "es"
           ? "El contenido (idea o guion) es obligatorio en el Paso 1 antes de generar."
-          : "Content (idea or script) is required in Step 1 before generating."
+          : "Content (idea or script) is required in Step 1 before generating.",
+        { step1Field: "prompt" }
       );
       return;
     }
@@ -1379,10 +1417,11 @@ function StudioLiteWorkspaceWizard({
       if (!acceptedAiDisclaimer) {
         setShowAiDisclaimerError(true);
       }
-      setValidationError(
+      triggerValidationAlert(
         lang === "es"
           ? "Debes aceptar los Términos de Servicio, la Política de Generación de Contenido con IA y la variabilidad de duración y resultados antes de generar."
-          : "You must accept the Terms of Service, AI Content Generation Policy, and duration/output variability policy before generating."
+          : "You must accept the Terms of Service, AI Content Generation Policy, and duration/output variability policy before generating.",
+        { step5Field: !acceptedTerms ? "terms" : "aiDisclaimer" }
       );
       return;
     }
@@ -1441,6 +1480,9 @@ function StudioLiteWorkspaceWizard({
         currentStep={currentStep}
         planLabel={planPolicy.label[lang]}
         isProcessing={isProcessing}
+        validationMessage={validationError}
+        validationAlertKey={validationAlertKey}
+        onDismissValidation={clearValidationAlert}
         onSelectStep={handleStepSelect}
         onBack={handleBack}
         onNextOrGenerate={handleNextOrGenerate}
@@ -1453,12 +1495,6 @@ function StudioLiteWorkspaceWizard({
           />
         ) : (
           <>
-            {validationError && (
-              <p className={styles.validationBanner} role="alert">
-                {validationError}
-              </p>
-            )}
-
             {currentStep === 1 && (
               <WizardStep1
                 key={`step1-${resetNonce}`}
@@ -1467,6 +1503,8 @@ function StudioLiteWorkspaceWizard({
                 durationSec={wizardState.draft.durationSec}
                 aspectRatio={wizardState.draft.aspectRatio}
                 planTier={normalizedPlan}
+                errorField={step1ErrorField}
+                errorNonce={fieldErrorNonce}
                 onModeChange={(mode) =>
                   updateDraft((prev) => ({ ...prev, mode }))
                 }
@@ -1480,7 +1518,7 @@ function StudioLiteWorkspaceWizard({
                   updateDraft((prev) => ({ ...prev, aspectRatio }))
                 }
                 onLockedScriptMode={() =>
-                  setValidationError(
+                  triggerValidationAlert(
                     lang === "es"
                       ? "El modo guion personalizado requiere un plan superior."
                       : "Custom script mode requires a higher plan."
@@ -1573,12 +1611,19 @@ function StudioLiteWorkspaceWizard({
                 acceptedAiDisclaimer={acceptedAiDisclaimer}
                 showTermsError={showTermsError}
                 showAiDisclaimerError={showAiDisclaimerError}
+                errorField={step5ErrorField}
+                errorNonce={fieldErrorNonce}
                 onAcceptedTermsChange={(checked) => {
                   setAcceptedTerms(checked);
                   if (checked) {
                     setShowTermsError(false);
+                    if (step5ErrorField === "terms") {
+                      setStep5ErrorField(
+                        !acceptedAiDisclaimer ? "aiDisclaimer" : null
+                      );
+                    }
                     if (acceptedAiDisclaimer) {
-                      setValidationError("");
+                      clearValidationAlert();
                     }
                   }
                 }}
@@ -1586,8 +1631,11 @@ function StudioLiteWorkspaceWizard({
                   setAcceptedAiDisclaimer(checked);
                   if (checked) {
                     setShowAiDisclaimerError(false);
+                    if (step5ErrorField === "aiDisclaimer") {
+                      setStep5ErrorField(!acceptedTerms ? "terms" : null);
+                    }
                     if (acceptedTerms) {
-                      setValidationError("");
+                      clearValidationAlert();
                     }
                   }
                 }}
@@ -1595,9 +1643,10 @@ function StudioLiteWorkspaceWizard({
                   setTermsModalType(docType);
                   setIsTermsModalOpen(true);
                 }}
-                onJumpToStep={(step) =>
-                  updateDraft((prev) => ({ ...prev, currentStep: step }))
-                }
+                onJumpToStep={(step) => {
+                  clearValidationAlert();
+                  updateDraft((prev) => ({ ...prev, currentStep: step }));
+                }}
               />
             )}
           </>
@@ -1611,8 +1660,11 @@ function StudioLiteWorkspaceWizard({
         onAccept={() => {
           setAcceptedTerms(true);
           setShowTermsError(false);
+          if (step5ErrorField === "terms") {
+            setStep5ErrorField(!acceptedAiDisclaimer ? "aiDisclaimer" : null);
+          }
           if (acceptedAiDisclaimer) {
-            setValidationError("");
+            clearValidationAlert();
           }
         }}
       />

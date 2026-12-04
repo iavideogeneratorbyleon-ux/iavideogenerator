@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
+import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
 import {
   getPlanWizardPolicy,
   type AllowedDurationSec,
@@ -8,6 +10,8 @@ import {
 import { type WizardAspectRatio } from "./wizardStorage";
 import styles from "./WizardStep1.module.css";
 
+export type WizardStep1ErrorField = "prompt" | "durationSec" | "aspectRatio" | null;
+
 interface WizardStep1Props {
   mode: WizardInputMode;
   prompt: string;
@@ -16,6 +20,8 @@ interface WizardStep1Props {
   planTier: PlanTier;
   allowedDurationsSec?: AllowedDurationSec[];
   allowedAspectRatios?: WizardAspectRatio[];
+  errorField?: WizardStep1ErrorField;
+  errorNonce?: number;
   onModeChange: (mode: WizardInputMode) => void;
   onPromptChange: (prompt: string) => void;
   onDurationChange: (duration: AllowedDurationSec) => void;
@@ -103,6 +109,8 @@ function WizardStep1({
   planTier,
   allowedDurationsSec,
   allowedAspectRatios,
+  errorField = null,
+  errorNonce = 0,
   onModeChange,
   onPromptChange,
   onDurationChange,
@@ -112,6 +120,25 @@ function WizardStep1({
   const { language } = useTranslation();
   const isSpanish = language === "es";
   const policy = getPlanWizardPolicy(planTier);
+
+  const promptSectionRef = useRef<HTMLDivElement | null>(null);
+  const durationSectionRef = useRef<HTMLElement | null>(null);
+  const aspectSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!errorField) return;
+    const targetEl =
+      errorField === "prompt"
+        ? promptSectionRef.current
+        : errorField === "durationSec"
+        ? durationSectionRef.current
+        : aspectSectionRef.current;
+
+    targetEl?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [errorField, errorNonce]);
 
   const effectiveDurations = allowedDurationsSec?.length
     ? allowedDurationsSec
@@ -150,6 +177,16 @@ function WizardStep1({
               {isSpanish
                 ? "1. Idea o Guion, Duración y Encuadre"
                 : "1. Idea or Script, Duration & Aspect Ratio"}
+              <InfoPopover
+                title={
+                  isSpanish ? "Idea o Guion" : "Idea or Script"
+                }
+                text={
+                  isSpanish
+                    ? "Escribe una idea breve para que la IA redacte la narración o pega un guion listo si tu plan lo permite."
+                    : "Enter a short idea for AI narration or paste a ready script if your plan supports custom scripts."
+                }
+              />
             </h2>
             <p className={styles.stepSubtitle}>
               {isSpanish
@@ -187,7 +224,13 @@ function WizardStep1({
           </div>
         </div>
 
-        <div className={styles.inputSection}>
+        <div
+          key={errorField === "prompt" ? `prompt-err-${errorNonce}` : "prompt-ok"}
+          ref={promptSectionRef}
+          className={`${styles.inputSection} ${
+            errorField === "prompt" ? styles.fieldErrorShake : ""
+          }`}
+        >
           <textarea
             value={prompt}
             onChange={(e) => onPromptChange(e.target.value)}
@@ -200,7 +243,10 @@ function WizardStep1({
                 ? "Ej. Explica cómo funcionan los agujeros negros en un tono claro y visual..."
                 : "E.g. Explain how black holes work in a clear, engaging tone..."
             }
-            className={styles.promptTextarea}
+            aria-invalid={errorField === "prompt"}
+            className={`${styles.promptTextarea} ${
+              errorField === "prompt" ? styles.inputInvalid : ""
+            }`}
           />
 
           <div className={styles.samplesRow}>
@@ -228,10 +274,28 @@ function WizardStep1({
       </section>
 
       {/* ROW 2: Video Duration */}
-      <section className={styles.rowBlock}>
+      <section
+        key={
+          errorField === "durationSec"
+            ? `duration-err-${errorNonce}`
+            : "duration-ok"
+        }
+        ref={durationSectionRef}
+        className={`${styles.rowBlock} ${
+          errorField === "durationSec" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.rowHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Duración del video" : "Video duration"}
+            <InfoPopover
+              title={isSpanish ? "Duración estimada" : "Estimated duration"}
+              text={
+                isSpanish
+                  ? "A mayor duración, el guion y las escenas tendrán más desarrollo y detalle."
+                  : "Longer durations allow fuller script pacing and more scenes."
+              }
+            />
           </h3>
           <span className={styles.sectionHint}>
             {isSpanish
@@ -252,7 +316,9 @@ function WizardStep1({
                 onClick={() => onDurationChange(sec)}
                 className={`${styles.durationCard} ${
                   isSelected ? styles.cardSelected : ""
-                } ${!allowed ? styles.cardLocked : ""}`}
+                } ${!allowed ? styles.cardLocked : ""} ${
+                  errorField === "durationSec" ? styles.cardErrorBorder : ""
+                }`}
               >
                 <span className={styles.durationValue}>
                   {!allowed ? "🔒 " : ""}
@@ -268,10 +334,28 @@ function WizardStep1({
       </section>
 
       {/* ROW 3: Aspect Ratio + Visual Format Frame Preview */}
-      <section className={styles.rowBlock}>
+      <section
+        key={
+          errorField === "aspectRatio"
+            ? `aspect-err-${errorNonce}`
+            : "aspect-ok"
+        }
+        ref={aspectSectionRef}
+        className={`${styles.rowBlock} ${
+          errorField === "aspectRatio" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.rowHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Aspect Ratio" : "Aspect Ratio"}
+            <InfoPopover
+              title={isSpanish ? "Proporción de pantalla" : "Screen aspect ratio"}
+              text={
+                isSpanish
+                  ? "Elige 9:16 para videos verticales cortos, 1:1 para feed o 16:9 para formato horizontal."
+                  : "Pick 9:16 for vertical short-form, 1:1 for social feeds, or 16:9 for widescreen."
+              }
+            />
           </h3>
           <span className={styles.sectionHint}>
             {isSpanish
@@ -293,7 +377,9 @@ function WizardStep1({
                   onClick={() => onAspectRatioChange(item.ratio)}
                   className={`${styles.aspectCard} ${
                     isSelected ? styles.cardSelected : ""
-                  } ${!allowed ? styles.cardLocked : ""}`}
+                  } ${!allowed ? styles.cardLocked : ""} ${
+                    errorField === "aspectRatio" ? styles.cardErrorBorder : ""
+                  }`}
                 >
                   <div className={styles.aspectCardTop}>
                     <span className={styles.aspectRatioValue}>

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
+import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
 import {
   type PresetOptionItem,
   type VisualFormatItem,
@@ -10,6 +11,8 @@ import {
   type PlanTier,
 } from "./wizardPlanConfig";
 import styles from "./WizardStep2.module.css";
+
+export type WizardStep2ErrorField = "presetId" | "selectedFormatId" | null;
 
 export interface CatalogFormatItem extends VisualFormatItem {
   trending?: boolean;
@@ -23,6 +26,8 @@ interface WizardStep2Props {
   selectedFormatId: string;
   planTier: PlanTier;
   formats: CatalogFormatItem[];
+  errorField?: WizardStep2ErrorField;
+  errorNonce?: number;
   onSelectPreset: (presetId: string) => void;
   onSelectFormat: (formatId: string) => void;
 }
@@ -54,6 +59,8 @@ function WizardStep2({
   selectedFormatId,
   planTier,
   formats,
+  errorField = null,
+  errorNonce = 0,
   onSelectPreset,
   onSelectFormat,
 }: WizardStep2Props) {
@@ -61,6 +68,22 @@ function WizardStep2({
   const isSpanish = language === "es";
   const lang = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
+
+  const presetSectionRef = useRef<HTMLElement | null>(null);
+  const formatSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!errorField) return;
+    const targetEl =
+      errorField === "presetId"
+        ? presetSectionRef.current
+        : formatSectionRef.current;
+
+    targetEl?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [errorField, errorNonce]);
 
   const uniquePresets = presets.filter(
     (item, idx, arr) =>
@@ -77,6 +100,18 @@ function WizardStep2({
           {isSpanish
             ? "2. Preset Narrativo y Formato Visual"
             : "2. Narrative Preset & Visual Format"}
+          <InfoPopover
+            title={
+              isSpanish
+                ? "Preset y Formato Visual"
+                : "Preset & Visual Format"
+            }
+            text={
+              isSpanish
+                ? "El preset guía el tono y ritmo del guion; el formato visual define el estilo gráfico de tus escenas."
+                : "The preset shapes script tone and pacing; the visual format sets the graphic look of your scenes."
+            }
+          />
         </h2>
         <p className={styles.stepSubtitle}>
           {isSpanish
@@ -86,10 +121,28 @@ function WizardStep2({
       </div>
 
       {/* Section 1: Narrative preset (compact text cards without images) */}
-      <section className={styles.sectionBlock}>
+      <section
+        key={
+          errorField === "presetId" ? `preset-err-${errorNonce}` : "preset-ok"
+        }
+        ref={presetSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "presetId" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Preset narrativo" : "Narrative preset"}
+            <InfoPopover
+              title={
+                isSpanish ? "Preset narrativo" : "Narrative preset"
+              }
+              text={
+                isSpanish
+                  ? "Ajusta la estructura narrativa (educativa, cinematográfica, historia, análisis, etc.)."
+                  : "Tunes narrative structure (educational, cinematic, storytelling, reviews, and more)."
+              }
+            />
           </h3>
           {activePreset && (
             <span className={styles.sectionSelection}>
@@ -123,7 +176,9 @@ function WizardStep2({
                 onClick={() => onSelectPreset(preset.id)}
                 className={`${styles.presetCard} ${
                   isSelected ? styles.optionCardSelected : ""
-                } ${!catalogAvailable ? styles.optionCardLocked : ""}`}
+                } ${!catalogAvailable ? styles.optionCardLocked : ""} ${
+                  errorField === "presetId" ? styles.cardErrorBorder : ""
+                }`}
               >
                 <div className={styles.cardTopRow}>
                   <span className={styles.cardTitle}>
@@ -144,10 +199,28 @@ function WizardStep2({
       </section>
 
       {/* Section 2: Visual format */}
-      <section className={styles.sectionBlock}>
+      <section
+        key={
+          errorField === "selectedFormatId"
+            ? `format-err-${errorNonce}`
+            : "format-ok"
+        }
+        ref={formatSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "selectedFormatId" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Formato visual" : "Visual format"}
+            <InfoPopover
+              title={isSpanish ? "Formato visual" : "Visual format"}
+              text={
+                isSpanish
+                  ? "Define la estética visual base con la que se renderizarán los cuadros del video."
+                  : "Defines the visual aesthetic used to render frames across your video."
+              }
+            />
           </h3>
           {activeFormat && (
             <span className={styles.sectionSelection}>
@@ -190,7 +263,9 @@ function WizardStep2({
                 onClick={() => onSelectFormat(fmt.id)}
                 className={`${styles.formatCard} ${
                   isSelected ? styles.optionCardSelected : ""
-                } ${access.locked ? styles.optionCardLocked : ""}`}
+                } ${access.locked ? styles.optionCardLocked : ""} ${
+                  errorField === "selectedFormatId" ? styles.cardErrorBorder : ""
+                }`}
               >
                 <Step2CardImage id={fmt.id} label={fmt.label[lang]} />
                 <div className={styles.cardTopRow}>

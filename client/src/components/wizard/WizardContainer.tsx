@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
+import WizardValidationAlert from "../../components/ui/wizard-validation-alert/WizardValidationAlert";
 import styles from "./WizardContainer.module.css";
 
 export type WizardStepNumber = 1 | 2 | 3 | 4 | 5;
@@ -9,6 +10,9 @@ interface WizardContainerProps {
   planLabel?: string;
   isProcessing?: boolean;
   canAdvance?: boolean;
+  validationMessage?: string;
+  validationAlertKey?: number;
+  onDismissValidation?: () => void;
   onSelectStep: (step: WizardStepNumber) => void;
   onBack: () => void;
   onNextOrGenerate: () => void;
@@ -32,6 +36,9 @@ function WizardContainer({
   planLabel,
   isProcessing = false,
   canAdvance = true,
+  validationMessage = "",
+  validationAlertKey = 0,
+  onDismissValidation,
   onSelectStep,
   onBack,
   onNextOrGenerate,
@@ -119,7 +126,18 @@ function WizardContainer({
         })}
       </nav>
 
-      <div className={styles.stepBody}>{children}</div>
+      <div className={styles.stepBody}>
+        {validationMessage && onDismissValidation && (
+          <div className={styles.alertSlot}>
+            <WizardValidationAlert
+              message={validationMessage}
+              alertKey={validationAlertKey}
+              onDismiss={onDismissValidation}
+            />
+          </div>
+        )}
+        {children}
+      </div>
 
       {!isProcessing && (
         <footer className={styles.footerBar}>

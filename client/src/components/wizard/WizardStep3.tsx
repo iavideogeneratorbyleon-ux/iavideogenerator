@@ -1,5 +1,6 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
+import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
 import { type SubtitleStyleOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
   getPlanWizardPolicy,
@@ -9,6 +10,8 @@ import {
 } from "./wizardPlanConfig";
 import step4Styles from "./WizardStep4.module.css";
 import styles from "./WizardStep3.module.css";
+
+export type WizardStep3ErrorField = "mediaMode" | "subtitleStyle" | null;
 
 export interface CatalogMediaModeOption {
   id: WizardMediaMode;
@@ -37,6 +40,8 @@ interface WizardStep3Props {
   subtitleStyle: string;
   canChooseSubtitleStyle: boolean;
   subtitleStyles: CatalogSubtitleStyleOption[];
+  errorField?: WizardStep3ErrorField;
+  errorNonce?: number;
   onMediaModeChange?: (mode: WizardMediaMode) => void;
   onSubtitlesEnabledChange: (enabled: boolean) => void;
   onSubtitleStyleChange: (styleId: string) => void;
@@ -152,6 +157,8 @@ function WizardStep3({
   subtitleStyle,
   canChooseSubtitleStyle,
   subtitleStyles,
+  errorField = null,
+  errorNonce = 0,
   onMediaModeChange,
   onSubtitlesEnabledChange,
   onSubtitleStyleChange,
@@ -160,6 +167,22 @@ function WizardStep3({
   const isSpanish = language === "es";
   const lang = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
+
+  const mediaSectionRef = useRef<HTMLElement | null>(null);
+  const subtitlesSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!errorField) return;
+    const targetEl =
+      errorField === "mediaMode"
+        ? mediaSectionRef.current
+        : subtitlesSectionRef.current;
+
+    targetEl?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [errorField, errorNonce]);
 
   const activeMediaModes = mediaModeOptions?.length
     ? mediaModeOptions
@@ -191,6 +214,18 @@ function WizardStep3({
           {isSpanish
             ? "3. Modo Visual de Escenas y Subtítulos"
             : "3. Scene Visual Mode & Video Subtitles"}
+          <InfoPopover
+            title={
+              isSpanish
+                ? "Movimiento y Subtítulos"
+                : "Motion & Subtitles"
+            }
+            text={
+              isSpanish
+                ? "Elige cómo se animan las escenas y si deseas incrustar subtítulos sincronizados."
+                : "Choose how scenes animate and whether to include synced on-screen subtitles."
+            }
+          />
         </h2>
         <p className={styles.stepSubtitle}>
           {isSpanish
@@ -199,10 +234,28 @@ function WizardStep3({
         </p>
       </div>
 
-      <section className={styles.sectionBlock}>
+      <section
+        key={
+          errorField === "mediaMode" ? `media-err-${errorNonce}` : "media-ok"
+        }
+        ref={mediaSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "mediaMode" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Modo visual de escenas" : "Scene visual mode"}
+            <InfoPopover
+              title={
+                isSpanish ? "Modo visual de escenas" : "Scene visual mode"
+              }
+              text={
+                isSpanish
+                  ? "Imagen + paneo aplica movimiento de cámara suave; escenas animadas o clips generan mayor dinamismo visual."
+                  : "Image + camera motion adds smooth pans; motion scenes or short clips deliver higher visual dynamism."
+              }
+            />
           </h3>
           {activeModeItem && (
             <span className={styles.sectionSelection}>
@@ -241,7 +294,9 @@ function WizardStep3({
                 }}
                 className={`${styles.optionCard} ${
                   isSelected ? styles.optionCardSelected : ""
-                } ${isLocked ? styles.optionCardLocked : ""}`}
+                } ${isLocked ? styles.optionCardLocked : ""} ${
+                  errorField === "mediaMode" ? styles.cardErrorBorder : ""
+                }`}
               >
                 <div className={styles.cardTitleRow}>
                   <span className={styles.cardTitle}>
@@ -259,10 +314,28 @@ function WizardStep3({
         </div>
       </section>
 
-      <section className={styles.sectionBlock}>
+      <section
+        key={
+          errorField === "subtitleStyle"
+            ? `subs-err-${errorNonce}`
+            : "subs-ok"
+        }
+        ref={subtitlesSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "subtitleStyle" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "Subtítulos en video" : "Video subtitles"}
+            <InfoPopover
+              title={isSpanish ? "Subtítulos en video" : "Video subtitles"}
+              text={
+                isSpanish
+                  ? "Activa subtítulos y selecciona un estilo visual recomendado para tu formato."
+                  : "Enable subtitles and pick a visual caption style tailored to your format."
+              }
+            />
           </h3>
           <span className={styles.sectionSelection}>
             {policy.allowSubtitles && subtitlesEnabled
@@ -275,7 +348,11 @@ function WizardStep3({
           </span>
         </div>
 
-        <div className={`${step4Styles.subtitlesCard} ${styles.subtitlesCompact}`}>
+        <div
+          className={`${step4Styles.subtitlesCard} ${styles.subtitlesCompact} ${
+            errorField === "subtitleStyle" ? styles.cardErrorBorder : ""
+          }`}
+        >
           <label className={step4Styles.toggleRow}>
             <div>
               <span className={step4Styles.toggleTitle}>
@@ -349,7 +426,11 @@ function WizardStep3({
                       }}
                       className={`${styles.subtitleCard} ${
                         isSelected ? styles.subtitleCardSelected : ""
-                      } ${!isStyleAllowed ? styles.optionCardLocked : ""}`}
+                      } ${!isStyleAllowed ? styles.optionCardLocked : ""} ${
+                        errorField === "subtitleStyle"
+                          ? styles.cardErrorBorder
+                          : ""
+                      }`}
                     >
                       <div className={styles.cardTitleRow}>
                         <span className={styles.cardTitle}>

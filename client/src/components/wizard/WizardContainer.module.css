@@ -449,3 +449,7 @@
   transform: none;
   box-shadow: none;
 }
+
+.alertSlot {
+  margin-bottom: 0.85rem;
+}

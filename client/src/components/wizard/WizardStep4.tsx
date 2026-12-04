@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
+import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
 import { type VoiceOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
   getPlanWizardPolicy,
@@ -7,6 +8,12 @@ import {
   type WizardNarrationMode,
 } from "./wizardPlanConfig";
 import styles from "./WizardStep4.module.css";
+
+export type WizardStep4ErrorField =
+  | "voice"
+  | "music"
+  | "narrationStructure"
+  | null;
 
 export interface CatalogVoiceOption extends VoiceOptionItem {
   trending?: boolean;
@@ -33,6 +40,8 @@ interface WizardStep4Props {
   planTier: PlanTier;
   promptText: string;
   voices: CatalogVoiceOption[];
+  errorField?: WizardStep4ErrorField;
+  errorNonce?: number;
   onVoiceChange: (voiceId: string) => void;
   onNarrationModeChange: (mode: WizardNarrationMode) => void;
   onCustomNarrationHookChange: (hook: string) => void;
@@ -211,6 +220,8 @@ function WizardStep4({
   planTier,
   promptText,
   voices,
+  errorField = null,
+  errorNonce = 0,
   onVoiceChange,
   onNarrationModeChange,
   onCustomNarrationHookChange,
@@ -221,6 +232,25 @@ function WizardStep4({
   const isSpanish = language === "es";
   const lang: "es" | "en" = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
+
+  const voiceSectionRef = useRef<HTMLElement | null>(null);
+  const musicSectionRef = useRef<HTMLElement | null>(null);
+  const narrationSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!errorField) return;
+    const targetEl =
+      errorField === "voice"
+        ? voiceSectionRef.current
+        : errorField === "music"
+        ? musicSectionRef.current
+        : narrationSectionRef.current;
+
+    targetEl?.scrollIntoView({
+      behavior: "smooth",
+      block: "center",
+    });
+  }, [errorField, errorNonce]);
 
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(
     null
@@ -424,6 +454,18 @@ function WizardStep4({
           {isSpanish
             ? "4. Voz, Música y Estructura de Narración"
             : "4. Narration Voice, Music & Structure"}
+          <InfoPopover
+            title={
+              isSpanish
+                ? "Audio y Estructura"
+                : "Audio & Structure"
+            }
+            text={
+              isSpanish
+                ? "Escucha una muestra de voz, elige música ambiental para el preset y define cómo abre y cierra la narración."
+                : "Preview a narration voice, pick preset background music, and shape how the narration opens and closes."
+            }
+          />
         </h2>
         <p className={styles.stepSubtitle}>
           {isSpanish
@@ -433,10 +475,24 @@ function WizardStep4({
       </div>
 
       {/* 1. Narrative voice */}
-      <section className={styles.sectionBlock}>
+      <section
+        key={errorField === "voice" ? `voice-err-${errorNonce}` : "voice-ok"}
+        ref={voiceSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "voice" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "1. Voz de narración" : "1. Narration voice"}
+            <InfoPopover
+              title={isSpanish ? "Voz de narración" : "Narration voice"}
+              text={
+                isSpanish
+                  ? "Selecciona el locutor y usa Escuchar para probar un fragmento antes de generar."
+                  : "Pick your narrator and use Listen to sample a short clip before generating."
+              }
+            />
           </h3>
         </div>
 
@@ -481,7 +537,9 @@ function WizardStep4({
                 }}
                 className={`${styles.voiceCard} ${
                   isSelected ? styles.voiceCardSelected : ""
-                } ${!isAllowed ? styles.voiceCardLocked : ""}`}
+                } ${!isAllowed ? styles.voiceCardLocked : ""} ${
+                  errorField === "voice" ? styles.cardErrorBorder : ""
+                }`}
               >
                 <div className={styles.voiceTopRow}>
                   <VoiceAvatarImage voiceId={item.id} alt={item.voiceName} />
@@ -547,12 +605,26 @@ function WizardStep4({
       </section>
 
       {/* 2. Background music (6 options per preset) */}
-      <section className={styles.sectionBlock}>
+      <section
+        key={errorField === "music" ? `music-err-${errorNonce}` : "music-ok"}
+        ref={musicSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "music" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
             {isSpanish
               ? "2. Música de fondo (6 pistas por preset)"
               : "2. Background music (6 tracks per preset)"}
+            <InfoPopover
+              title={isSpanish ? "Música de fondo" : "Background music"}
+              text={
+                isSpanish
+                  ? "Elige una mezcla automática del preset, una de las 6 pistas sugeridas o sin música."
+                  : "Pick the preset auto mix, one of 6 curated tracks, or no background music."
+              }
+            />
           </h3>
           <span className={styles.presetTag}>
             {presetId || "default"}
@@ -565,7 +637,7 @@ function WizardStep4({
             onClick={() => onMusicChange?.("auto_preset")}
             className={`${styles.musicCard} ${
               selectedMusicKey === "auto_preset" ? styles.musicCardSelected : ""
-            }`}
+            } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
@@ -598,7 +670,7 @@ function WizardStep4({
                 }}
                 className={`${styles.musicCard} ${
                   isSelected ? styles.musicCardSelected : ""
-                }`}
+                } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
               >
                 <div className={styles.cardTitleRow}>
                   <span className={styles.cardTitle}>{track.title[lang]}</span>
@@ -642,7 +714,7 @@ function WizardStep4({
             onClick={() => onMusicChange?.("none")}
             className={`${styles.musicCard} ${
               selectedMusicKey === "none" ? styles.musicCardSelected : ""
-            }`}
+            } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
@@ -666,10 +738,32 @@ function WizardStep4({
       </section>
 
       {/* 3. Narration structure */}
-      <section className={styles.sectionBlock}>
+      <section
+        key={
+          errorField === "narrationStructure"
+            ? `narr-err-${errorNonce}`
+            : "narr-ok"
+        }
+        ref={narrationSectionRef}
+        className={`${styles.sectionBlock} ${
+          errorField === "narrationStructure" ? styles.fieldErrorShake : ""
+        }`}
+      >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
             {isSpanish ? "3. Estructura de narración" : "3. Narration structure"}
+            <InfoPopover
+              title={
+                isSpanish
+                  ? "Estructura de narración"
+                  : "Narration structure"
+              }
+              text={
+                isSpanish
+                  ? "Controla si el guion incluye gancho inicial y cierre, flujo continuo o frases personalizadas."
+                  : "Controls whether narration uses an intro hook and outro CTA, continuous flow, or custom lines."
+              }
+            />
           </h3>
         </div>
 
@@ -689,7 +783,11 @@ function WizardStep4({
                 onClick={() => onNarrationModeChange(item.id)}
                 className={`${styles.optionCard} ${
                   isSelected ? styles.optionCardSelected : ""
-                } ${!isAllowed ? styles.optionCardLocked : ""}`}
+                } ${!isAllowed ? styles.optionCardLocked : ""} ${
+                  errorField === "narrationStructure"
+                    ? styles.cardErrorBorder
+                    : ""
+                }`}
               >
                 <div className={styles.cardTitleRow}>
                   <span className={styles.cardTitle}>
@@ -726,7 +824,9 @@ function WizardStep4({
                   ? "Ej. Empieza con una pregunta intrigante sobre el espacio..."
                   : "E.g. Start with an intriguing question about space..."
               }
-              className={styles.customHookInput}
+              className={`${styles.customHookInput} ${
+                errorField === "narrationStructure" ? styles.inputInvalid : ""
+              }`}
             />
 
             <div className={styles.customHookMeta}>
@@ -749,7 +849,9 @@ function WizardStep4({
                   ? "Ej. Guarda este video o visita nuestro enlace..."
                   : "E.g. Save this video or visit our link..."
               }
-              className={styles.customHookInput}
+              className={`${styles.customHookInput} ${
+                errorField === "narrationStructure" ? styles.inputInvalid : ""
+              }`}
             />
           </div>
         )}
