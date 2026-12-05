@@ -189,6 +189,14 @@ function getSixTracksForPreset(presetId: string): PresetMusicTrack[] {
   }));
 }
 
+function getStaticVoicePreviewUrl(voiceId: string): string {
+  const safeKey = String(voiceId || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "");
+  return `/audio/voices/${safeKey}.mp3`;
+}
+
 function VoiceAvatarImage({
   voiceId,
   alt,
@@ -295,6 +303,24 @@ function WizardStep4({
     policy.allowedNarrationModes.includes("custom") &&
     policy.allowCustomNarrationHooks;
 
+  const playAudioFromSrc = async (
+    audioSrc: string,
+    onFinished: () => void,
+    onFailed: () => void
+  ) => {
+    const audio = new Audio(audioSrc);
+    audioRef.current = audio;
+    audio.onended = () => {
+      stopCurrentAudio();
+      onFinished();
+    };
+    audio.onerror = () => {
+      stopCurrentAudio();
+      onFailed();
+    };
+    await audio.play();
+  };
+
   const handlePlayVoicePreview = async (
     voiceItem: CatalogVoiceOption,
     e?: MouseEvent<HTMLButtonElement>
@@ -314,80 +340,98 @@ function WizardStep4({
     stopCurrentAudio();
     setPreviewingVoiceId(voiceItem.id);
 
+    const staticPreviewUrl = getStaticVoicePreviewUrl(voiceItem.id);
+
     try {
-      const token = localStorage.getItem("cempa_token");
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
+      await playAudioFromSrc(
+        staticPreviewUrl,
+        () => setPreviewingVoiceId(null),
+        async () => {
+          try {
+            const token = localStorage.getItem("cempa_token");
+            const headers: Record<string, string> = {
+              "Content-Type": "application/json",
+            };
+            if (token) {
+              headers.Authorization = `Bearer ${token}`;
+            }
 
-      const customSnippet = promptText.trim().slice(0, 140);
-      const sampleText =
-        customSnippet.length >= 12 ? customSnippet : SAMPLE_VOICE_TEXT[lang];
+            const customSnippet = promptText.trim().slice(0, 140);
+            const sampleText =
+              customSnippet.length >= 12
+                ? customSnippet
+                : SAMPLE_VOICE_TEXT[lang];
 
-      const response = await fetch(`${API_BASE_URL}${VOICE_PREVIEW_ENDPOINT}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          voiceId: voiceItem.voiceId,
-          voiceKey: voiceItem.id,
-          voiceName: voiceItem.voiceName,
-          language: voiceItem.language,
-          text: sampleText,
-        }),
-      });
+            const response = await fetch(
+              `${API_BASE_URL}${VOICE_PREVIEW_ENDPOINT}`,
+              {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                  voiceId: voiceItem.voiceId,
+                  voiceKey: voiceItem.id,
+                  voiceName: voiceItem.voiceName,
+                  language: voiceItem.language,
+                  text: sampleText,
+                }),
+              }
+            );
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
 
-      const contentType = response.headers.get("content-type") || "";
-      let audioSrc = "";
+            const contentType = response.headers.get("content-type") || "";
+            let audioSrc = "";
 
-      if (contentType.includes("application/json")) {
-        const data = await response.json();
-        audioSrc =
-          data?.audioUrl ||
-          data?.url ||
-          (data?.audioBase64
-            ? `data:audio/mpeg;base64,${data.audioBase64}`
-            : "");
-      } else {
-        const blob = await response.blob();
-        objectUrlRef.current = URL.createObjectURL(blob);
-        audioSrc = objectUrlRef.current;
-      }
+            if (contentType.includes("application/json")) {
+              const data = await response.json();
+              audioSrc =
+                data?.audioUrl ||
+                data?.url ||
+                (data?.audioBase64
+                  ? `data:audio/mpeg;base64,${data.audioBase64}`
+                  : "");
+            } else {
+              const blob = await response.blob();
+              objectUrlRef.current = URL.createObjectURL(blob);
+              audioSrc = objectUrlRef.current;
+            }
 
-      if (!audioSrc) {
-        throw new Error("Empty audio preview");
-      }
+            if (!audioSrc) {
+              throw new Error("Empty audio preview");
+            }
 
-      const audio = new Audio(audioSrc);
-      audioRef.current = audio;
-      audio.onended = () => {
-        stopCurrentAudio();
-        setPreviewingVoiceId(null);
-      };
-      audio.onerror = () => {
-        stopCurrentAudio();
-        setPreviewingVoiceId(null);
-        setAudioNotice(
-          isSpanish
-            ? "No se pudo reproducir la muestra de voz."
-            : "Could not play the audio preview."
-        );
-      };
-
-      await audio.play();
+            await playAudioFromSrc(
+              audioSrc,
+              () => setPreviewingVoiceId(null),
+              () => {
+                setPreviewingVoiceId(null);
+                setAudioNotice(
+                  isSpanish
+                    ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
+                    : `Sample for ${voiceItem.voiceName} is not available yet.`
+                );
+              }
+            );
+          } catch {
+            stopCurrentAudio();
+            setPreviewingVoiceId(null);
+            setAudioNotice(
+              isSpanish
+                ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
+                : `Sample for ${voiceItem.voiceName} is not available yet.`
+            );
+          }
+        }
+      );
     } catch {
       stopCurrentAudio();
       setPreviewingVoiceId(null);
       setAudioNotice(
         isSpanish
-          ? "Vista previa de voz no disponible en este momento."
-          : "Voice preview is unavailable right now."
+          ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
+          : `Sample for ${voiceItem.voiceName} is not available yet.`
       );
     }
   };
@@ -420,22 +464,18 @@ function WizardStep4({
     }
 
     try {
-      const audio = new Audio(track.previewUrl);
-      audioRef.current = audio;
-      audio.onended = () => {
-        stopCurrentAudio();
-        setPreviewingMusicKey(null);
-      };
-      audio.onerror = () => {
-        stopCurrentAudio();
-        setPreviewingMusicKey(null);
-        setAudioNotice(
-          isSpanish
-            ? `Pista "${track.title.es}" lista para usar en el render (${track.bpm} BPM).`
-            : `Track "${track.title.en}" ready for render (${track.bpm} BPM).`
-        );
-      };
-      await audio.play();
+      await playAudioFromSrc(
+        track.previewUrl,
+        () => setPreviewingMusicKey(null),
+        () => {
+          setPreviewingMusicKey(null);
+          setAudioNotice(
+            isSpanish
+              ? `Pista "${track.title.es}" lista para usar en el render (${track.bpm} BPM).`
+              : `Track "${track.title.en}" ready for render (${track.bpm} BPM).`
+          );
+        }
+      );
     } catch {
       stopCurrentAudio();
       setPreviewingMusicKey(null);
@@ -455,11 +495,7 @@ function WizardStep4({
             ? "4. Voz, Música y Estructura de Narración"
             : "4. Narration Voice, Music & Structure"}
           <InfoPopover
-            title={
-              isSpanish
-                ? "Audio y Estructura"
-                : "Audio & Structure"
-            }
+            title={isSpanish ? "Audio y Estructura" : "Audio & Structure"}
             text={
               isSpanish
                 ? "Escucha una muestra de voz, elige música ambiental para el preset y define cómo abre y cierra la narración."
@@ -626,9 +662,7 @@ function WizardStep4({
               }
             />
           </h3>
-          <span className={styles.presetTag}>
-            {presetId || "default"}
-          </span>
+          <span className={styles.presetTag}>{presetId || "default"}</span>
         </div>
 
         <div className={styles.musicGrid}>

@@ -249,9 +249,9 @@ const AI_MODELS = {
 // Backward compatibility for existing code reading VOICE_MODEL_CONFIG directly
 const VOICE_MODEL_CONFIG = AI_MODELS.tts;
 
-// 6 flexible voices in Spanish (es) + 6 flexible voices in English (en) for Studio Lite.
+// 8 flexible voices in Spanish (es) + 8 flexible voices in English (en) for Studio Lite.
 const VOICE_CATALOG = {
-  // --- SPANISH (es) - 6 flexible voices ---
+  // --- SPANISH (es) - 8 flexible voices ---
   es_voice_1: {
     id: 'QmPfzE500cXXHM9uQKGc',
     name: 'es_voice_1',
@@ -312,8 +312,28 @@ const VOICE_CATALOG = {
     accent: 'es',
     products: ALL_PRODUCTS
   },
+  es_voice_7: {
+    id: 'EYBbN7OENxAX5QX56IiW',
+    name: 'es_voice_7',
+    voiceName: 'Kate',
+    language: 'es',
+    profile: 'flexible_narrative',
+    tier: 'pro',
+    accent: 'es',
+    products: ALL_PRODUCTS
+  },
+  es_voice_8: {
+    id: 'HNSF1CTQmub252yhXROX',
+    name: 'es_voice_8',
+    voiceName: 'Marco',
+    language: 'es',
+    profile: 'flexible_clear',
+    tier: 'pro',
+    accent: 'es',
+    products: ALL_PRODUCTS
+  },
 
-  // --- ENGLISH (en) - 6 flexible voices ---
+  // --- ENGLISH (en) - 8 flexible voices ---
   en_voice_1: {
     id: 'FSZ4QLofSALZxepAyq63',
     name: 'en_voice_1',
@@ -373,6 +393,26 @@ const VOICE_CATALOG = {
     tier: 'pro',
     accent: 'en',
     products: ALL_PRODUCTS
+  },
+  en_voice_7: {
+    id: 'DODLEQrClDo8wCz460ld',
+    name: 'en_voice_7',
+    voiceName: 'Lauren',
+    language: 'en',
+    profile: 'flexible_narrative',
+    tier: 'pro',
+    accent: 'en',
+    products: ALL_PRODUCTS
+  },
+  en_voice_8: {
+    id: 'NOpBlnGInO9m6vDvFkFC',
+    name: 'en_voice_8',
+    voiceName: 'Spuds Oxley',
+    language: 'en',
+    profile: 'flexible_clear',
+    tier: 'pro',
+    accent: 'en',
+    products: ALL_PRODUCTS
   }
 };
 
@@ -383,7 +423,9 @@ const STUDIO_LITE_VOICES_BY_LANG = {
     'es_voice_3',
     'es_voice_4',
     'es_voice_5',
-    'es_voice_6'
+    'es_voice_6',
+    'es_voice_7',
+    'es_voice_8'
   ],
   en: [
     'en_voice_1',
@@ -391,7 +433,9 @@ const STUDIO_LITE_VOICES_BY_LANG = {
     'en_voice_3',
     'en_voice_4',
     'en_voice_5',
-    'en_voice_6'
+    'en_voice_6',
+    'en_voice_7',
+    'en_voice_8'
   ]
 };
 
@@ -2638,6 +2682,14 @@ const VOICE_PRESET_OVERRIDES = {
     animated_entertainment: { speed: 1.00, stability: 0.48, style: 0.24 },
     biographies: { speed: 0.95, stability: 0.53, style: 0.22 }
   },
+  es_voice_7: {
+    storytelling: { stability: 0.44, style: 0.3 },
+    biographies: { speed: 0.96, stability: 0.52, style: 0.24 }
+  },
+  es_voice_8: {
+    educational: { speed: 0.97, stability: 0.56, style: 0.16 },
+    finance_business: { speed: 0.98, stability: 0.55, style: 0.16 }
+  },
 
   // --- ENGLISH (en) ---
   en_voice_1: {
@@ -2667,7 +2719,15 @@ const VOICE_PRESET_OVERRIDES = {
     viral_social: { speed: 1.00, stability: 0.49, style: 0.25 },
     animated_entertainment: { speed: 1.00, stability: 0.48, style: 0.24 },
     biographies: { speed: 0.95, stability: 0.53, style: 0.22 }
-  }
+  },
+  en_voice_7: {
+    storytelling: { stability: 0.44, style: 0.3 },
+    biographies: { speed: 0.96, stability: 0.52, style: 0.24 }
+  },
+  en_voice_8: {
+    educational: { speed: 0.97, stability: 0.56, style: 0.16 },
+    finance_business: { speed: 0.98, stability: 0.55, style: 0.16 }
+  },
 };
 
 const SAFETY_LIMITS = {
