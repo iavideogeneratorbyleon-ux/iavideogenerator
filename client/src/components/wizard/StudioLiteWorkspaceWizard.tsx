@@ -7,7 +7,7 @@ import WizardProcessingStep from "./WizardProcessingStep";
 import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
 import WizardStep3 from "./WizardStep3";
-import WizardStep4 from "./WizardStep4";
+import WizardStep4, { type CatalogMusicOption } from "./WizardStep4";
 import WizardStep5, { type WizardStep5ErrorField } from "./WizardStep5";
 import {
   PRESET_CATEGORY_ITEMS,
@@ -409,6 +409,7 @@ type DraftWithOptions = StudioLiteDraft & {
   subtitleStyle?: string;
   mediaMode?: WizardMediaMode;
   resolution?: ResolutionOption;
+  musicKey?: string;
 };
 
 interface RemoteCatalogState {
@@ -417,6 +418,7 @@ interface RemoteCatalogState {
   formats?: VisualFormatItem[];
   voices?: VoiceOptionItem[];
   presets?: PresetOptionItem[];
+  musicOptions?: CatalogMusicOption[];
   defaults?: {
     preset?: string;
     presetVariant?: string | null;
@@ -426,6 +428,37 @@ interface RemoteCatalogState {
     resolution?: ResolutionOption;
     durationSeconds?: number;
     allowedDurationsSec?: AllowedDurationSec[];
+    musicSelection?: string;
+  };
+}
+
+function buildMusicPayloadFromKey(rawMusicKey?: string) {
+  const normalizedKey =
+    !rawMusicKey || rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
+
+  if (normalizedKey === "none" || normalizedKey === "no_music") {
+    return {
+      musicKey: "none",
+      music: { enabled: false, mode: "none", trackKey: null },
+      settingsMusic: { enabled: false, mode: "none", trackKey: null },
+      musicConfig: { enabled: false },
+    };
+  }
+
+  if (normalizedKey === "auto_mix") {
+    return {
+      musicKey: "auto_mix",
+      music: { enabled: true, mode: "auto_mix", trackKey: null },
+      settingsMusic: { enabled: true, mode: "auto_mix", trackKey: null },
+      musicConfig: { enabled: true },
+    };
+  }
+
+  return {
+    musicKey: normalizedKey,
+    music: { enabled: true, mode: "track", trackKey: normalizedKey },
+    settingsMusic: { enabled: true, mode: "track", trackKey: normalizedKey },
+    musicConfig: { enabled: true, track: normalizedKey },
   };
 }
 
@@ -645,6 +678,10 @@ function sanitizeDraftForPolicy(
       ? draft.mediaMode
       : "motion";
 
+  const rawMusicKey = draft.musicKey || "auto_mix";
+  const musicKey =
+    rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
+
   return {
     ...draft,
     mode: nextMode,
@@ -662,6 +699,7 @@ function sanitizeDraftForPolicy(
     subtitlesEnabled,
     subtitleStyle,
     mediaMode,
+    musicKey,
   };
 }
 
@@ -716,6 +754,8 @@ function StudioLiteWorkspaceWizard({
     };
   });
 
+  const activePresetForCatalog = wizardState.draft.presetId || "default";
+
   const [validationError, setValidationError] = useState<string>("");
   const [validationAlertKey, setValidationAlertKey] = useState<number>(0);
   const [step1ErrorField, setStep1ErrorField] =
@@ -769,6 +809,7 @@ function StudioLiteWorkspaceWizard({
         const params = new URLSearchParams({
           plan: normalizedPlan,
           language: lang,
+          preset: activePresetForCatalog,
         });
         const res = await fetch(
           `${API_BASE_URL}/api/studio-lite/catalog?${params.toString()}`
@@ -939,12 +980,41 @@ function StudioLiteWorkspaceWizard({
             )
           : undefined;
 
+        const mappedMusicOptions: CatalogMusicOption[] | undefined = Array.isArray(
+          catData.music?.options
+        )
+          ? catData.music.options.map((opt: any) => ({
+              id: opt.id || opt.key,
+              key: opt.key || opt.id,
+              mode:
+                opt.mode === "auto_mix" ||
+                opt.mode === "track" ||
+                opt.mode === "none"
+                  ? opt.mode
+                  : "track",
+              label: opt.label || opt.key || opt.id,
+              description: opt.description,
+              moods: Array.isArray(opt.moods) ? opt.moods : [],
+              defaultVolume: opt.defaultVolume,
+              hasAudio:
+                typeof opt.hasAudio === "boolean"
+                  ? opt.hasAudio
+                  : Boolean(opt.previewUrl),
+              previewUrl: opt.previewUrl ?? null,
+              availableForPlan:
+                typeof opt.availableForPlan === "boolean"
+                  ? opt.availableForPlan
+                  : true,
+            }))
+          : undefined;
+
         setRemoteCatalog({
           categories: mappedCategories,
           variants: [],
           formats: mappedFormats,
           voices: mappedVoices,
           presets: mappedPresets,
+          musicOptions: mappedMusicOptions,
           defaults: catData.defaults
             ? { ...catData.defaults, presetVariant: null }
             : undefined,
@@ -958,7 +1028,7 @@ function StudioLiteWorkspaceWizard({
     return () => {
       cancelled = true;
     };
-  }, [lang, normalizedPlan]);
+  }, [activePresetForCatalog, lang, normalizedPlan]);
 
   const updateDraft = useCallback(
     (updater: (prev: DraftWithOptions) => DraftWithOptions) => {
@@ -1037,6 +1107,7 @@ function StudioLiteWorkspaceWizard({
           presetVariant: null,
           presetId,
           visualFormatId: nextStyle,
+          musicKey: "auto_mix",
         };
       });
     },
@@ -1103,6 +1174,7 @@ function StudioLiteWorkspaceWizard({
         resolvedNarrationMode === "custom"
           ? String(draftToRun.customOutroCta || "").trim()
           : "";
+      const musicPayload = buildMusicPayloadFromKey(draftToRun.musicKey);
 
       try {
         const token = localStorage.getItem("cempa_token");
@@ -1148,6 +1220,12 @@ function StudioLiteWorkspaceWizard({
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
           voice: chosenVoice?.id || draftToRun.voice,
+          musicKey: musicPayload.musicKey,
+          music: musicPayload.music,
+          musicConfig: musicPayload.musicConfig,
+          settings: {
+            music: musicPayload.settingsMusic,
+          },
           subtitlesEnabled,
           subtitleStyle: resolvedSubtitleStyle,
           plan: normalizedPlan,
@@ -1286,6 +1364,7 @@ function StudioLiteWorkspaceWizard({
               presetVariant: null,
               subtitlesEnabled: true,
               subtitleStyle: "auto",
+              musicKey: "auto_mix",
             } as DraftWithOptions,
             normalizedPlan,
             lang,
@@ -1472,6 +1551,7 @@ function StudioLiteWorkspaceWizard({
       ? draftWithOpts.subtitlesEnabled
       : true;
   const subtitleStyle = draftWithOpts.subtitleStyle || "auto";
+  const selectedMusicKey = draftWithOpts.musicKey || "auto_mix";
   const canChooseSubtitleStyle = planPolicy.subtitleMode === "preset_styled";
 
   return (
@@ -1577,6 +1657,8 @@ function StudioLiteWorkspaceWizard({
                 customNarrationHook={wizardState.draft.customNarrationHook}
                 customOutroCta={wizardState.draft.customOutroCta}
                 presetId={wizardState.draft.presetId}
+                selectedMusicKey={selectedMusicKey}
+                musicOptions={remoteCatalog?.musicOptions}
                 planTier={normalizedPlan}
                 promptText={wizardState.draft.prompt}
                 voices={activeVoices}
@@ -1591,6 +1673,9 @@ function StudioLiteWorkspaceWizard({
                 }
                 onCustomOutroCtaChange={(customOutroCta) =>
                   updateDraft((prev) => ({ ...prev, customOutroCta }))
+                }
+                onMusicChange={(musicKey) =>
+                  updateDraft((prev) => ({ ...prev, musicKey }))
                 }
               />
             )}

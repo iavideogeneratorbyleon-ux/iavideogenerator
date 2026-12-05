@@ -1,4 +1,4 @@
-// server/routes/studioLite.js
+// server/routes/studioLite.routes.js
 const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
@@ -14,8 +14,8 @@ const {
   RESOLUTION_DIMENSIONS,
   getStudioLiteVoices,
   resolvePresetKey,
-  resolvePresetVariant
 } = require('../config/globals');
+const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
 const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
 const { runCompletePipeline } = require('../services/pipelineService');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
@@ -34,10 +34,78 @@ function normalizeCatalogLanguage(rawLang = 'es') {
     : 'es';
 }
 
+function normalizeMusicSelection(rawMusic = null, fallbackPreset = 'default') {
+  if (rawMusic === false || rawMusic === 'no_music' || rawMusic === 'none') {
+    return {
+      enabled: false,
+      mode: 'none',
+      trackKey: null
+    };
+  }
+
+  if (typeof rawMusic === 'string') {
+    if (rawMusic === 'auto_mix') {
+      return {
+        enabled: true,
+        mode: 'auto_mix',
+        trackKey: null
+      };
+    }
+    return {
+      enabled: true,
+      mode: 'track',
+      trackKey: rawMusic
+    };
+  }
+
+  if (rawMusic && typeof rawMusic === 'object') {
+    const mode =
+      rawMusic.mode ||
+      (rawMusic.enabled === false
+        ? 'none'
+        : rawMusic.trackKey
+          ? 'track'
+          : 'auto_mix');
+
+    if (mode === 'none' || rawMusic.enabled === false) {
+      return {
+        enabled: false,
+        mode: 'none',
+        trackKey: null
+      };
+    }
+
+    if (mode === 'track' && rawMusic.trackKey) {
+      return {
+        enabled: true,
+        mode: 'track',
+        trackKey: rawMusic.trackKey
+      };
+    }
+
+    return {
+      enabled: true,
+      mode: 'auto_mix',
+      trackKey: null,
+      ...(rawMusic.mood ? { mood: rawMusic.mood } : {}),
+      ...(rawMusic.tone ? { tone: rawMusic.tone } : {})
+    };
+  }
+
+  const defaultPreset = resolvePresetKey(fallbackPreset);
+  return {
+    enabled: true,
+    mode: 'auto_mix',
+    trackKey: null,
+    preset: defaultPreset
+  };
+}
+
 function buildStudioLiteCatalog({
   plan = 'free_trial',
   language = 'es',
-  includeDisabled = false
+  includeDisabled = false,
+  preset = null
 }) {
   const normalizedPlan = normalizeCatalogPlan(plan);
   const normalizedLang = normalizeCatalogLanguage(language);
@@ -121,30 +189,7 @@ function buildStudioLiteCatalog({
       subPresets: Array.isArray(cat.subPresets) ? cat.subPresets : []
     }));
 
-  const presetVariants = Object.values(PRESET_VARIANTS || {})
-    .filter((variant) => includeDisabled || variant.enabled !== false)
-    .map((variant) => {
-      const resolvedBase = resolvePresetKey(variant.basePreset);
-      const allowedByPolicy = allowedVariantsSet
-        ? allowedVariantsSet.has(variant.key)
-        : true;
-      const baseAllowed = allowedPresetsSet
-        ? allowedPresetsSet.has(resolvedBase)
-        : true;
-
-      return {
-        key: variant.key,
-        label: variant.label,
-        category: variant.category,
-        basePreset: resolvedBase,
-        visualStyle: variant.visualStyle || null,
-        motion: variant.motion || null,
-        enabled: variant.enabled !== false,
-        trending: Boolean(variant.trending),
-        isNew: Boolean(variant.isNew),
-        availableForPlan: allowedByPolicy && baseAllowed
-      };
-    });
+  const presetVariants = [];
 
   const visualStyles = Object.values(VISUAL_STYLES || {})
     .filter((style) => includeDisabled || style.enabled !== false)
@@ -201,6 +246,12 @@ function buildStudioLiteCatalog({
       availableForPlan: Boolean(v.availableForPlan)
     }));
 
+  const defaultPreset =
+    preset ||
+    (Array.isArray(planPolicy.allowedPresets) && planPolicy.allowedPresets[0]) ||
+    'default';
+  const music = getStudioLiteMusicOptions(defaultPreset);
+
   return {
     product: 'studio_lite',
     plan: normalizedPlan,
@@ -213,7 +264,8 @@ function buildStudioLiteCatalog({
       aspectRatio: planPolicy.defaultAspectRatio || '9:16',
       resolution: planPolicy.defaultResolution || '720p',
       durationSeconds: planPolicy.defaultDurationSeconds || 30,
-      allowedDurationsSec: planPolicy.allowedDurationsSec || [30]
+      allowedDurationsSec: planPolicy.allowedDurationsSec || [30],
+      musicSelection: music.defaultSelectionId
     },
     presets,
     categories,
@@ -223,7 +275,8 @@ function buildStudioLiteCatalog({
       visualStyles,
       mediaModes
     },
-    voices
+    voices,
+    music
   };
 }
 
@@ -231,22 +284,24 @@ router.get('/catalog', (req, res) => {
   try {
     const plan = req.query?.plan || 'free_trial';
     const language = req.query?.language || 'es';
+    const preset = req.query?.preset || null;
     const includeDisabled = String(req.query?.includeDisabled || 'false') === 'true';
 
     const catalog = buildStudioLiteCatalog({
       plan,
       language,
       includeDisabled,
+      preset
     });
 
     const sourcePresets = Array.isArray(catalog?.presets) ? catalog.presets : [];
     const uniquePresetsMap = new Map();
 
-    for (const preset of sourcePresets) {
-      const key = preset?.key || preset?.id;
+    for (const presetItem of sourcePresets) {
+      const key = presetItem?.key || presetItem?.id;
       if (!key) continue;
       if (!uniquePresetsMap.has(key)) {
-        uniquePresetsMap.set(key, preset);
+        uniquePresetsMap.set(key, presetItem);
       }
     }
 
@@ -355,6 +410,14 @@ router.post('/generate-video', async (req, res) => {
       body.settings?.narration?.closing?.text ??
       '';
 
+    const rawMusicSelection =
+      body.settings?.music ??
+      body.musicConfig ??
+      body.music ??
+      body.userInputs?.music ??
+      null;
+    const normalizedMusic = normalizeMusicSelection(rawMusicSelection, resolvedPreset);
+
     const userInputs = {
       ...(body.userInputs || {}),
       mode: resolveUserInputMode(body.userInputs?.mode ?? body.mode),
@@ -428,6 +491,22 @@ router.post('/generate-video', async (req, res) => {
           body.durationSeconds
       },
       userInputs,
+      settings: {
+        ...(body.settings || {}),
+        music: {
+          ...(typeof body.settings?.music === 'object' ? body.settings.music : {}),
+          ...normalizedMusic
+        }
+      },
+      music: {
+        ...(typeof body.music === 'object' ? body.music : {}),
+        ...normalizedMusic
+      },
+      musicConfig: {
+        ...(typeof body.musicConfig === 'object' ? body.musicConfig : {}),
+        enabled: normalizedMusic.enabled,
+        ...(normalizedMusic.trackKey ? { track: normalizedMusic.trackKey } : {})
+      },
       videoConfig: {
         ...(body.videoConfig || {}),
         preset: resolvedPreset,

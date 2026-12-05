@@ -19,16 +19,18 @@ const MUSIC_CATALOG_DEFAULTS = {
     MUSIC_DEFAULTS?.tracksPerPreset ??
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.tracksPerPreset ??
     10,
+  wizardTracksPerPreset: 6,
   defaultVolume:
     MUSIC_DEFAULTS?.defaultVolume ??
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.defaultVolume ??
-    0.2,
+    0.18,
   trackFilePrefix:
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.trackFilePrefix || 'track_',
   trackFileExtension:
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.trackFileExtension || '.mp3',
   fallbackTrackKey:
-    GLOBAL_MUSIC_CATALOG_DEFAULTS?.fallbackTrackKey || 'default_01'
+    GLOBAL_MUSIC_CATALOG_DEFAULTS?.fallbackTrackKey || 'default_01',
+  clientMusicPreviewBasePath: '/audio/music'
 };
 
 function buildPresetTracks({
@@ -36,6 +38,7 @@ function buildPresetTracks({
   folderName = preset,
   count = MUSIC_CATALOG_DEFAULTS.tracksPerPreset,
   defaultVolume = MUSIC_CATALOG_DEFAULTS.defaultVolume,
+  hasAudio = true,
   trackDefs = []
 }) {
   const catalogEntries = {};
@@ -46,11 +49,19 @@ function buildPresetTracks({
     const key = `${preset}_${num}`;
     const def = trackDefs[i - 1] || {};
     const fileName = `${folderName}/${MUSIC_CATALOG_DEFAULTS.trackFilePrefix}${num}${MUSIC_CATALOG_DEFAULTS.trackFileExtension}`;
+    const itemHasAudio =
+      typeof def.hasAudio === 'boolean' ? def.hasAudio : Boolean(hasAudio);
 
     catalogEntries[key] = {
       key,
+      preset,
+      folderName,
       label: def.label || `${preset} Track ${num}`,
       fileName,
+      hasAudio: itemHasAudio,
+      previewUrl: itemHasAudio
+        ? `${MUSIC_CATALOG_DEFAULTS.clientMusicPreviewBasePath}/${fileName}`
+        : null,
       defaultVolume:
         typeof def.defaultVolume === 'number'
           ? def.defaultVolume
@@ -64,48 +75,33 @@ function buildPresetTracks({
     poolKeys.push(key);
   }
 
-  return { catalogEntries, poolKeys };
+  return { preset, folderName, catalogEntries, poolKeys };
 }
 
 const PRESET_DEFINITIONS = [
   buildPresetTracks({
-    preset: 'educational',
-    folderName: 'educational',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'Calm Explainer Piano', moods: ['educational', 'clear', 'calm'] },
-      { label: 'Warm Acoustic Discovery', moods: ['educational', 'storytelling', 'warm'] },
-      { label: 'Soft Ambient Focus', moods: ['educational', 'analytical', 'calm'] },
-      { label: 'Gentle Curiosity Keys', moods: ['educational', 'curious', 'light'] },
-      { label: 'Inspiring Light Strings', moods: ['educational', 'inspiring', 'storytelling'] },
-      { label: 'Clean Minimalist Pulse', moods: ['educational', 'modern', 'analytical'] },
-      { label: 'Thoughtful Documentary Pad', moods: ['educational', 'documentary', 'serious'] },
-      { label: 'Friendly Lo-Fi Study', moods: ['educational', 'casual', 'warm'] },
-      { label: 'Hopeful Acoustic Guitar', moods: ['educational', 'inspiring', 'clear'] },
-      { label: 'Subtle Tech & Science Bed', moods: ['educational', 'science', 'modern'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'dark_mystery',
-    folderName: 'dark_mystery',
+    preset: 'default',
+    folderName: 'default',
     defaultVolume: 0.18,
+    hasAudio: true,
     trackDefs: [
-      { label: 'Dark Mystery Drone', moods: ['dark_mystery', 'mystery', 'eerie', 'ambient'] },
-      { label: 'Melancholic Noir Piano', moods: ['dark_mystery', 'noir', 'sad', 'investigative'] },
-      { label: 'Slow Thriller Tension', moods: ['dark_mystery', 'suspense', 'tense', 'thriller'] },
-      { label: 'Shadowy Ambient Pad', moods: ['dark_mystery', 'dark', 'atmospheric', 'calm'] },
-      { label: 'Unsolved Case Underscore', moods: ['dark_mystery', 'investigative', 'documentary', 'mystery'] },
-      { label: 'Low Cello Suspense', moods: ['dark_mystery', 'dramatic', 'tense', 'cinematic'] },
-      { label: 'Midnight Fog Synth', moods: ['dark_mystery', 'night', 'eerie', 'slow'] },
-      { label: 'Quiet Paranoia Pulse', moods: ['dark_mystery', 'suspense', 'subtle', 'rivalry'] },
-      { label: 'Haunting Keys', moods: ['dark_mystery', 'eerie', 'storytelling'] },
-      { label: 'Deep Abyssal Texture', moods: ['dark_mystery', 'deep', 'dark', 'ominous'] }
+      { label: 'Warm Acoustic Balance', moods: ['default', 'warm', 'storytelling', 'clear'] },
+      { label: 'Soft Everyday Piano', moods: ['default', 'calm', 'educational', 'warm'] },
+      { label: 'Gentle Ambient Bed', moods: ['default', 'calm', 'ambient', 'smooth'] },
+      { label: 'Easygoing Lo-Fi Pulse', moods: ['default', 'casual', 'modern', 'relaxed'] },
+      { label: 'Curious Discovery Keys', moods: ['default', 'curious', 'educational', 'light'] },
+      { label: 'Clean Narrative Underscore', moods: ['default', 'storytelling', 'direct', 'steady'] },
+      { label: 'Light Uplift Strings', moods: ['default', 'inspiring', 'upbeat', 'warm'] },
+      { label: 'Subtle Life & Tech Beat', moods: ['default', 'modern', 'analytical', 'steady'] },
+      { label: 'Quiet Evening Pad', moods: ['default', 'night', 'calm', 'reflective'] },
+      { label: 'Versatile All-Rounder Bed', moods: ['default', 'versatile', 'clear', 'balanced'] }
     ]
   }),
   buildPresetTracks({
     preset: 'cinematic',
     folderName: 'cinematic',
-    defaultVolume: 0.19,
+    defaultVolume: 0.21,
+    hasAudio: true,
     trackDefs: [
       { label: 'Emotional Cinematic Piano', moods: ['cinematic', 'emotional', 'storytelling', 'warm'] },
       { label: 'Sweeping Orchestral Strings', moods: ['cinematic', 'dramatic', 'epic', 'inspiring'] },
@@ -120,139 +116,195 @@ const PRESET_DEFINITIONS = [
     ]
   }),
   buildPresetTracks({
-    preset: 'documentary',
-    folderName: 'documentary',
+    preset: 'educational',
+    folderName: 'educational',
     defaultVolume: 0.19,
+    hasAudio: true,
     trackDefs: [
-      { label: 'Serious Documentary Underscore', moods: ['documentary', 'serious', 'investigative', 'analytical'] },
-      { label: 'Historical Archive Piano', moods: ['documentary', 'historical', 'nostalgic', 'storytelling'] },
-      { label: 'Calm Investigative Bed', moods: ['documentary', 'calm', 'investigative', 'clear'] },
-      { label: 'Subtle Tension Report', moods: ['documentary', 'tense', 'rivalry', 'serious'] },
-      { label: 'Warm Human Story', moods: ['documentary', 'warm', 'emotional', 'storytelling'] },
-      { label: 'Minimalist Fact & Data', moods: ['documentary', 'analytical', 'modern', 'steady'] },
-      { label: 'Reflective Cello & Pad', moods: ['documentary', 'reflective', 'dramatic', 'slow'] },
-      { label: 'Global Society Ambient', moods: ['documentary', 'atmospheric', 'calm', 'broad'] },
-      { label: 'Quiet Discovery Keys', moods: ['documentary', 'curious', 'educational', 'clear'] },
-      { label: 'Steady Narrative Pulse', moods: ['documentary', 'steady', 'forward', 'direct'] }
+      { label: 'Calm Explainer Piano', moods: ['educational', 'clear', 'calm'] },
+      { label: 'Warm Acoustic Discovery', moods: ['educational', 'storytelling', 'warm'] },
+      { label: 'Soft Ambient Focus', moods: ['educational', 'analytical', 'calm'] },
+      { label: 'Gentle Curiosity Keys', moods: ['educational', 'curious', 'light'] },
+      { label: 'Inspiring Light Strings', moods: ['educational', 'inspiring', 'storytelling'] },
+      { label: 'Clean Minimalist Pulse', moods: ['educational', 'modern', 'analytical'] },
+      { label: 'Thoughtful Documentary Pad', moods: ['educational', 'documentary', 'serious'] },
+      { label: 'Friendly Lo-Fi Study', moods: ['educational', 'casual', 'warm'] },
+      { label: 'Hopeful Acoustic Guitar', moods: ['educational', 'inspiring', 'clear'] },
+      { label: 'Subtle Tech & Science Bed', moods: ['educational', 'science', 'modern'] }
     ]
   }),
   buildPresetTracks({
-    preset: 'luxury_brand',
-    folderName: 'luxury_brand',
+    preset: 'storytelling',
+    folderName: 'storytelling',
+    defaultVolume: 0.2,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Series Tension Pulse', moods: ['storytelling', 'tense', 'suspense', 'modern'] },
+      { label: 'Dark Drama Synth', moods: ['storytelling', 'dramatic', 'dark', 'narrative'] },
+      { label: 'Mystery Finale Underscore', moods: ['storytelling', 'mystery', 'intense', 'closing'] },
+      { label: 'Cold Investigation Bed', moods: ['storytelling', 'investigative', 'calm', 'serious'] },
+      { label: 'Rivalry & Betrayal Keys', moods: ['storytelling', 'rivalry', 'dramatic', 'tense'] },
+      { label: 'Midnight Episode Pad', moods: ['storytelling', 'night', 'atmospheric', 'slow'] },
+      { label: 'Propulsive Thriller Beat', moods: ['storytelling', 'thriller', 'fast', 'driving'] },
+      { label: 'Emotional Turning Point', moods: ['storytelling', 'emotional', 'warm'] },
+      { label: 'Subtle Paranoia Bass', moods: ['storytelling', 'suspense', 'subtle', 'dark'] },
+      { label: 'Cliffhanger Drone', moods: ['storytelling', 'tense', 'building', 'dramatic'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'animated_entertainment',
+    folderName: 'animated_entertainment',
+    defaultVolume: 0.21,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Playful Animation Bounce', moods: ['animated_entertainment', 'upbeat', 'fun', 'light'] },
+      { label: 'Bright Character Groove', moods: ['animated_entertainment', 'energetic', 'bright', 'casual'] },
+      { label: 'Whimsical Adventure Keys', moods: ['animated_entertainment', 'adventure', 'curious', 'playful'] },
+      { label: 'Snappy Cartoon Beat', moods: ['animated_entertainment', 'fast', 'energetic', 'fun'] },
+      { label: 'Cheerful Story Bed', moods: ['animated_entertainment', 'warm', 'upbeat', 'storytelling'] },
+      { label: 'Dynamic Scene Underscore', moods: ['animated_entertainment', 'dynamic', 'modern', 'energetic'] },
+      { label: 'Lighthearted Comedy Plucks', moods: ['animated_entertainment', 'humor', 'fun', 'light'] },
+      { label: 'Vibrant Episode Pulse', moods: ['animated_entertainment', 'energetic', 'upbeat', 'bold'] },
+      { label: 'Curious Wonder Pad', moods: ['animated_entertainment', 'curious', 'magical', 'calm'] },
+      { label: 'Catchy Outro Loop', moods: ['animated_entertainment', 'upbeat', 'fun', 'closing'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'viral_social',
+    folderName: 'viral_social',
+    defaultVolume: 0.22,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Chill Lo-Fi Hook', moods: ['viral_social', 'casual', 'trending', 'warm'] },
+      { label: 'Smooth Viral Groove', moods: ['viral_social', 'trending', 'modern', 'upbeat'] },
+      { label: 'Late Night Scroll Beat', moods: ['viral_social', 'night', 'chill', 'storytelling'] },
+      { label: 'Sunny Short Beat', moods: ['viral_social', 'upbeat', 'bright', 'fun'] },
+      { label: 'Subtle Chill Beat', moods: ['viral_social', 'cool', 'modern', 'rivalry'] },
+      { label: 'Curiosity Lo-Fi Keys', moods: ['viral_social', 'curious', 'storytelling', 'casual'] },
+      { label: 'Fast Trend Pulse', moods: ['viral_social', 'fast', 'trending', 'energetic'] },
+      { label: 'Clean Chill Bed', moods: ['viral_social', 'modern', 'steady', 'cool'] },
+      { label: 'Playful Bounce Beat', moods: ['viral_social', 'fun', 'upbeat', 'light'] },
+      { label: 'Easy Loop Underscore', moods: ['viral_social', 'calm', 'casual', 'direct'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'motivational',
+    folderName: 'motivational',
+    defaultVolume: 0.21,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Rising Horizon Strings', moods: ['motivational', 'inspiring', 'hopeful', 'warm'] },
+      { label: 'Resolute Mindset Pulse', moods: ['motivational', 'determined', 'steady', 'bold'] },
+      { label: 'Uplifting Piano Climb', moods: ['motivational', 'emotional', 'inspiring', 'clear'] },
+      { label: 'Breakthrough Synth Bed', moods: ['motivational', 'energetic', 'building', 'modern'] },
+      { label: 'Steady Journey Underscore', moods: ['motivational', 'reflective', 'calm', 'forward'] },
+      { label: 'Empowering Finale Score', moods: ['motivational', 'dramatic', 'inspiring', 'closing'] },
+      { label: 'Warm Purpose Pad', moods: ['motivational', 'warm', 'calm', 'supportive'] },
+      { label: 'Focused Action Beat', moods: ['motivational', 'driving', 'clear', 'steady'] },
+      { label: 'Morning Clarity Keys', moods: ['motivational', 'light', 'hopeful', 'calm'] },
+      { label: 'Lasting Impact Bed', moods: ['motivational', 'inspiring', 'storytelling', 'strong'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'tech_futuristic',
+    folderName: 'tech_futuristic',
+    defaultVolume: 0.19,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Clean Tech Pulse', moods: ['tech_futuristic', 'modern', 'tech', 'analytical'] },
+      { label: 'Future Innovation Pad', moods: ['tech_futuristic', 'futuristic', 'calm', 'inspiring'] },
+      { label: 'Minimalist Data Groove', moods: ['tech_futuristic', 'analytical', 'steady', 'clear'] },
+      { label: 'Soft Cyber Arpeggio', moods: ['tech_futuristic', 'modern', 'curious', 'fast'] },
+      { label: 'Product Launch Bed', moods: ['tech_futuristic', 'energetic', 'upbeat', 'modern'] },
+      { label: 'AI & Neural Ambient', moods: ['tech_futuristic', 'deep', 'calm', 'futuristic'] },
+      { label: 'Smart Interface Beat', moods: ['tech_futuristic', 'direct', 'steady', 'clean'] },
+      { label: 'Glass & Circuit Keys', moods: ['tech_futuristic', 'light', 'clear', 'educational'] },
+      { label: 'Next-Gen Momentum', moods: ['tech_futuristic', 'driving', 'fast', 'rivalry'] },
+      { label: 'Horizon Tech Underscore', moods: ['tech_futuristic', 'storytelling', 'modern', 'warm'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'travel_nature',
+    folderName: 'travel_nature',
+    defaultVolume: 0.2,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Wide Horizon Ambient', moods: ['travel_nature', 'calm', 'atmospheric', 'open'] },
+      { label: 'Warm Acoustic Journey', moods: ['travel_nature', 'warm', 'storytelling', 'light'] },
+      { label: 'Forest Mist Pad', moods: ['travel_nature', 'nature', 'peaceful', 'calm'] },
+      { label: 'Aerial Expedition Strings', moods: ['travel_nature', 'adventure', 'inspiring', 'wide'] },
+      { label: 'Coastal Breeze Keys', moods: ['travel_nature', 'relaxed', 'calm', 'sunny'] },
+      { label: 'Documentary Field Bed', moods: ['travel_nature', 'documentary', 'observational', 'steady'] },
+      { label: 'Mountain Dawn Score', moods: ['travel_nature', 'hopeful', 'calm', 'emotional'] },
+      { label: 'City Walk Groove', moods: ['travel_nature', 'modern', 'casual', 'upbeat'] },
+      { label: 'Quiet Wilderness Synth', moods: ['travel_nature', 'ambient', 'reflective', 'slow'] },
+      { label: 'Scenic Vista Underscore', moods: ['travel_nature', 'warm', 'clear', 'balanced'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'corporate_pro',
+    folderName: 'corporate_pro',
+    defaultVolume: 0.16,
+    hasAudio: false
+  }),
+  buildPresetTracks({
+    preset: 'horror_mystery',
+    folderName: 'horror_mystery',
+    defaultVolume: 0.2,
+    hasAudio: true,
+    trackDefs: [
+      { label: 'Dark Mystery Drone', moods: ['horror_mystery', 'mystery', 'eerie', 'ambient'] },
+      { label: 'Melancholic Noir Piano', moods: ['horror_mystery', 'noir', 'sad', 'investigative'] },
+      { label: 'Slow Thriller Tension', moods: ['horror_mystery', 'suspense', 'tense', 'thriller'] },
+      { label: 'Shadowy Ambient Pad', moods: ['horror_mystery', 'dark', 'atmospheric', 'calm'] },
+      { label: 'Unsolved Case Underscore', moods: ['horror_mystery', 'investigative', 'documentary', 'mystery'] },
+      { label: 'Low Cello Suspense', moods: ['horror_mystery', 'dramatic', 'tense', 'cinematic'] },
+      { label: 'Midnight Fog Synth', moods: ['horror_mystery', 'night', 'eerie', 'slow'] },
+      { label: 'Quiet Paranoia Pulse', moods: ['horror_mystery', 'suspense', 'subtle', 'rivalry'] },
+      { label: 'Haunting Keys', moods: ['horror_mystery', 'eerie', 'storytelling'] },
+      { label: 'Deep Abyssal Texture', moods: ['horror_mystery', 'deep', 'dark', 'ominous'] }
+    ]
+  }),
+  buildPresetTracks({
+    preset: 'humor_comedy',
+    folderName: 'humor_comedy',
+    defaultVolume: 0.2,
+    hasAudio: false
+  }),
+  buildPresetTracks({
+    preset: 'biographies',
+    folderName: 'biographies',
+    defaultVolume: 0.19,
+    hasAudio: false
+  }),
+  buildPresetTracks({
+    preset: 'finance_business',
+    folderName: 'finance_business',
+    defaultVolume: 0.17,
+    hasAudio: false
+  }),
+  buildPresetTracks({
+    preset: 'reviews_comparisons',
+    folderName: 'reviews_comparisons',
     defaultVolume: 0.18,
-    trackDefs: [
-      { label: 'Deep Luxury Ambient', moods: ['luxury_brand', 'luxury', 'calm', 'elegant'] },
-      { label: 'Minimalist Grand Piano', moods: ['luxury_brand', 'elegant', 'sophisticated', 'calm'] },
-      { label: 'Velvet Lounge Underscore', moods: ['luxury_brand', 'smooth', 'modern', 'storytelling'] },
-      { label: 'Golden Hour Pad', moods: ['luxury_brand', 'warm', 'exclusive', 'relaxed'] },
-      { label: 'Quiet Atelier Strings', moods: ['luxury_brand', 'craft', 'refined', 'slow'] },
-      { label: 'Subtle Glass & Synth', moods: ['luxury_brand', 'modern', 'minimal', 'analytical'] },
-      { label: 'Midnight Penthouse Bed', moods: ['luxury_brand', 'night', 'deep', 'sophisticated'] },
-      { label: 'Serene Heritage Keys', moods: ['luxury_brand', 'heritage', 'calm', 'emotional'] },
-      { label: 'Airy Wellness Pad', moods: ['luxury_brand', 'peaceful', 'light', 'calm'] },
-      { label: 'Understated Prestige Pulse', moods: ['luxury_brand', 'prestige', 'steady', 'direct'] }
-    ]
+    hasAudio: false
   }),
   buildPresetTracks({
-    preset: 'minimalistic',
+    preset: 'minimalist',
     folderName: 'minimalistic',
-    defaultVolume: 0.18,
+    defaultVolume: 0.16,
+    hasAudio: true,
     trackDefs: [
-      { label: 'Clean Minimal Piano', moods: ['minimalistic', 'minimal', 'calm', 'clear'] },
-      { label: 'Open Space Ambient', moods: ['minimalistic', 'calm', 'atmospheric', 'light'] },
-      { label: 'Soft Pulse Minimal', moods: ['minimalistic', 'modern', 'steady', 'analytical'] },
-      { label: 'Single Note Echo Keys', moods: ['minimalistic', 'quiet', 'reflective', 'storytelling'] },
-      { label: 'Gentle Pluck Loop', moods: ['minimalistic', 'warm', 'light', 'curious'] },
-      { label: 'Airy Synth Wash', moods: ['minimalistic', 'peaceful', 'smooth', 'calm'] },
-      { label: 'Crisp Acoustic Plucks', moods: ['minimalistic', 'clear', 'direct', 'modern'] },
-      { label: 'Subtle Lo-Fi Minimal', moods: ['minimalistic', 'casual', 'relaxed', 'warm'] },
-      { label: 'Pure White Pad', moods: ['minimalistic', 'ambient', 'quiet', 'focus'] },
-      { label: 'Balanced Metro Bed', moods: ['minimalistic', 'steady', 'clean', 'direct'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'mr_beast',
-    folderName: 'mr_beast',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'High Energy Pulse', moods: ['mr_beast', 'energetic', 'hype', 'fast'] },
-      { label: 'Upbeat Challenge Beat', moods: ['mr_beast', 'upbeat', 'energetic', 'fun'] },
-      { label: 'Fast Synth Drive', moods: ['mr_beast', 'fast', 'modern', 'energetic'] },
-      { label: 'Bright Pop Groove', moods: ['mr_beast', 'upbeat', 'bright', 'casual'] },
-      { label: 'Momentum Percussion Bed', moods: ['mr_beast', 'driving', 'rivalry', 'fast'] },
-      { label: 'Playful Hype Plucks', moods: ['mr_beast', 'hype', 'curious', 'upbeat'] },
-      { label: 'Action Clockwork Beat', moods: ['mr_beast', 'tense', 'fast', 'energetic'] },
-      { label: 'Punchy Electro Pop', moods: ['mr_beast', 'energetic', 'modern', 'hype'] },
-      { label: 'Big Reveal Build', moods: ['mr_beast', 'dramatic', 'hype', 'energetic'] },
-      { label: 'Nonstop Hook Bed', moods: ['mr_beast', 'fast', 'direct', 'upbeat'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'netflix',
-    folderName: 'netflix',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'Series Tension Pulse', moods: ['netflix', 'tense', 'suspense', 'modern'] },
-      { label: 'Dark Drama Synth', moods: ['netflix', 'dramatic', 'dark', 'storytelling'] },
-      { label: 'Mystery Finale Underscore', moods: ['netflix', 'mystery', 'intense', 'closing'] },
-      { label: 'Cold Investigation Bed', moods: ['netflix', 'investigative', 'calm', 'serious'] },
-      { label: 'Rivalry & Betrayal Keys', moods: ['netflix', 'rivalry', 'dramatic', 'tense'] },
-      { label: 'Midnight Episode Pad', moods: ['netflix', 'night', 'atmospheric', 'slow'] },
-      { label: 'Propulsive Thriller Beat', moods: ['netflix', 'thriller', 'fast', 'driving'] },
-      { label: 'Emotional Turning Point', moods: ['netflix', 'emotional', 'storytelling', 'warm'] },
-      { label: 'Subtle Paranoia Bass', moods: ['netflix', 'suspense', 'subtle', 'dark'] },
-      { label: 'Cliffhanger Drone', moods: ['netflix', 'tense', 'building', 'dramatic'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'tech_modern',
-    folderName: 'tech_modern',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'Clean Tech Pulse', moods: ['tech_modern', 'modern', 'tech', 'analytical'] },
-      { label: 'Future Innovation Pad', moods: ['tech_modern', 'futuristic', 'calm', 'inspiring'] },
-      { label: 'Minimalist Data Groove', moods: ['tech_modern', 'analytical', 'steady', 'clear'] },
-      { label: 'Soft Cyber Arpeggio', moods: ['tech_modern', 'modern', 'curious', 'fast'] },
-      { label: 'Product Launch Bed', moods: ['tech_modern', 'energetic', 'upbeat', 'modern'] },
-      { label: 'AI & Neural Ambient', moods: ['tech_modern', 'deep', 'calm', 'futuristic'] },
-      { label: 'Smart Interface Beat', moods: ['tech_modern', 'direct', 'steady', 'clean'] },
-      { label: 'Glass & Circuit Keys', moods: ['tech_modern', 'light', 'clear', 'educational'] },
-      { label: 'Next-Gen Momentum', moods: ['tech_modern', 'driving', 'fast', 'rivalry'] },
-      { label: 'Horizon Tech Underscore', moods: ['tech_modern', 'storytelling', 'modern', 'warm'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'tiktok_viral',
-    folderName: 'tiktok_viral',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'Chill Lo-Fi Hook', moods: ['tiktok_viral', 'casual', 'trending', 'warm'] },
-      { label: 'Smooth Viral Groove', moods: ['tiktok_viral', 'trending', 'modern', 'upbeat'] },
-      { label: 'Late Night Scroll Beat', moods: ['tiktok_viral', 'night', 'chill', 'storytelling'] },
-      { label: 'Sunny Short Beat', moods: ['tiktok_viral', 'upbeat', 'bright', 'fun'] },
-      { label: 'Subtle Chill Beat', moods: ['tiktok_viral', 'cool', 'modern', 'rivalry'] },
-      { label: 'Curiosity Lo-Fi Keys', moods: ['tiktok_viral', 'curious', 'storytelling', 'casual'] },
-      { label: 'Fast Trend Pulse', moods: ['tiktok_viral', 'fast', 'trending', 'energetic'] },
-      { label: 'Clean Chill Bed', moods: ['tiktok_viral', 'modern', 'steady', 'cool'] },
-      { label: 'Playful Bounce Beat', moods: ['tiktok_viral', 'fun', 'upbeat', 'light'] },
-      { label: 'Easy Loop Underscore', moods: ['tiktok_viral', 'calm', 'casual', 'direct'] }
-    ]
-  }),
-  buildPresetTracks({
-    preset: 'default',
-    folderName: 'default',
-    defaultVolume: 0.19,
-    trackDefs: [
-      { label: 'Warm Acoustic Balance', moods: ['default', 'warm', 'storytelling', 'clear'] },
-      { label: 'Soft Everyday Piano', moods: ['default', 'calm', 'educational', 'warm'] },
-      { label: 'Gentle Ambient Bed', moods: ['default', 'calm', 'ambient', 'smooth'] },
-      { label: 'Easygoing Lo-Fi Pulse', moods: ['default', 'casual', 'modern', 'relaxed'] },
-      { label: 'Curious Discovery Keys', moods: ['default', 'curious', 'educational', 'light'] },
-      { label: 'Clean Narrative Underscore', moods: ['default', 'storytelling', 'direct', 'steady'] },
-      { label: 'Light Uplift Strings', moods: ['default', 'inspiring', 'upbeat', 'warm'] },
-      { label: 'Subtle Life & Tech Beat', moods: ['default', 'modern', 'analytical', 'steady'] },
-      { label: 'Quiet Evening Pad', moods: ['default', 'night', 'calm', 'reflective'] },
-      { label: 'Versatile All-Rounder Bed', moods: ['default', 'versatile', 'clear', 'balanced'] }
+      { label: 'Clean Minimal Piano', moods: ['minimalist', 'minimal', 'calm', 'clear'] },
+      { label: 'Open Space Ambient', moods: ['minimalist', 'calm', 'atmospheric', 'light'] },
+      { label: 'Soft Pulse Minimal', moods: ['minimalist', 'modern', 'steady', 'analytical'] },
+      { label: 'Single Note Echo Keys', moods: ['minimalist', 'quiet', 'reflective', 'storytelling'] },
+      { label: 'Gentle Pluck Loop', moods: ['minimalist', 'warm', 'light', 'curious'] },
+      { label: 'Airy Synth Wash', moods: ['minimalist', 'peaceful', 'smooth', 'calm'] },
+      { label: 'Crisp Acoustic Plucks', moods: ['minimalist', 'clear', 'direct', 'modern'] },
+      { label: 'Subtle Lo-Fi Minimal', moods: ['minimalist', 'casual', 'relaxed', 'warm'] },
+      { label: 'Pure White Pad', moods: ['minimalist', 'ambient', 'quiet', 'focus'] },
+      { label: 'Balanced Metro Bed', moods: ['minimalist', 'steady', 'clean', 'direct'] }
     ]
   })
 ];
@@ -263,11 +315,7 @@ const MUSIC_CATALOG = PRESET_DEFINITIONS.reduce((acc, entry) => {
 }, {});
 
 const PRESET_MUSIC_POOLS = PRESET_DEFINITIONS.reduce((acc, entry) => {
-  const sampleKey = entry.poolKeys[0];
-  const presetName =
-    MUSIC_CATALOG[sampleKey]?.fileName?.split('/')[0] ||
-    MUSIC_CATALOG_DEFAULTS.defaultPreset;
-  acc[presetName] = entry.poolKeys;
+  acc[entry.preset] = entry.poolKeys;
   return acc;
 }, {});
 
@@ -347,7 +395,16 @@ function selectTrackForUserAndPreset({
     PRESET_MUSIC_POOLS[resolvedPreset] ||
     PRESET_MUSIC_POOLS[MUSIC_CATALOG_DEFAULTS.defaultPreset] ||
     [];
-  let candidates = poolKeys.map((key) => MUSIC_CATALOG[key]).filter(Boolean);
+  let candidates = poolKeys
+    .map((key) => MUSIC_CATALOG[key])
+    .filter((item) => item && item.hasAudio !== false);
+
+  if (candidates.length === 0) {
+    const defaultPool = PRESET_MUSIC_POOLS[MUSIC_CATALOG_DEFAULTS.defaultPreset] || [];
+    candidates = defaultPool
+      .map((key) => MUSIC_CATALOG[key])
+      .filter((item) => item && item.hasAudio !== false);
+  }
 
   if (candidates.length === 0) {
     candidates = [getFallbackTrack()];
@@ -395,9 +452,66 @@ function selectTrackForUserAndPreset({
   };
 }
 
+function getStudioLiteMusicOptions(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPreset) {
+  const resolvedPreset = resolveCatalogPresetKey(rawPreset);
+  const poolKeys =
+    PRESET_MUSIC_POOLS[resolvedPreset] ||
+    PRESET_MUSIC_POOLS[MUSIC_CATALOG_DEFAULTS.defaultPreset] ||
+    [];
+
+  const trackOptions = poolKeys
+    .slice(0, MUSIC_CATALOG_DEFAULTS.wizardTracksPerPreset)
+    .map((trackKey) => {
+      const item = MUSIC_CATALOG[trackKey];
+      const hasAudio = Boolean(item?.hasAudio);
+      return {
+        id: trackKey,
+        key: trackKey,
+        mode: 'track',
+        label: item?.label || trackKey,
+        moods: Array.isArray(item?.moods) ? item.moods : [],
+        defaultVolume:
+          item?.defaultVolume ?? MUSIC_CATALOG_DEFAULTS.defaultVolume,
+        hasAudio,
+        previewUrl: hasAudio ? item.previewUrl : null,
+        availableForPlan: hasAudio
+      };
+    });
+
+  return {
+    preset: resolvedPreset,
+    defaultSelectionId: 'auto_mix',
+    options: [
+      {
+        id: 'auto_mix',
+        key: 'auto_mix',
+        mode: 'auto_mix',
+        label: 'Preset auto mix',
+        description:
+          'Selected automatically from the Gemini script recommendation and preset',
+        hasAudio: false,
+        previewUrl: null,
+        availableForPlan: true
+      },
+      ...trackOptions,
+      {
+        id: 'no_music',
+        key: 'no_music',
+        mode: 'none',
+        label: 'No music',
+        description: 'Generate video without background music',
+        hasAudio: false,
+        previewUrl: null,
+        availableForPlan: true
+      }
+    ]
+  };
+}
+
 module.exports = {
   MUSIC_CATALOG,
   PRESET_MUSIC_POOLS,
   selectTrackForUserAndPreset,
-  getFallbackTrack
+  getFallbackTrack,
+  getStudioLiteMusicOptions
 };
