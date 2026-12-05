@@ -660,9 +660,10 @@ function sanitizeDraftForPolicy(
       ? draft.subtitlesEnabled
       : policy.allowSubtitles;
 
-  const validSubtitleStyleIds = new Set(
-    SUBTITLE_STYLE_OPTIONS.map((s) => s.id)
-  );
+  const validSubtitleStyleIds = new Set([
+    ...SUBTITLE_STYLE_OPTIONS.map((s) => s.id),
+    "none",
+  ]);
   const subtitleStyle =
     policy.subtitleMode === "preset_styled" &&
     draft.subtitleStyle &&
@@ -679,8 +680,7 @@ function sanitizeDraftForPolicy(
       : "motion";
 
   const rawMusicKey = draft.musicKey || "auto_mix";
-  const musicKey =
-    rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
+  const musicKey = rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
 
   return {
     ...draft,
@@ -980,33 +980,32 @@ function StudioLiteWorkspaceWizard({
             )
           : undefined;
 
-        const mappedMusicOptions: CatalogMusicOption[] | undefined = Array.isArray(
-          catData.music?.options
-        )
-          ? catData.music.options.map((opt: any) => ({
-              id: opt.id || opt.key,
-              key: opt.key || opt.id,
-              mode:
-                opt.mode === "auto_mix" ||
-                opt.mode === "track" ||
-                opt.mode === "none"
-                  ? opt.mode
-                  : "track",
-              label: opt.label || opt.key || opt.id,
-              description: opt.description,
-              moods: Array.isArray(opt.moods) ? opt.moods : [],
-              defaultVolume: opt.defaultVolume,
-              hasAudio:
-                typeof opt.hasAudio === "boolean"
-                  ? opt.hasAudio
-                  : Boolean(opt.previewUrl),
-              previewUrl: opt.previewUrl ?? null,
-              availableForPlan:
-                typeof opt.availableForPlan === "boolean"
-                  ? opt.availableForPlan
-                  : true,
-            }))
-          : undefined;
+        const mappedMusicOptions: CatalogMusicOption[] | undefined =
+          Array.isArray(catData.music?.options)
+            ? catData.music.options.map((opt: any) => ({
+                id: opt.id || opt.key,
+                key: opt.key || opt.id,
+                mode:
+                  opt.mode === "auto_mix" ||
+                  opt.mode === "track" ||
+                  opt.mode === "none"
+                    ? opt.mode
+                    : "track",
+                label: opt.label || opt.key || opt.id,
+                description: opt.description,
+                moods: Array.isArray(opt.moods) ? opt.moods : [],
+                defaultVolume: opt.defaultVolume,
+                hasAudio:
+                  typeof opt.hasAudio === "boolean"
+                    ? opt.hasAudio
+                    : Boolean(opt.previewUrl),
+                previewUrl: opt.previewUrl ?? null,
+                availableForPlan:
+                  typeof opt.availableForPlan === "boolean"
+                    ? opt.availableForPlan
+                    : true,
+              }))
+            : undefined;
 
         setRemoteCatalog({
           categories: mappedCategories,
@@ -1624,6 +1623,8 @@ function StudioLiteWorkspaceWizard({
             {currentStep === 3 && (
               <WizardStep3
                 planTier={normalizedPlan}
+                presetId={wizardState.draft.presetId}
+                visualFormatId={wizardState.draft.visualFormatId}
                 mediaMode={wizardState.draft.mediaMode || "motion"}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
@@ -1637,13 +1638,16 @@ function StudioLiteWorkspaceWizard({
                     ...prev,
                     subtitlesEnabled: enabled,
                     subtitleStyle: enabled
-                      ? prev.subtitleStyle || "auto"
-                      : "auto",
+                      ? prev.subtitleStyle && prev.subtitleStyle !== "none"
+                        ? prev.subtitleStyle
+                        : "auto"
+                      : "none",
                   }))
                 }
                 onSubtitleStyleChange={(styleId) =>
                   updateDraft((prev) => ({
                     ...prev,
+                    subtitlesEnabled: styleId !== "none",
                     subtitleStyle: canChooseSubtitleStyle ? styleId : "auto",
                   }))
                 }
