@@ -230,13 +230,7 @@ function getStaticVoicePreviewUrl(voiceId: string): string {
   return `/audio/voices/${safeKey}.mp3`;
 }
 
-function VoiceAvatarImage({
-  voiceId,
-  alt,
-}: {
-  voiceId: string;
-  alt: string;
-}) {
+function VoiceAvatarImage({ voiceId, alt }: { voiceId: string; alt: string }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
 
@@ -399,31 +393,33 @@ function WizardStep4({
     policy.allowedNarrationModes.includes("custom") &&
     policy.allowCustomNarrationHooks;
 
-    const playAudioFromSrc = async (
-      audioSrc: string,
-      onFinished: () => void,
-      onFailed: () => void
-    ) => {
-      const resolvedSrc = audioSrc.startsWith("/")
+  const playAudioFromSrc = async (
+    audioSrc: string,
+    onFinished: () => void,
+    onFailed: () => void
+  ) => {
+    const isClientVoiceAsset = audioSrc.startsWith("/audio/voices/");
+    const resolvedSrc =
+      audioSrc.startsWith("/") && !isClientVoiceAsset
         ? `${API_BASE_URL}${audioSrc}`
         : audioSrc;
-    
-      const audio = new Audio();
-      audio.preload = "none";
-      audio.src = resolvedSrc;
-      audioRef.current = audio;
-    
-      audio.onended = () => {
-        stopCurrentAudio();
-        onFinished();
-      };
-      audio.onerror = () => {
-        stopCurrentAudio();
-        onFailed();
-      };
-    
-      await audio.play();
+
+    const audio = new Audio();
+    audio.preload = "none";
+    audio.src = resolvedSrc;
+    audioRef.current = audio;
+
+    audio.onended = () => {
+      stopCurrentAudio();
+      onFinished();
     };
+    audio.onerror = () => {
+      stopCurrentAudio();
+      onFailed();
+    };
+
+    await audio.play();
+  };
 
   const handlePlayVoicePreview = async (
     voiceItem: CatalogVoiceOption,
@@ -790,8 +786,12 @@ function WizardStep4({
             <p className={styles.cardDesc}>
               {autoMixOption.description ||
                 (isSpanish
-                  ? `Elige dinámicamente según la recomendación del guion y el preset ${presetId || "default"}.`
-                  : `Dynamically picks based on script recommendation and ${presetId || "default"} preset.`)}
+                  ? `Elige dinámicamente según la recomendación del guion y el preset ${
+                      presetId || "default"
+                    }.`
+                  : `Dynamically picks based on script recommendation and ${
+                      presetId || "default"
+                    } preset.`)}
             </p>
           </button>
 
@@ -870,8 +870,7 @@ function WizardStep4({
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
-                {noMusicOption.label ||
-                  (isSpanish ? "Sin música" : "No music")}
+                {noMusicOption.label || (isSpanish ? "Sin música" : "No music")}
               </span>
               <span className={styles.cardBadge}>MUTE</span>
             </div>
@@ -905,12 +904,12 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "3. Estructura de narración" : "3. Narration structure"}
+            {isSpanish
+              ? "3. Estructura de narración"
+              : "3. Narration structure"}
             <InfoPopover
               title={
-                isSpanish
-                  ? "Estructura de narración"
-                  : "Narration structure"
+                isSpanish ? "Estructura de narración" : "Narration structure"
               }
               text={
                 isSpanish
