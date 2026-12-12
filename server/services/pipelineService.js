@@ -19,7 +19,7 @@ const {
   normalizeVisualStyleKey,
   normalizeVisualMediaModeKey
 } = require('../config/params/visualFormatParams');
-const { normalizeKey, resolvePlanPolicy } = require('../utils/sharedHelpers');
+const { normalizeKey, resolvePlanPolicy, resolveUserInputMode } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { generateStructuredScript } = require('./llmService');
 const { generateAllScenesAudio } = require('./audioService');
@@ -32,7 +32,7 @@ const {
   getJobUsage,
   buildApiUsageBreakdown
 } = require('./usageCostService');
-const Video = require('../models/Video');
+const { resolveSubtitleParams } = require('../config/params/subtitleParams');
 const { buildJobSettings } = require('../config/params/buildJobSettings');
 const {
   validateJobAgainstPlanPolicy
@@ -115,7 +115,7 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
     return pipelineRegistry.resolvePipelineParameters(payload, adminOverrides);
   }
-  const built = buildJobSettings(payload);
+  const built = buildJobSettings(payload, resolvePlanPolicy(payload.meta?.userPlan));
   if (built && typeof built === 'object' && built.settings) {
     return built.settings;
   }
@@ -434,7 +434,7 @@ function mergePipelineStepResult(
   return ensureResolvedParams(merged, adminOverrides);
 }
 
-async function runCompletePipeline(masterPayload = {}) {
+function preparePipeline(masterPayload = {}) {
   const rawInput =
     masterPayload && typeof masterPayload === 'object' ? masterPayload : {};
   const adminOverrides =
@@ -444,7 +444,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
   const normalizedBase = buildNormalizedPayloadSafe(rawInput, adminOverrides);
   const jobId = normalizedBase?.meta?.jobId || `job_${Date.now()}`;
-  const resolvedParams = normalizedBase.resolvedParams;
+  let resolvedParams = normalizedBase.resolvedParams;
 
   const normalizedPlan =
     resolvedParams?.meta?.userPlan ||
@@ -470,6 +470,13 @@ async function runCompletePipeline(masterPayload = {}) {
     jobSettings: rawJobSettings,
     resolvedParams
   });
+
+  if (VIDEO_CLIP_MODES.has(effectiveMediaMode) ||
+      rawInput.mediaGeneration?.useShortVideoClipsService) {
+    throw Object.assign(new Error('MEDIA_MODE_UNAVAILABLE'), {
+      code: 'MEDIA_MODE_UNAVAILABLE', statusCode: 409
+    });
+  }
 
   const targetDurationSeconds =
     Number(
@@ -524,6 +531,18 @@ async function runCompletePipeline(masterPayload = {}) {
       planPolicy?.defaultAspectRatio ||
       '9:16'
   );
+
+  resolvedParams = {
+    ...resolvedParams,
+    subtitles: resolveSubtitleParams({
+      preset: normalizedPreset,
+      variant: normalizedPresetVariant,
+      aspectRatio: resolvedAspectRatio,
+      resolution: jobSettings.resolution,
+      plan: normalizedPlan,
+      explicitStyle: jobSettings.subtitles.styleKey
+    })
+  };
 
   const resolvedLlmModelId = resolveAiModelId('llm', {
     explicitModelId: normalizedBase?.llmConfig?.modelId || null,
@@ -593,7 +612,7 @@ async function runCompletePipeline(masterPayload = {}) {
     }
   };
 
-  let currentPayload = {
+  const currentPayload = {
     ...normalizedBase,
     aspectRatio: resolvedAspectRatio,
     mediaMode: normalizedMediaMode,
@@ -654,14 +673,19 @@ async function runCompletePipeline(masterPayload = {}) {
     targetScenesCount
   };
 
-  initJobUsage(jobId, {
-    userId: currentPayload?.meta?.userId || currentPayload?.userId || null,
-    userPlan: normalizedPlan,
-    product: normalizedProduct
-  });
+  if (!String(currentPayload.userInputs.rawContent).trim()) {
+    throw Object.assign(new Error('GENERATION_INPUT_REQUIRED'), {
+      code: 'GENERATION_INPUT_REQUIRED', statusCode: 400
+    });
+  }
 
   const planGuard = validateJobAgainstPlanPolicy({
     ...jobSettings,
+    mediaMode: rawInput.mediaMode ?? rawInput.videoConfig?.mediaMode ??
+      rawInput.userInputs?.mediaMode ?? rawInput.meta?.mediaMode ?? jobSettings.mediaMode,
+    durationSeconds: rawInput.durationSec ?? rawInput.videoConfig?.durationSeconds ?? jobSettings.durationSeconds,
+    aspectRatio: rawInput.aspectRatio ?? rawInput.videoConfig?.aspectRatio ?? jobSettings.aspectRatio,
+    mode: resolveUserInputMode(rawInput.userInputs?.mode ?? rawInput.mode ?? jobSettings.mode),
     userPlan: normalizedPlan,
     planKey: normalizedPlan,
     settings: jobSettings,
@@ -698,6 +722,38 @@ async function runCompletePipeline(masterPayload = {}) {
     err.diagnostics = jobDiagnostics;
     throw err;
   }
+
+  return {
+    jobId, rawInput, currentPayload,
+    adminOverrides, jobSettings, jobCapabilities,
+    jobDiagnostics, normalizedPlan, normalizedProduct,
+    normalizedPreset, normalizedPresetVariant, normalizedVisualStyle,
+    normalizedMediaMode, resolvedAspectRatio, resolvedLlmModelId,
+    resolvedImageModelId, defaultVoiceModelId, resolvedMotionModelId,
+    targetDurationSeconds, targetScenesCount, effectiveMediaMode,
+    canonicalContext, resolvedParams, maxMotionImagesPerVideo,
+    planPolicy
+  };
+}
+
+async function runCompletePipeline(prepared) {
+  const {
+    jobId, rawInput, adminOverrides, jobSettings, jobCapabilities,
+    jobDiagnostics, normalizedPlan, normalizedProduct,
+    normalizedPreset, normalizedPresetVariant, normalizedVisualStyle,
+    normalizedMediaMode, resolvedAspectRatio, resolvedLlmModelId,
+    resolvedImageModelId, defaultVoiceModelId, resolvedMotionModelId,
+    targetDurationSeconds, targetScenesCount, effectiveMediaMode,
+    canonicalContext, resolvedParams, maxMotionImagesPerVideo,
+    planPolicy
+  } = prepared;
+  let { currentPayload } = prepared;
+
+  initJobUsage(jobId, {
+    userId: currentPayload?.meta?.userId || currentPayload?.userId || null,
+    userPlan: normalizedPlan,
+    product: normalizedProduct
+  });
 
   console.log(
     `🚀 [Pipeline Master] Iniciando flujo completo para Job ID: ${jobId} | Producto: [${normalizedProduct}] | Plan: [${normalizedPlan}] | Preset: [${normalizedPreset}] | Variant: [${normalizedPresetVariant || 'none'}] | Style: [${normalizedVisualStyle}] | MediaMode: [${normalizedMediaMode}] | AspectRatio: [${resolvedAspectRatio}] | TargetDur: [${targetDurationSeconds}s / ${targetScenesCount} escenas] | VoiceModel: [${defaultVoiceModelId}] | MotionModel: [${resolvedMotionModelId}] (maxDur=${planPolicy.maxDurationSeconds}s)`
@@ -833,7 +889,7 @@ async function runCompletePipeline(masterPayload = {}) {
 
   // 3.5 Paso opcional de Generación de Video Base
   currentPayload = syncVideoUrlIntoPayload(currentPayload, null, adminOverrides);
-  const optionalVideoFn = resolveOptionalVideoService();
+  const optionalVideoFn = normalizedMediaMode === 'static_only' ? null : resolveOptionalVideoService();
   if (
     !currentPayload?.video?.videoUrl &&
     typeof optionalVideoFn === 'function'
@@ -1286,6 +1342,7 @@ async function runCompletePipeline(masterPayload = {}) {
           DEFAULT_NARRATION.defaultFps ||
           30,
         aspectRatio: resolvedAspectRatio,
+        subtitleStyle: jobSettings?.subtitles?.styleKey,
         subtitlesEnabled: Boolean(
           jobSettings?.subtitles?.enabled ?? renderResult?.subtitlesEnabled
         ),
@@ -1336,18 +1393,11 @@ async function runCompletePipeline(masterPayload = {}) {
     })
   );
 
-  const savedProject = await Video.findOneAndUpdate(
-    { jobId },
-    persistenceDoc,
-    { upsert: true, returnDocument: 'after' }
-  );
-
-  console.log(
-    `✅ [Pipeline Master] ¡Video y proyecto ${jobId} completados con éxito!`
-  );
-  return savedProject;
+  return persistenceDoc;
 }
 
 module.exports = {
+  resolveParametersSafe,
+  preparePipeline,
   runCompletePipeline
 };

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { getTranslations } from "../../i18n";
+import { getAuthError, getCatalogText } from '../../i18n';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useTranslation } from "../../hooks/useTranslations";
 import { TermsModal, type LegalDocType } from "../terms-modal/TermsModal";
@@ -6,7 +8,8 @@ import WizardContainer, { type WizardStepNumber } from "./WizardContainer";
 import WizardProcessingStep from "./WizardProcessingStep";
 import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
-import WizardStep3 from "./WizardStep3";
+import WizardStep3, { isMediaModeLockedForPlan, MEDIA_MODE_OPTIONS } from "./WizardStep3";
+import { isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
 import WizardStep4, { type CatalogMusicOption } from "./WizardStep4";
 import WizardStep5, { type WizardStep5ErrorField } from "./WizardStep5";
 import {
@@ -14,7 +17,9 @@ import {
   PRESET_VARIANT_ITEMS,
   getPlanWizardPolicy,
   normalizePlanTier,
+  toEngineMediaMode,
   type AllowedDurationSec,
+  type PlanWizardPolicy,
   type PlanTier,
   type PresetCategoryDefinition,
   type PresetVariantDefinition,
@@ -47,7 +52,8 @@ const MOCK_MOTION_VIDEO_URL = "/videos/ann_frank_motion.mp4";
 
 interface StudioLiteWorkspaceWizardProps {
   initialPrompt?: string;
-  onRequireAuth?: (draft: StudioLiteDraft) => void;
+  onInsufficientCredits?: (remaining: number) => void;
+  onRequireAuth?: (draft: StudioLiteDraft, sessionExpired?: boolean) => void;
   onGenerationCompleted?: (result: {
     jobId?: string;
     videoUrl?: string;
@@ -129,280 +135,143 @@ const PRESET_LOCALIZED_TEXT: Record<
   }
 > = {
   default: {
-    label: { en: "Default", es: "Default" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.default, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.default },
     description: {
-      en: "Balanced, clear, and engaging pacing with natural framing.",
-      es: "Ritmo equilibrado, claro y atractivo con encuadre natural.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.balancedClearAndEngagingPacingWithNatural,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.balancedClearAndEngagingPacingWithNatural,
     },
   },
   cinematic: {
-    label: { en: "Cinematic", es: "Cinematográficos" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.cinematic, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.cinematic },
     description: {
-      en: "Dramatic, evocative storytelling with cinema lighting and depth.",
-      es: "Narrativa dramática y evocadora con iluminación y profundidad de cine.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.dramaticEvocativeStorytellingWithCinemaLightingAnd,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.dramaticEvocativeStorytellingWithCinemaLightingAnd,
     },
   },
   educational: {
     label: {
-      en: "Educational & Explanatory",
-      es: "Educativos y explicativos",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.educationalExplanatory,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.educationalExplanatory,
     },
     description: {
-      en: "Clear, structured explanations designed for easy learning.",
-      es: "Explicaciones claras y estructuradas diseñadas para aprender fácil.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.clearStructuredExplanationsDesignedForEasyLearning,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.clearStructuredExplanationsDesignedForEasyLearning,
     },
   },
   storytelling: {
-    label: { en: "Storytelling & Narrative", es: "Storytelling y narrativos" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.storytellingNarrative, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.storytellingNarrative },
     description: {
-      en: "Narrative arc with setup, rising tension, and memorable resolution.",
-      es: "Arco narrativo con inicio, desarrollo y desenlace memorable.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.narrativeArcWithSetupRisingTensionAnd,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.narrativeArcWithSetupRisingTensionAnd,
     },
   },
   animated_entertainment: {
     label: {
-      en: "Animation & Entertainment",
-      es: "Animación y entretenimiento",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.animationEntertainment,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.animationEntertainment,
     },
     description: {
-      en: "Expressive, lively, character-driven visual storytelling.",
-      es: "Narrativa visual expresiva, dinámica y centrada en personajes.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.expressiveLivelyCharacterDrivenVisualStorytelling,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.expressiveLivelyCharacterDrivenVisualStorytelling,
     },
   },
   viral_social: {
     label: {
-      en: "Social & Viral",
-      es: "Redes sociales y contenido viral",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.socialViral,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.socialViral,
     },
     description: {
-      en: "Punchy, fast-paced hooks built for short-form retention.",
-      es: "Ganchos directos y ritmo ágil pensados para retención viral.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.punchyFastPacedHooksBuiltForShort,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.punchyFastPacedHooksBuiltForShort,
     },
   },
   motivational: {
     label: {
-      en: "Motivational & Inspirational",
-      es: "Motivacionales e inspiracionales",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.motivationalInspirational,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.motivationalInspirational,
     },
     description: {
-      en: "Uplifting, emotional momentum with aspirational imagery.",
-      es: "Impulso emocional e inspirador con narrativa de superación.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.upliftingEmotionalMomentumWithAspirationalImagery,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.upliftingEmotionalMomentumWithAspirationalImagery,
     },
   },
   tech_futuristic: {
     label: {
-      en: "Technology & Futuristic",
-      es: "Tecnológicos y futuristas",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.technologyFuturistic,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.technologyFuturistic,
     },
     description: {
-      en: "Sharp, forward-looking visuals for AI, science, and innovation.",
-      es: "Visuales modernos y futuristas para IA, ciencia e innovación.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.sharpForwardLookingVisualsForAiScience,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.sharpForwardLookingVisualsForAiScience,
     },
   },
   travel_nature: {
     label: {
-      en: "Travel, Nature & Experiences",
-      es: "Viajes, naturaleza y experiencias",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.travelNatureExperiences,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.travelNatureExperiences,
     },
     description: {
-      en: "Immersive landscapes, journeys, and observational documentary pacing.",
-      es: "Paisajes inmersivos, viajes y ritmo documental observacional.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.immersiveLandscapesJourneysAndObservationalDocumentaryPacing,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.immersiveLandscapesJourneysAndObservationalDocumentaryPacing,
     },
   },
   corporate_pro: {
     label: {
-      en: "Corporate & Professional",
-      es: "Corporativos y profesionales",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.corporateProfessional,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.corporateProfessional,
     },
     description: {
-      en: "Formal, structured, credible presentation for brands and teams.",
-      es: "Presentación formal, estructurada y profesional para marcas y equipos.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.formalStructuredCrediblePresentationForBrandsAnd,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.formalStructuredCrediblePresentationForBrandsAnd,
     },
   },
   horror_mystery: {
-    label: { en: "Horror & Mystery", es: "Terror y misterio" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.horrorMystery, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.horrorMystery },
     description: {
-      en: "Eerie, suspenseful pacing with moody shadows and tension.",
-      es: "Ritmo inquietante y de suspenso con atmósfera oscura y tensión.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.eerieSuspensefulPacingWithMoodyShadowsAnd,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.eerieSuspensefulPacingWithMoodyShadowsAnd,
     },
   },
   humor_comedy: {
-    label: { en: "Humor & Comedy", es: "Humor y comedia" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.humorComedy, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.humorComedy },
     description: {
-      en: "Lighthearted, witty, playful delivery with snappy timing.",
-      es: "Entrega ingeniosa, ligera y divertida con ritmo ágil.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.lightheartedWittyPlayfulDeliveryWithSnappyTiming,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.lightheartedWittyPlayfulDeliveryWithSnappyTiming,
     },
   },
   biographies: {
     label: {
-      en: "Biographies & Personal History",
-      es: "Biografías e historia personal",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.biographiesPersonalHistory,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.biographiesPersonalHistory,
     },
     description: {
-      en: "Reflective, chronological life stories and defining turning points.",
-      es: "Historias de vida cronológicas y momentos clave con tono humano.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.reflectiveChronologicalLifeStoriesAndDefiningTurning,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.reflectiveChronologicalLifeStoriesAndDefiningTurning,
     },
   },
   finance_business: {
-    label: { en: "Finance & Business", es: "Finanzas y negocios" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.financeBusiness, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.financeBusiness },
     description: {
-      en: "Pragmatic, analytical breakdowns of markets, money, and strategy.",
-      es: "Análisis claros y prácticos sobre mercados, dinero y estrategia.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.pragmaticAnalyticalBreakdownsOfMarketsMoneyAnd,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.pragmaticAnalyticalBreakdownsOfMarketsMoneyAnd,
     },
   },
   reviews_comparisons: {
-    label: { en: "Reviews & Comparisons", es: "Reviews y comparativas" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.reviewsComparisons, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.reviewsComparisons },
     description: {
-      en: "Candid, structured verdicts and side-by-side product comparisons.",
-      es: "Veredictos honestos y comparativas estructuradas lado a lado.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.candidStructuredVerdictsAndSideBySide,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.candidStructuredVerdictsAndSideBySide,
     },
   },
   minimalist: {
-    label: { en: "Minimalist", es: "Minimalista" },
+    label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.minimalist, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.minimalist },
     description: {
-      en: "Calm, concise, intentional pacing with clean visual space.",
-      es: "Ritmo sereno, conciso e intencional con composición limpia.",
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.calmConciseIntentionalPacingWithCleanVisual,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.calmConciseIntentionalPacingWithCleanVisual,
     },
   },
 };
 
-export const SUBTITLE_STYLE_OPTIONS: SubtitleStyleOptionItem[] = [
-  {
-    id: "auto",
-    fontFamily: "Preset Default",
-    label: { en: "Match Preset Style", es: "Según Preset (Automático)" },
-    description: {
-      en: "Uses the subtitle typography and styling mapped to the selected preset.",
-      es: "Usa la tipografía y estilo de subtítulos asignados al preset elegido.",
-    },
-  },
-  {
-    id: "standard_enhanced",
-    fontFamily: "Inter",
-    label: { en: "Standard Enhanced (Inter)", es: "Estándar Mejorado (Inter)" },
-    description: {
-      en: "Clean high-contrast subtitles with balanced line spacing.",
-      es: "Subtítulos limpios de alto contraste con espaciado equilibrado.",
-    },
-  },
-  {
-    id: "educational_clarity",
-    fontFamily: "Plus Jakarta Sans",
-    label: {
-      en: "Educational Clarity (Plus Jakarta Sans)",
-      es: "Claridad Educativa (Plus Jakarta Sans)",
-    },
-    description: {
-      en: "Crisp, legible captions suited for tutorials and explainers.",
-      es: "Subtítulos nítidos y legibles ideales para tutoriales y explicaciones.",
-    },
-  },
-  {
-    id: "minimalist_editorial",
-    fontFamily: "Inter",
-    label: {
-      en: "Minimalist Editorial (Inter)",
-      es: "Editorial Minimalista (Inter)",
-    },
-    description: {
-      en: "Subtle, refined editorial captions with wider line spacing.",
-      es: "Subtítulos sobrios y editoriales con mayor interlineado.",
-    },
-  },
-  {
-    id: "documentary_clean",
-    fontFamily: "Source Sans 3",
-    label: {
-      en: "Documentary Clean (Source Sans 3)",
-      es: "Documental Limpio (Source Sans 3)",
-    },
-    description: {
-      en: "Neutral, journalistic captions for non-fiction storytelling.",
-      es: "Subtítulos neutros y claros para narrativa documental.",
-    },
-  },
-  {
-    id: "cinematic_film",
-    fontFamily: "Cormorant Garamond",
-    label: {
-      en: "Cinematic Film (Cormorant Garamond)",
-      es: "Cine Cinematográfico (Cormorant Garamond)",
-    },
-    description: {
-      en: "Warm theatrical serif captions with subtle dark outline.",
-      es: "Subtítulos con serifa cinematográfica y contorno suave.",
-    },
-  },
-  {
-    id: "netflix_series",
-    fontFamily: "Bebas Neue",
-    label: {
-      en: "Series Docuseries (Bebas Neue)",
-      es: "Docuserie (Bebas Neue)",
-    },
-    description: {
-      en: "Condensed uppercase display captions inspired by streaming series.",
-      es: "Subtítulos condensados en mayúsculas estilo docuserie.",
-    },
-  },
-  {
-    id: "luxury_champagne",
-    fontFamily: "Playfair Display",
-    label: {
-      en: "Luxury Champagne (Playfair Display)",
-      es: "Lujo Champagne (Playfair Display)",
-    },
-    description: {
-      en: "Champagne-toned editorial serif captions for premium brands.",
-      es: "Subtítulos con serifa en tono champagne para marcas premium.",
-    },
-  },
-  {
-    id: "tech_cyan_sharp",
-    fontFamily: "Space Grotesk",
-    label: {
-      en: "Tech Cyan Sharp (Space Grotesk)",
-      es: "Tech Cian Nítido (Space Grotesk)",
-    },
-    description: {
-      en: "Modern geometric captions with cyan tint for tech topics.",
-      es: "Subtítulos geométricos modernos con tono cian para tecnología.",
-    },
-  },
-  {
-    id: "viral_punch",
-    fontFamily: "Montserrat",
-    label: { en: "Viral Punch (Montserrat)", es: "Impacto Viral (Montserrat)" },
-    description: {
-      en: "Bold, high-impact captions built for short-form retention.",
-      es: "Subtítulos llamativos pensados para retención en formato corto.",
-    },
-  },
-  {
-    id: "mr_beast_bold",
-    fontFamily: "Anton",
-    label: {
-      en: "Bold Yellow Display (Anton)",
-      es: "Impacto Amarillo (Anton)",
-    },
-    description: {
-      en: "Heavy condensed yellow display captions with strong outline.",
-      es: "Subtítulos condensados en amarillo intenso con contorno marcado.",
-    },
-  },
-  {
-    id: "mystery_cinema",
-    fontFamily: "Cinzel",
-    label: {
-      en: "Mystery Cinema (Cinzel)",
-      es: "Misterio Cinematográfico (Cinzel)",
-    },
-    description: {
-      en: "Atmospheric serif captions for suspense and mystery narratives.",
-      es: "Subtítulos atmosféricos para historias de suspenso y misterio.",
-    },
-  },
-];
 
 type DraftWithOptions = StudioLiteDraft & {
   subtitlesEnabled?: boolean;
@@ -413,12 +282,14 @@ type DraftWithOptions = StudioLiteDraft & {
 };
 
 interface RemoteCatalogState {
+  plan?: PlanTier;
   categories?: CatalogCategoryDef[];
   variants?: CatalogVariantDef[];
   formats?: VisualFormatItem[];
   voices?: VoiceOptionItem[];
   presets?: PresetOptionItem[];
   musicOptions?: CatalogMusicOption[];
+  mediaModes?: Record<string, boolean>;
   defaults?: {
     preset?: string;
     presetVariant?: string | null;
@@ -428,7 +299,31 @@ interface RemoteCatalogState {
     resolution?: ResolutionOption;
     durationSeconds?: number;
     allowedDurationsSec?: AllowedDurationSec[];
+    allowedAspectRatios?: WizardAspectRatio[];
+    allowedResolutions?: ResolutionOption[];
     musicSelection?: string;
+  };
+}
+
+function resolveWizardPolicy(plan: PlanTier, catalog?: RemoteCatalogState | null): PlanWizardPolicy {
+  const policy = getPlanWizardPolicy(plan);
+  const defaults = catalog?.plan === plan ? catalog.defaults : undefined;
+  if (!defaults) return policy;
+
+  // A catalog can narrow the bundled fallback while a deployment is rolling out.
+  const narrow = <T,>(bundled: T[], remote: T[] | undefined) =>
+    Array.isArray(remote) ? bundled.filter((item) => remote.includes(item)) : bundled;
+  const durations = narrow(policy.allowedDurationsSec, defaults.allowedDurationsSec);
+  const aspectRatios = narrow(policy.allowedAspectRatios, defaults.allowedAspectRatios);
+  const resolutions = narrow(policy.allowedResolutions, defaults.allowedResolutions);
+  return {
+    ...policy,
+    allowedDurationsSec: durations,
+    defaultDurationSec: durations.find((item) => item === defaults.durationSeconds) ?? durations[0] ?? policy.defaultDurationSec,
+    allowedAspectRatios: aspectRatios,
+    defaultAspectRatio: aspectRatios.find((item) => item === defaults.aspectRatio) ?? aspectRatios[0] ?? policy.defaultAspectRatio,
+    allowedResolutions: resolutions,
+    defaultResolution: resolutions.find((item) => item === defaults.resolution) ?? resolutions[0] ?? policy.defaultResolution
   };
 }
 
@@ -534,7 +429,7 @@ function sanitizeDraftForPolicy(
   lang: "es" | "en",
   catalogOverride?: RemoteCatalogState | null
 ): DraftWithOptions {
-  const policy = getPlanWizardPolicy(planTier);
+  const policy = resolveWizardPolicy(planTier, catalogOverride);
   const hasRemoteCategories = Boolean(catalogOverride?.categories?.length);
   const hasRemoteFormats = Boolean(catalogOverride?.formats?.length);
 
@@ -607,7 +502,7 @@ function sanitizeDraftForPolicy(
     formatList.some((f) => f.id === catalogOverride.defaults?.visualStyle)
       ? catalogOverride.defaults.visualStyle
       : policy.defaultStyleFormatId;
-  const nextVisualFormatId = formatEnabled
+  const nextVisualFormatId = formatEnabled || (!hasRemoteFormats && mappedStyle)
     ? mappedStyle
     : defaultStyleCandidate;
 
@@ -632,8 +527,7 @@ function sanitizeDraftForPolicy(
   const nextAspectRatio: WizardAspectRatio =
     policy.allowedAspectRatios.includes(draft.aspectRatio)
       ? draft.aspectRatio
-      : catalogOverride?.defaults?.aspectRatio ||
-        (policy.defaultAspectRatio as WizardAspectRatio);
+      : policy.defaultAspectRatio;
 
   const nextDurationSec: AllowedDurationSec =
     policy.allowedDurationsSec.includes(draft.durationSec as AllowedDurationSec)
@@ -643,7 +537,7 @@ function sanitizeDraftForPolicy(
   const nextResolution: ResolutionOption =
     draft.resolution && policy.allowedResolutions.includes(draft.resolution)
       ? draft.resolution
-      : catalogOverride?.defaults?.resolution || policy.defaultResolution;
+      : policy.defaultResolution;
 
   const matchedVoice = voiceList.find((v) => v.id === draft.voice);
   const allowProVoices = policy.allowProVoices;
@@ -653,31 +547,22 @@ function sanitizeDraftForPolicy(
       ? matchedVoice.availableForPlan
       : matchedVoice.tier === "free" || allowProVoices
     : false;
-  const nextVoice = voiceAllowed ? matchedVoice!.id : fallbackVoiceId;
+  const nextVoice = voiceAllowed ? matchedVoice!.id : voiceList.length ? fallbackVoiceId : draft.voice || fallbackVoiceId;
 
   const subtitlesEnabled =
     typeof draft.subtitlesEnabled === "boolean"
       ? draft.subtitlesEnabled
       : policy.allowSubtitles;
 
-  const validSubtitleStyleIds = new Set([
-    ...SUBTITLE_STYLE_OPTIONS.map((s) => s.id),
-    "none",
-  ]);
-  const subtitleStyle =
-    policy.subtitleMode === "preset_styled" &&
-    draft.subtitleStyle &&
-    validSubtitleStyleIds.has(draft.subtitleStyle)
-      ? draft.subtitleStyle
-      : "auto";
+  const subtitleStyle = draft.subtitleStyle === "none" || (
+    draft.subtitleStyle && isStudioLiteSubtitleStyle(draft.subtitleStyle)
+  ) ? draft.subtitleStyle : "auto";
 
-  const mediaMode: WizardMediaMode =
-    draft.mediaMode === "motion" ||
-    draft.mediaMode === "image_motion" ||
-    draft.mediaMode === "stock" ||
-    (draft.mediaMode as string) === "short_video_clips"
-      ? draft.mediaMode
-      : "motion";
+  const desiredMediaMode = draft.mediaMode === "stock" ? "image_motion" : draft.mediaMode ??
+    (policy.allowProVoices ? "motion" : "image_motion");
+  const mediaMode = isMediaModeLockedForPlan(
+    desiredMediaMode, planTier, catalogOverride?.mediaModes?.[toEngineMediaMode(desiredMediaMode)]
+  ) ? "image_motion" : desiredMediaMode;
 
   const rawMusicKey = draft.musicKey || "auto_mix";
   const musicKey = rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
@@ -705,21 +590,19 @@ function sanitizeDraftForPolicy(
 
 function StudioLiteWorkspaceWizard({
   initialPrompt = "",
+  onInsufficientCredits,
   onRequireAuth,
   onGenerationCompleted,
   onBackToDashboard,
 }: StudioLiteWorkspaceWizardProps) {
-  const { language } = useTranslation();
-  const { isAuthenticated, planTier, user } = useAuth();
+  const { language, t } = useTranslation();
+  const { isAuthenticated, isSessionChecking, planTier, user, clearSession } = useAuth();
   const lang: "es" | "en" = language === "es" ? "es" : "en";
   const normalizedPlan = normalizePlanTier(planTier);
+  const [remoteCatalog, setRemoteCatalog] = useState<RemoteCatalogState | null>(null);
   const planPolicy = useMemo(
-    () => getPlanWizardPolicy(normalizedPlan),
-    [normalizedPlan]
-  );
-
-  const [remoteCatalog, setRemoteCatalog] = useState<RemoteCatalogState | null>(
-    null
+    () => resolveWizardPolicy(normalizedPlan, remoteCatalog),
+    [normalizedPlan, remoteCatalog]
   );
 
   const activeCategories: CatalogCategoryDef[] = remoteCatalog?.categories
@@ -742,27 +625,22 @@ function StudioLiteWorkspaceWizard({
     : [];
 
   const [wizardState, setWizardState] = useState<PersistedWizardState>(() => {
-    const loaded = loadWizardState(initialPrompt);
-    return {
-      ...loaded,
-      draft: sanitizeDraftForPolicy(
-        loaded.draft as DraftWithOptions,
-        normalizePlanTier(planTier),
-        lang
-      ),
-      updatedAt: Date.now(),
-    };
+    const stored = loadWizardState(initialPrompt);
+    return { ...stored, draft: { ...stored.draft, contentLanguage: stored.draft.contentLanguage ?? language } };
   });
+  const contentLanguage = wizardState.draft.contentLanguage ?? "en";
 
   const activePresetForCatalog = wizardState.draft.presetId || "default";
 
   const [validationError, setValidationError] = useState<string>("");
+  const [validationCode, setValidationCode] = useState<string>();
   const [validationAlertKey, setValidationAlertKey] = useState<number>(0);
   const [step1ErrorField, setStep1ErrorField] =
     useState<WizardStep1ErrorField>(null);
   const [step5ErrorField, setStep5ErrorField] =
     useState<WizardStep5ErrorField>(null);
   const [fieldErrorNonce, setFieldErrorNonce] = useState<number>(0);
+  const submitting = useRef(false);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [resetNonce, setResetNonce] = useState<number>(0);
   const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
@@ -778,11 +656,13 @@ function StudioLiteWorkspaceWizard({
     (
       message: string,
       options?: {
+        code?: string;
         step1Field?: WizardStep1ErrorField;
         step5Field?: WizardStep5ErrorField;
       }
     ) => {
       setValidationError(message);
+      setValidationCode(options?.code);
       setValidationAlertKey((k) => k + 1);
       if (options?.step1Field) {
         setStep1ErrorField(options.step1Field);
@@ -797,6 +677,7 @@ function StudioLiteWorkspaceWizard({
 
   const clearValidationAlert = useCallback(() => {
     setValidationError("");
+    setValidationCode(undefined);
     setStep1ErrorField(null);
     setStep5ErrorField(null);
   }, []);
@@ -808,7 +689,7 @@ function StudioLiteWorkspaceWizard({
       try {
         const params = new URLSearchParams({
           plan: normalizedPlan,
-          language: lang,
+          language: contentLanguage,
           preset: activePresetForCatalog,
         });
         const res = await fetch(
@@ -830,12 +711,7 @@ function StudioLiteWorkspaceWizard({
                   const subPresetsList: string[] = Array.isArray(c.subPresets)
                     ? c.subPresets.filter(Boolean)
                     : [];
-                  const autoDesc =
-                    subPresetsList.length > 0
-                      ? `${c.description || ""} (${subPresetsList.join(
-                          ", "
-                        )})`.trim()
-                      : c.description || "";
+                  const presetText = PRESET_LOCALIZED_TEXT[c.basePreset];
                   return {
                     id: c.key,
                     basePreset:
@@ -850,12 +726,12 @@ function StudioLiteWorkspaceWizard({
                         : "Catálogo",
                     },
                     label: {
-                      en: c.label || fallbackCat?.label.en || c.key,
-                      es: c.label || fallbackCat?.label.es || c.key,
+                      en: fallbackCat?.label.en || presetText?.label.en || c.label || c.key,
+                      es: fallbackCat?.label.es || presetText?.label.es || c.label || c.key,
                     },
                     description: {
-                      en: autoDesc || fallbackCat?.description.en || "",
-                      es: autoDesc || fallbackCat?.description.es || "",
+                      en: fallbackCat?.description.en || presetText?.description.en || "",
+                      es: fallbackCat?.description.es || presetText?.description.es || "",
                     },
                     isPaidOnly:
                       typeof c.isPaidOnly === "boolean"
@@ -884,12 +760,12 @@ function StudioLiteWorkspaceWizard({
                   es: s.trending ? "Tendencia" : s.isNew ? "Nuevo" : "Estilo",
                 },
                 label: {
-                  en: s.label || s.key,
-                  es: s.label || s.key,
+                  en: getCatalogText("en", "visualFormats", s.key, s.label || s.key),
+                  es: getCatalogText("es", "visualFormats", s.key, s.label || s.key),
                 },
                 description: {
-                  en: "",
-                  es: "",
+                  en: getCatalogText("en", "visualFormatDescriptions", s.key, ""),
+                  es: getCatalogText("es", "visualFormatDescriptions", s.key, ""),
                 },
                 isPaidOnly:
                   typeof s.availableForPlan === "boolean"
@@ -938,18 +814,8 @@ function StudioLiteWorkspaceWizard({
                 .filter((pr: any) => pr?.enabled !== false)
                 .map((pr: any) => {
                   const localized = PRESET_LOCALIZED_TEXT[pr.key];
-                  const fallbackToneDesc = pr.scriptDirective?.tone
-                    ? `${pr.scriptDirective.tone}${
-                        pr.scriptDirective.pacing
-                          ? ` (${pr.scriptDirective.pacing})`
-                          : ""
-                      }`
-                    : "";
-                  const resolvedEnLabel =
-                    localized?.label.en ||
-                    (catData.language === "en" && pr.label ? pr.label : pr.key);
-                  const resolvedEsLabel =
-                    localized?.label.es || pr.label || pr.key;
+                  const resolvedEnLabel = localized?.label.en || pr.label || pr.key;
+                  const resolvedEsLabel = localized?.label.es || pr.label || pr.key;
 
                   return {
                     id: pr.key,
@@ -962,8 +828,8 @@ function StudioLiteWorkspaceWizard({
                       es: resolvedEsLabel,
                     },
                     description: {
-                      en: localized?.description.en || fallbackToneDesc,
-                      es: localized?.description.es || fallbackToneDesc,
+                      en: localized?.description.en || "",
+                      es: localized?.description.es || "",
                     },
                     isPaidOnly:
                       typeof pr.availableForPlan === "boolean"
@@ -1008,12 +874,19 @@ function StudioLiteWorkspaceWizard({
             : undefined;
 
         setRemoteCatalog({
+          plan: normalizedPlan,
           categories: mappedCategories,
           variants: [],
           formats: mappedFormats,
           voices: mappedVoices,
           presets: mappedPresets,
           musicOptions: mappedMusicOptions,
+          mediaModes: Array.isArray(catData.visualFormats?.mediaModes)
+            ? Object.fromEntries(catData.visualFormats.mediaModes.map(
+                ({ key, availableForPlan }: { key: string; availableForPlan: boolean }) =>
+                  [key, availableForPlan]
+              ))
+            : undefined,
           defaults: catData.defaults
             ? { ...catData.defaults, presetVariant: null }
             : undefined,
@@ -1027,17 +900,14 @@ function StudioLiteWorkspaceWizard({
     return () => {
       cancelled = true;
     };
-  }, [activePresetForCatalog, lang, normalizedPlan]);
+  }, [activePresetForCatalog, contentLanguage, normalizedPlan]);
 
   const updateDraft = useCallback(
     (updater: (prev: DraftWithOptions) => DraftWithOptions) => {
       setWizardState((prev) => {
-        const nextDraft = sanitizeDraftForPolicy(
-          updater(prev.draft as DraftWithOptions),
-          normalizedPlan,
-          lang,
-          remoteCatalog
-        );
+        const editedDraft = updater(prev.draft as DraftWithOptions);
+        const nextDraft = isSessionChecking ? editedDraft
+          : sanitizeDraftForPolicy(editedDraft, normalizedPlan, contentLanguage, remoteCatalog);
         const nextState: PersistedWizardState = {
           ...prev,
           draft: nextDraft,
@@ -1048,15 +918,16 @@ function StudioLiteWorkspaceWizard({
       });
       clearValidationAlert();
     },
-    [clearValidationAlert, lang, normalizedPlan, remoteCatalog]
+    [clearValidationAlert, contentLanguage, isSessionChecking, normalizedPlan, remoteCatalog]
   );
 
   useEffect(() => {
     setWizardState((prev) => {
+      if (isSessionChecking || (prev.pendingGenerateAfterAuth && !isAuthenticated)) return prev;
       const sanitized = sanitizeDraftForPolicy(
         prev.draft as DraftWithOptions,
         normalizedPlan,
-        lang,
+        contentLanguage,
         remoteCatalog
       );
       const nextState: PersistedWizardState = {
@@ -1067,7 +938,7 @@ function StudioLiteWorkspaceWizard({
       saveWizardState(nextState);
       return nextState;
     });
-  }, [lang, normalizedPlan, remoteCatalog]);
+  }, [contentLanguage, isAuthenticated, isSessionChecking, normalizedPlan, remoteCatalog]);
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim().length > 0) {
@@ -1125,21 +996,33 @@ function StudioLiteWorkspaceWizard({
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
         triggerValidationAlert(
-          lang === "es"
-            ? "El campo de idea o guion es obligatorio para generar el video."
-            : "Idea or script content is required to generate the video.",
+          t.wizardContract.ideaOrScriptRequired,
           { step1Field: "prompt" }
         );
         return;
       }
 
+      if (!planPolicy.allowedDurationsSec.some((duration) => duration === draftToRun.durationSec) ||
+          !planPolicy.allowedAspectRatios.includes(draftToRun.aspectRatio) ||
+          !planPolicy.allowedResolutions.length) {
+        triggerValidationAlert(getAuthError(lang, "PLAN_POLICY_VIOLATION") ?? t.studioLite.errorGeneric);
+        return;
+      }
+
+      if (draftToRun.mediaMode === "short_video_clips") {
+        triggerValidationAlert(t.auth.MEDIA_MODE_UNAVAILABLE);
+        return;
+      }
+
+      if (submitting.current) return;
+      submitting.current = true;
       setIsProcessing(true);
       clearValidationAlert();
 
-      const jobId = `job_${Date.now()}`;
+      let jobId = "";
       const videoTitle =
         trimmedPrompt.slice(0, 48) ||
-        (lang === "es" ? "Video Studio Lite" : "Studio Lite Video");
+        (t.wizardContract.defaultVideoTitle);
       const resolvedResolution: ResolutionOption =
         draftToRun.resolution &&
         planPolicy.allowedResolutions.includes(draftToRun.resolution)
@@ -1148,7 +1031,7 @@ function StudioLiteWorkspaceWizard({
 
       const chosenVoice =
         activeVoices.find((v) => v.id === draftToRun.voice) ||
-        activeVoices.find((v) => v.language === lang && v.tier === "free") ||
+        activeVoices.find((v) => v.language === contentLanguage && v.tier === "free") ||
         activeVoices[0];
 
       const subtitlesEnabled =
@@ -1156,13 +1039,13 @@ function StudioLiteWorkspaceWizard({
           ? draftToRun.subtitlesEnabled
           : planPolicy.allowSubtitles;
 
-      const resolvedSubtitleStyle =
+      const resolvedSubtitleStyle = !subtitlesEnabled ? "none" :
         planPolicy.subtitleMode === "preset_styled" && subtitlesEnabled
           ? draftToRun.subtitleStyle || "auto"
           : "auto";
 
-      const resolvedMediaMode: WizardMediaMode =
-        draftToRun.mediaMode || "motion";
+      const sceneMode = draftToRun.mediaMode ?? "image_motion";
+      const resolvedMediaMode = toEngineMediaMode(sceneMode);
       const resolvedNarrationMode: WizardNarrationMode =
         draftToRun.narrationMode || "hook_and_cta";
       const trimmedCustomHook =
@@ -1176,7 +1059,6 @@ function StudioLiteWorkspaceWizard({
       const musicPayload = buildMusicPayloadFromKey(draftToRun.musicKey);
 
       try {
-        const token = localStorage.getItem("cempa_token");
         const userRecord = user as {
           id?: string;
           _id?: string;
@@ -1188,13 +1070,9 @@ function StudioLiteWorkspaceWizard({
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
 
         const includeNativeAudio = false;
-        const isShortVideoClipsMode =
-          (resolvedMediaMode as string) === "short_video_clips";
+        const isShortVideoClipsMode = resolvedMediaMode === "short_video_clips";
 
         const masterPayload = {
           jobId,
@@ -1202,7 +1080,7 @@ function StudioLiteWorkspaceWizard({
           email,
           title: videoTitle,
           product: "studio_lite",
-          language: lang,
+          language: contentLanguage,
           prompt: trimmedPrompt,
           mode: draftToRun.mode,
           category: draftToRun.categoryId,
@@ -1223,6 +1101,7 @@ function StudioLiteWorkspaceWizard({
           music: musicPayload.music,
           musicConfig: musicPayload.musicConfig,
           settings: {
+            subtitles: { enabled: subtitlesEnabled, styleKey: resolvedSubtitleStyle },
             music: musicPayload.settingsMusic,
           },
           subtitlesEnabled,
@@ -1244,7 +1123,7 @@ function StudioLiteWorkspaceWizard({
             customNarrationHook: trimmedCustomHook,
             customOutroCta: trimmedCustomOutroCta,
             targetDurationSeconds: draftToRun.durationSec,
-            language: lang,
+            language: contentLanguage,
             mediaMode: resolvedMediaMode,
             includeNativeAudio,
             resolution: resolvedResolution,
@@ -1266,7 +1145,7 @@ function StudioLiteWorkspaceWizard({
             narrationMode: resolvedNarrationMode,
             customNarrationHook: trimmedCustomHook,
             customOutroCta: trimmedCustomOutroCta,
-            language: lang,
+            language: contentLanguage,
           },
           videoConfig: {
             category: draftToRun.categoryId,
@@ -1297,12 +1176,24 @@ function StudioLiteWorkspaceWizard({
             voiceKey: chosenVoice?.id || draftToRun.voice,
             voiceId: chosenVoice?.voiceId || "",
             voiceName: chosenVoice?.voiceName || draftToRun.voice,
-            language: chosenVoice?.language || lang,
+            language: chosenVoice?.language || contentLanguage,
           },
         };
 
+        const requestBytes = new TextEncoder().encode(JSON.stringify(masterPayload));
+        const requestHash = await crypto.subtle.digest("SHA-256", requestBytes);
+        const signature = Array.from(new Uint8Array(requestHash), (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("");
+        const attemptKey = `cempa_generation_attempt:${userId || email}:${signature}`;
+        jobId = localStorage.getItem(attemptKey) || `job_${crypto.randomUUID()}`;
+        localStorage.setItem(attemptKey, jobId);
+        masterPayload.jobId = jobId;
+        masterPayload.meta.jobId = jobId;
+
         const response = await fetch(`${API_BASE_URL}${PIPELINE_ENDPOINT}`, {
           method: "POST",
+          credentials: 'include',
           headers,
           body: JSON.stringify(masterPayload),
         });
@@ -1311,13 +1202,19 @@ function StudioLiteWorkspaceWizard({
 
         if (!response.ok || data?.success === false) {
           setIsProcessing(false);
+          if (response.status === 401) {
+            const pending = { draft: draftToRun, pendingGenerateAfterAuth: true, updatedAt: Date.now() };
+            saveWizardState(pending);
+            setWizardState(pending);
+            clearSession(true);
+            onRequireAuth?.(draftToRun, true);
+          }
+          if (data?.code === "INSUFFICIENT_GENERATION_CREDITS" && typeof data.remainingCredits === "number") {
+            onInsufficientCredits?.(data.remainingCredits);
+          }
           triggerValidationAlert(
-            data?.error ||
-              data?.details ||
-              data?.message ||
-              (lang === "es"
-                ? "No se pudo completar la generación del video en el pipeline."
-                : "Could not complete video generation in the pipeline.")
+            t.studioLite.errorGeneric,
+            { code: typeof data?.code === "string" ? data.code : undefined }
           );
           return;
         }
@@ -1351,6 +1248,12 @@ function StudioLiteWorkspaceWizard({
             ? data.credits
             : undefined;
 
+        if (!resolvedVideoUrl || updatedCredits === undefined) {
+          setIsProcessing(false);
+          triggerValidationAlert(getAuthError(lang, "JOB_FINALIZATION_PENDING")!);
+          return;
+        }
+        localStorage.removeItem(attemptKey);
         clearWizardStorage();
         const freshInitial = createInitialWizardState("");
         const resetState: PersistedWizardState = {
@@ -1358,6 +1261,7 @@ function StudioLiteWorkspaceWizard({
           draft: sanitizeDraftForPolicy(
             {
               ...freshInitial.draft,
+              contentLanguage: language,
               currentStep: 1,
               prompt: "",
               presetVariant: null,
@@ -1366,7 +1270,7 @@ function StudioLiteWorkspaceWizard({
               musicKey: "auto_mix",
             } as DraftWithOptions,
             normalizedPlan,
-            lang,
+            language,
             remoteCatalog
           ),
           pendingGenerateAfterAuth: false,
@@ -1400,19 +1304,27 @@ function StudioLiteWorkspaceWizard({
         console.error("Error connecting Wizard to pipeline backend:", err);
         setIsProcessing(false);
         triggerValidationAlert(
-          lang === "es"
-            ? "Error de conexión con el servidor del pipeline. Verifica que el backend esté activo."
-            : "Connection error with the pipeline server. Make sure the backend is running."
+          t.wizardContract.pipelineConnectionError
         );
+      } finally {
+        submitting.current = false;
       }
     },
     [
       activeVoices,
+      contentLanguage,
+      language,
       clearValidationAlert,
       lang,
       normalizedPlan,
       onGenerationCompleted,
+      onInsufficientCredits,
+      onRequireAuth,
+      clearSession,
+      t,
       planPolicy.allowSubtitles,
+      planPolicy.allowedAspectRatios,
+      planPolicy.allowedDurationsSec,
       planPolicy.allowedResolutions,
       planPolicy.defaultResolution,
       planPolicy.subtitleMode,
@@ -1462,9 +1374,7 @@ function StudioLiteWorkspaceWizard({
   const handleNextOrGenerate = () => {
     if (currentStep === 1 && !wizardState.draft.prompt.trim()) {
       triggerValidationAlert(
-        lang === "es"
-          ? "Escribe una idea o guion breve antes de pasar al Paso 2."
-          : "Enter a brief idea or script before moving to Step 2.",
+        t.wizardContract.contentRequiredToContinue,
         { step1Field: "prompt" }
       );
       return;
@@ -1480,9 +1390,7 @@ function StudioLiteWorkspaceWizard({
     if (!wizardState.draft.prompt.trim()) {
       updateDraft((prev) => ({ ...prev, currentStep: 1 }));
       triggerValidationAlert(
-        lang === "es"
-          ? "El contenido (idea o guion) es obligatorio en el Paso 1 antes de generar."
-          : "Content (idea or script) is required in Step 1 before generating.",
+        t.wizardContract.contentRequiredToGenerate,
         { step1Field: "prompt" }
       );
       return;
@@ -1496,22 +1404,16 @@ function StudioLiteWorkspaceWizard({
         setShowAiDisclaimerError(true);
       }
       triggerValidationAlert(
-        lang === "es"
-          ? "Debes aceptar los Términos de Servicio, la Política de Generación de Contenido con IA y la variabilidad de duración y resultados antes de generar."
-          : "You must accept the Terms of Service, AI Content Generation Policy, and duration/output variability policy before generating.",
+        t.wizardContract.generationConsentRequired,
         { step5Field: !acceptedTerms ? "terms" : "aiDisclaimer" }
       );
       return;
     }
 
     if (!isAuthenticated) {
-      const currentSaved = loadWizardState();
-      saveWizardState({
-        ...currentSaved,
-        draft: wizardState.draft,
-        pendingGenerateAfterAuth: true,
-        updatedAt: Date.now(),
-      });
+      const pendingState = { ...wizardState, pendingGenerateAfterAuth: true, updatedAt: Date.now() };
+      saveWizardState(pendingState);
+      setWizardState(pendingState);
       onRequireAuth?.(wizardState.draft);
       return;
     }
@@ -1540,9 +1442,15 @@ function StudioLiteWorkspaceWizard({
   const selectedVoice =
     activeVoices.find((item) => item.id === wizardState.draft.voice) ||
     activeVoices.find(
-      (item) => item.language === lang && item.tier === "free"
+      (item) => item.language === contentLanguage && item.tier === "free"
     ) ||
     activeVoices[0];
+
+  const activePresetLabels = selectedPreset?.label ??
+    PRESET_LOCALIZED_TEXT[wizardState.draft.presetId]?.label ?? PRESET_LOCALIZED_TEXT.default.label;
+  const activeFormatLabel = selectedFormat?.label[lang] || getCatalogText(
+    lang, "visualFormats", wizardState.draft.visualFormatId, wizardState.draft.visualFormatId
+  );
 
   const draftWithOpts = wizardState.draft as DraftWithOptions;
   const subtitlesEnabled =
@@ -1559,7 +1467,7 @@ function StudioLiteWorkspaceWizard({
         currentStep={currentStep}
         planLabel={planPolicy.label[lang]}
         isProcessing={isProcessing}
-        validationMessage={validationError}
+        validationMessage={getAuthError(lang, validationCode) ?? validationError}
         validationAlertKey={validationAlertKey}
         onDismissValidation={clearValidationAlert}
         onSelectStep={handleStepSelect}
@@ -1569,6 +1477,7 @@ function StudioLiteWorkspaceWizard({
         {isProcessing ? (
           <WizardProcessingStep
             draft={wizardState.draft}
+            visualFormatLabel={activeFormatLabel}
             voiceLabel={selectedVoice?.voiceName || wizardState.draft.voice}
             onCancel={() => setIsProcessing(false)}
           />
@@ -1576,6 +1485,7 @@ function StudioLiteWorkspaceWizard({
           <>
             {currentStep === 1 && (
               <WizardStep1
+                policyOverride={planPolicy}
                 key={`step1-${resetNonce}`}
                 mode={wizardState.draft.mode}
                 prompt={wizardState.draft.prompt}
@@ -1598,9 +1508,7 @@ function StudioLiteWorkspaceWizard({
                 }
                 onLockedScriptMode={() =>
                   triggerValidationAlert(
-                    lang === "es"
-                      ? "El modo guion personalizado requiere un plan superior."
-                      : "Custom script mode requires a higher plan."
+                    t.wizardContract.customScriptRequiresPlan
                   )
                 }
               />
@@ -1624,12 +1532,15 @@ function StudioLiteWorkspaceWizard({
               <WizardStep3
                 planTier={normalizedPlan}
                 presetId={wizardState.draft.presetId}
-                visualFormatId={wizardState.draft.visualFormatId}
-                mediaMode={wizardState.draft.mediaMode || "motion"}
+                presetLabel={activePresetLabels[lang]}
+                visualFormatLabel={activeFormatLabel}
+                mediaMode={wizardState.draft.mediaMode || "image_motion"}
+                mediaModeOptions={MEDIA_MODE_OPTIONS.map((option) => ({
+                  ...option, availableForPlan: remoteCatalog?.mediaModes?.[toEngineMediaMode(option.id)]
+                }))}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}
-                subtitleStyles={SUBTITLE_STYLE_OPTIONS}
                 onMediaModeChange={(mediaMode) =>
                   updateDraft((prev) => ({ ...prev, mediaMode }))
                 }
@@ -1661,6 +1572,7 @@ function StudioLiteWorkspaceWizard({
                 customNarrationHook={wizardState.draft.customNarrationHook}
                 customOutroCta={wizardState.draft.customOutroCta}
                 presetId={wizardState.draft.presetId}
+                presetLabels={activePresetLabels}
                 selectedMusicKey={selectedMusicKey}
                 musicOptions={remoteCatalog?.musicOptions}
                 planTier={normalizedPlan}
@@ -1687,10 +1599,14 @@ function StudioLiteWorkspaceWizard({
             {currentStep === 5 && (
               <WizardStep5
                 draft={wizardState.draft}
+                selectedMusicKey={selectedMusicKey}
+                musicLabel={remoteCatalog?.musicOptions?.find(({ id }) => id === selectedMusicKey)?.label}
+                voiceLabel={selectedVoice?.voiceName}
+                resolution={draftWithOpts.resolution || planPolicy.defaultResolution}
                 categoryLabel={selectedCategory?.label[lang] || ""}
                 variantLabel={selectedVariant?.label[lang] || ""}
-                presetLabel={selectedPreset?.label[lang] || ""}
-                visualFormatLabel={selectedFormat?.label[lang] || ""}
+                presetLabel={activePresetLabels[lang]}
+                visualFormatLabel={activeFormatLabel}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
                 canChooseSubtitleStyle={canChooseSubtitleStyle}

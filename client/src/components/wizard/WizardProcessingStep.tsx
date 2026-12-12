@@ -5,16 +5,22 @@ import styles from './WizardProcessingStep.module.css';
 interface WizardProcessingStepProps {
   draft: StudioLiteDraft;
   voiceLabel: string;
+  visualFormatLabel: string;
   onCancel: () => void;
 }
 
 function WizardProcessingStep({
   draft,
   voiceLabel,
+  visualFormatLabel,
   onCancel,
 }: WizardProcessingStepProps) {
-  const { language } = useTranslation();
-  const isSpanish = language === 'es';
+  const { t } = useTranslation();
+  const narrationLabels = {
+    hook_and_cta: t.uiText.wizardStep4.introHookOutroCta,
+    continuous: t.uiText.wizardStep4.continuousNoHookCta,
+    custom: t.uiText.wizardStep4.customHookOutroCta
+  };
 
   return (
     <div className={styles.processingBox} role="status" aria-live="polite">
@@ -22,22 +28,17 @@ function WizardProcessingStep({
         <div className={styles.spinner} aria-hidden="true" />
         <div>
           <h2 className={styles.title}>
-            {isSpanish
-              ? 'Generando tu proyecto en Cempa.ai...'
-              : 'Generating your Cempa.ai project...'}
+            {t.uiText.wizardProcessingStep.generatingYourCempaAiProject}
           </h2>
           <p className={styles.subtitle}>
-            {isSpanish
-              ? 'Estamos orquestando guion, narración, escenas visuales y montaje.'
-              : 'Orchestrating script, voiceover, visual scenes, and assembly.'}
+            {t.uiText.wizardProcessingStep.orchestratingScriptVoiceoverVisualScenesAndAssembly}
           </p>
         </div>
       </div>
 
       <div className={styles.metaSummary}>
-        <span className={styles.metaChip}>{draft.presetVariant}</span>
-        <span className={styles.metaChip}>{draft.visualFormatId}</span>
-        <span className={styles.metaChip}>{draft.narrationMode}</span>
+        <span className={styles.metaChip}>{visualFormatLabel}</span>
+        <span className={styles.metaChip}>{narrationLabels[draft.narrationMode]}</span>
         <span className={styles.metaChip}>
           {draft.aspectRatio} · {draft.durationSec}s
         </span>
@@ -50,7 +51,7 @@ function WizardProcessingStep({
           onClick={onCancel}
           className={styles.cancelBtn}
         >
-          {isSpanish ? 'Ocultar estado en curso' : 'Dismiss status view'}
+          {t.uiText.wizardProcessingStep.dismissStatusView}
         </button>
       </div>
     </div>

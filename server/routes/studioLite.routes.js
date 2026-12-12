@@ -1,4 +1,5 @@
 // server/routes/studioLite.routes.js
+const { getSession } = require('../middleware/session');
 const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
@@ -16,8 +17,8 @@ const {
   resolvePresetKey,
 } = require('../config/globals');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
-const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
-const { runCompletePipeline } = require('../services/pipelineService');
+const { resolveParametersSafe } = require('../services/pipelineService');
+const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
 const { resolveUserInputMode } = require('../utils/sharedHelpers');
 
@@ -210,9 +211,8 @@ function buildStudioLiteCatalog({
       key: modeKey,
       trending: modeKey === 'motion_image',
       isNew: false,
-      availableForPlan: allowedMediaModesSet
-        ? allowedMediaModesSet.has(modeKey)
-        : true
+      availableForPlan: modeKey !== 'short_video_clips' && modeKey !== 'video_clip' &&
+        (!allowedMediaModesSet || allowedMediaModesSet.has(modeKey))
     }));
 
   const aspectRatios = Object.entries(RESOLUTION_DIMENSIONS || {}).map(
@@ -264,7 +264,9 @@ function buildStudioLiteCatalog({
       aspectRatio: planPolicy.defaultAspectRatio || '9:16',
       resolution: planPolicy.defaultResolution || '720p',
       durationSeconds: planPolicy.defaultDurationSeconds || 30,
-      allowedDurationsSec: planPolicy.allowedDurationsSec || [30],
+      allowedDurationsSec: planPolicy.allowedDurationsSec,
+      allowedAspectRatios: planPolicy.allowedAspectRatios,
+      allowedResolutions: planPolicy.allowedResolutions,
       musicSelection: music.defaultSelectionId
     },
     presets,
@@ -326,15 +328,12 @@ router.get('/catalog', (req, res) => {
 });
 
 
-router.post('/generate-video', async (req, res) => {
+router.post('/generate-video', (req, res, next) => getSession().requireSession(req, res, next), async (req, res) => {
   const body = req.body || {};
-  console.log(body.voiceConfig)
-  const jobId =
-    body.meta?.jobId ||
-    body.jobId ||
-    `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  let jobId;
 
   try {
+    jobId = body.dryRun === true ? `job_${crypto.randomUUID()}` : resolveJobId(body);
     const resolvedPreset = resolvePresetKey(
       body.userInputs?.preset ??
       body.settings?.preset ??
@@ -464,17 +463,21 @@ router.post('/generate-video', async (req, res) => {
 
     const masterPayload = {
       ...body,
+      jobId,
+      plan: req.identity.plan,
+      userPlan: req.identity.plan,
+      email: req.identity.email,
+      adminOverrides: {},
+      resolvedParams: undefined,
       product: 'studio_lite',
-      userId: body.userId || body.meta?.userId || null,
+      userId: req.identity.id,
       meta: {
         ...(body.meta || {}),
+        userId: req.identity.id,
+        email: req.identity.email,
         jobId,
         product: 'studio_lite',
-        userPlan:
-          body.meta?.userPlan ||
-          body.userPlan ||
-          body.llmDirective?.planApplied ||
-          'free_trial',
+        userPlan: req.identity.plan,
         language:
           body.meta?.language ||
           body.userInputs?.language ||
@@ -545,7 +548,7 @@ router.post('/generate-video', async (req, res) => {
 
     // Modo rápido de inspección de parámetros sin disparar generación de medios ni render
     if (body.dryRun === true) {
-      const resolvedParams = resolvePipelineParameters(masterPayload);
+      const resolvedParams = resolveParametersSafe(masterPayload);
       return res.status(200).json({
         success: true,
         dryRun: true,
@@ -555,7 +558,7 @@ router.post('/generate-video', async (req, res) => {
       });
     }
 
-    const result = await runCompletePipeline(masterPayload);
+    const { result, creditsRemaining } = await generateWithCredits(req, masterPayload, 'studioLite');
     const usageSummary =
       result?.metrics?.usage ||
       getJobUsage(jobId) ||
@@ -589,17 +592,13 @@ router.post('/generate-video', async (req, res) => {
         musicAsset.duckingEnabled ?? result?.settings?.music?.duckingEnabled
       ),
       resolvedParams: result?.resolvedParams || null,
+      creditsRemaining,
       usageSummary,
       usageCostByApi,
       payload: result
     });
   } catch (error) {
-    console.error(`❌ Error en /api/studio-lite/generate-video (${jobId}):`, error);
-    return res.status(500).json({
-      success: false,
-      jobId,
-      error: error.message || 'Error al generar el video en studioLite.'
-    });
+    return sendGenerationError(res, error, jobId);
   }
 });
 

@@ -10,7 +10,7 @@ const {
   resolvePresetKey,
   resolvePresetVariant
 } = require('../globals');
-const { normalizeKey } = require('../../utils/sharedHelpers');
+const { normalizeKey, resolveUserInputMode } = require('../../utils/sharedHelpers');
 const presetParams = require('./presetParams');
 const {
   normalizeVisualStyleKey,
@@ -26,7 +26,7 @@ const VALIDATION_DEFAULTS = {
   defaultMediaMode: GLOBAL_VALIDATION_DEFAULTS?.defaultMediaMode || 'static_only',
   defaultMaxMotionImagesPerVideo:
     GLOBAL_VALIDATION_DEFAULTS?.defaultMaxMotionImagesPerVideo ?? 0,
-  customScriptMode: GLOBAL_VALIDATION_DEFAULTS?.customScriptMode || 'script',
+  customScriptMode: GLOBAL_VALIDATION_DEFAULTS?.customScriptMode || 'custom_script',
   fallbackAllowedMode:
     GLOBAL_VALIDATION_DEFAULTS?.fallbackAllowedMode || 'idea',
   allowedCustomNarrationModes: Array.isArray(
@@ -513,7 +513,7 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null } = {}) {
   }
 
   // 8. Custom script & custom overrides validation
-  const mode = normalizeKey(rawObj.mode || nestedSettings.mode, {}, {}, '');
+  const mode = resolveUserInputMode(rawObj.mode || nestedSettings.mode);
   if (
     mode === VALIDATION_DEFAULTS.customScriptMode &&
     !policy.allowCustomScript

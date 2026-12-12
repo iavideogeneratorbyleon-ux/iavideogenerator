@@ -1,4 +1,5 @@
 // server/routes/music.routes.js
+const { getSession } = require('../middleware/session');
 const express = require('express');
 const router = express.Router();
 const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
@@ -12,7 +13,7 @@ router.get('/catalog', (_req, res) => {
   });
 });
 
-router.post('/add-music', async (req, res) => {
+router.post('/add-music', (req, res, next) => getSession().requireSession(req, res, next), async (req, res) => {
   const body = req.body || {};
   const jobId = body.meta?.jobId || body.jobId || null;
 
@@ -52,8 +53,8 @@ router.post('/add-music', async (req, res) => {
           sfxCuesCount
         },
         {
-          userId: body.userId || body.meta?.userId || null,
-          userPlan: resolvedParams?.meta?.userPlan || body.userPlan || 'free_trial',
+          userId: req.identity.id,
+          userPlan: req.identity.plan,
           product: payload.meta.product
         }
       );

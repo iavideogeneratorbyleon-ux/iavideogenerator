@@ -2,22 +2,17 @@
 const express = require('express');
 const router = express.Router();
 const Video = require('../models/Video');
-const { getJobUsage, listAllUsage } = require('../services/usageCostService');
+const { getJobUsage } = require('../services/usageCostService');
 
 // Resumen general de consumos y costos (incluye desglose byProduct y byPlan)
-router.get('/', (_req, res) => {
-  return res.json({
-    success: true,
-    ...listAllUsage()
-  });
-});
+router.get('/', (_req, res) => res.status(403).json({ code: 'ACCESS_DENIED' }));
 
 // Detalle de consumo y costo de un job específico (memoria + respaldo en MongoDB)
 router.get('/:jobId', async (req, res) => {
   const { jobId } = req.params;
   const record = getJobUsage(jobId);
 
-  if (record) {
+  if (record && String(record.userId) === req.identity.id) {
     return res.json({
       success: true,
       source: 'memory',
@@ -26,7 +21,7 @@ router.get('/:jobId', async (req, res) => {
   }
 
   try {
-    const videoDoc = await Video.findOne({ jobId })
+    const videoDoc = await Video.findOne({ jobId, userId: req.account._id })
       .select('jobId product userId email parameters usage createdAt')
       .lean();
 

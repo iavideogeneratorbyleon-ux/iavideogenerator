@@ -3,35 +3,18 @@ const router = express.Router();
 const bcryptjs = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const { OAuth2Client } = require('google-auth-library');
+const { randomBytes } = require('node:crypto');
+const { getSession } = require('../middleware/session');
 const User = require('../models/User');
-const { CREDIT_CONFIG, PLAN_POLICIES } = require('../config/globals');
+const { CREDIT_CONFIG } = require('../config/globals');
+
+router.get('/session', (req, res, next) => getSession().requireSession(req, res, next),
+  (req, res) => res.json({ user: req.identity }));
+router.post('/logout', (req, res) => getSession().logout(req, res));
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
-const INITIAL_FREE_TRIAL_CREDITS =
-  CREDIT_CONFIG?.byPlan?.free_trial?.initialCredits ??
-  CREDIT_CONFIG?.freeTrialInitialCredits ??
-  50;
-
-const DEFAULT_VIDEO_CREDIT_COST =
-  CREDIT_CONFIG?.byPlan?.free_trial?.videoCreditCost ??
-  CREDIT_CONFIG?.videoCreditCost ??
-  30;
-
-function getPlanCreditRule(planKey = 'free_trial') {
-  const byPlan = CREDIT_CONFIG?.byPlan || {};
-  const normalized = Object.prototype.hasOwnProperty.call(PLAN_POLICIES, planKey)
-    ? planKey
-    : 'free_trial';
-  return (
-    byPlan[normalized] || {
-      initialCredits: INITIAL_FREE_TRIAL_CREDITS,
-      videoCreditCost: DEFAULT_VIDEO_CREDIT_COST,
-      minCreditsToGenerate: DEFAULT_VIDEO_CREDIT_COST,
-      unlimitedCredits: false
-    }
-  );
-}
+const INITIAL_FREE_TRIAL_CREDITS = CREDIT_CONFIG.byPlan.free_trial.initialCredits;
 
 // Almacén temporal en memoria para códigos OTP pendientes (expiran en 10 minutos)
 const pendingVerifications = new Map();
@@ -58,13 +41,13 @@ router.post('/send-verification', async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
-      return res.status(400).json({ message: 'Correo y contraseña requeridos' });
+      return res.status(400).json({ code: 'AUTH_EMAIL_PASSWORD_REQUIRED', message: 'Correo y contraseña requeridos' });
     }
 
     // Verificar si el usuario ya existe en MongoDB
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({ message: 'El correo electrónico ya está registrado' });
+      return res.status(400).json({ code: 'AUTH_EMAIL_ALREADY_REGISTERED', message: 'El correo electrónico ya está registrado' });
     }
 
     // Generar código OTP aleatorio de 6 dígitos
@@ -108,7 +91,7 @@ router.post('/send-verification', async (req, res) => {
     });
   } catch (error) {
     console.error('Error en /api/auth/send-verification:', error);
-    return res.status(500).json({ message: 'Error al enviar el código de verificación' });
+    return res.status(500).json({ code: 'AUTH_CODE_SEND_FAILED', message: 'Error al enviar el código de verificación' });
   }
 });
 
@@ -118,29 +101,29 @@ router.post('/verify-and-register', async (req, res) => {
     const { email, code, name } = req.body;
 
     if (!email || !code || !name) {
-      return res.status(400).json({ message: 'Todos los campos son obligatorios' });
+      return res.status(400).json({ code: 'AUTH_REQUIRED_FIELDS', message: 'Todos los campos son obligatorios' });
     }
 
     const record = pendingVerifications.get(email.toLowerCase());
 
     if (!record) {
-      return res.status(400).json({ message: 'No hay una solicitud de registro pendiente para este correo' });
+      return res.status(400).json({ code: 'AUTH_CODE_NOT_REQUESTED', message: 'No hay una solicitud de registro pendiente para este correo' });
     }
 
     if (Date.now() > record.expiresAt) {
       pendingVerifications.delete(email.toLowerCase());
-      return res.status(400).json({ message: 'El código ha expirado. Solicita uno nuevo.' });
+      return res.status(400).json({ code: 'AUTH_CODE_EXPIRED', message: 'El código ha expirado. Solicita uno nuevo.' });
     }
 
     if (record.code !== code.trim()) {
-      return res.status(400).json({ message: 'Código de verificación incorrecto' });
+      return res.status(400).json({ code: 'AUTH_CODE_INVALID', message: 'Código de verificación incorrecto' });
     }
 
     // Verificar nuevamente por seguridad que no se haya creado mientras tanto
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       pendingVerifications.delete(email.toLowerCase());
-      return res.status(400).json({ message: 'El correo electrónico ya está registrado' });
+      return res.status(400).json({ code: 'AUTH_EMAIL_ALREADY_REGISTERED', message: 'El correo electrónico ya está registrado' });
     }
 
     // Crear el usuario definitivo en MongoDB con sus 50 créditos
@@ -157,6 +140,7 @@ router.post('/verify-and-register', async (req, res) => {
     // Limpiar el registro temporal
     pendingVerifications.delete(email.toLowerCase());
 
+    getSession().issue(res, newUser);
     return res.status(201).json({
       message: 'Cuenta verificada y creada exitosamente',
       user: {
@@ -168,7 +152,7 @@ router.post('/verify-and-register', async (req, res) => {
     });
   } catch (error) {
     console.error('Error en /api/auth/verify-and-register:', error);
-    return res.status(500).json({ message: 'Error interno al verificar la cuenta' });
+    return res.status(500).json({ code: 'AUTH_VERIFICATION_FAILED', message: 'Error interno al verificar la cuenta' });
   }
 });
 
@@ -182,17 +166,17 @@ router.post('/register', async (req, res) => {
     const { email, password, confirmPassword } = req.body;
 
     if (!email || !password || !confirmPassword) {
-      return res.status(400).json({ error: 'Todos los campos son obligatorios' });
+      return res.status(400).json({ code: 'AUTH_REQUIRED_FIELDS', error: 'Todos los campos son obligatorios' });
     }
 
     if (password !== confirmPassword) {
-      return res.status(400).json({ error: 'Las contraseñas no coinciden' });
+      return res.status(400).json({ code: 'AUTH_PASSWORD_MISMATCH', error: 'Las contraseñas no coinciden' });
     }
 
     // Verificar si el usuario ya existe
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      return res.status(400).json({ error: 'El correo electrónico ya está registrado' });
+      return res.status(400).json({ code: 'AUTH_EMAIL_ALREADY_REGISTERED', error: 'El correo electrónico ya está registrado' });
     }
 
     // Cifrar la contraseña
@@ -226,7 +210,7 @@ router.post('/register', async (req, res) => {
 
   } catch (error) {
     console.error('Error en /api/auth/register:', error);
-    res.status(500).json({ error: 'Error interno del servidor' });
+    res.status(500).json({ code: 'AUTH_UNAVAILABLE', error: 'Error interno del servidor' });
   }
 });
 
@@ -236,112 +220,85 @@ router.post('/login', async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
-      return res.status(400).json({ error: 'Correo y contraseña requeridos' });
+      return res.status(400).json({ code: 'AUTH_EMAIL_PASSWORD_REQUIRED', error: 'Correo y contraseña requeridos' });
     }
 
     // Buscar usuario
     const user = await User.findOne({ email });
     if (!user) {
-      return res.status(400).json({ error: 'Credenciales inválidas' });
+      return res.status(400).json({ code: 'INVALID_CREDENTIALS' });
     }
 
     // Validar contraseña
     const isMatch = await bcryptjs.compare(password, user.password);
     if (!isMatch) {
-      return res.status(400).json({ error: 'Credenciales inválidas' });
+      return res.status(400).json({ code: 'INVALID_CREDENTIALS' });
     }
 
+    getSession().issue(res, user);
     res.status(200).json({
       message: 'Login exitoso',
-      user: {
-        name: user.name,
-        email: user.email,
-        credits: user.credits,
-        plan: user.plan,
-      }
+      user: getSession().profile(user)
     });
 
   } catch (error) {
     console.error('Error en /api/auth/login:', error);
-    res.status(500).json({ error: 'Error interno del servidor' });
+    res.status(500).json({ code: 'AUTH_UNAVAILABLE', error: 'Error interno del servidor' });
   }
 });
 
 // Ruta para descontar créditos en tu backend (Express)
-router.post('/deduct-credit', async (req, res) => {
-  try {
-    const { email, amount } = req.body;
-
-    // Buscas al usuario en tu base de datos de MongoDB Atlas
-    const user = await User.findOne({ email });
-
-    if (!user) {
-      return res.status(404).json({ error: 'Usuario no encontrado' });
-    }
-
-    const planCreditRule = getPlanCreditRule(user.plan);
-    const debitAmount =
-      typeof amount === 'number' && !Number.isNaN(amount)
-        ? amount
-        : planCreditRule.videoCreditCost ?? DEFAULT_VIDEO_CREDIT_COST;
-
-    if (!planCreditRule.unlimitedCredits && user.credits < debitAmount) {
-      return res.status(400).json({
-        error: 'Créditos insuficientes',
-        remainingCredits: user.credits,
-        requiredCredits: debitAmount,
-        needsUpgrade: true
-      });
-    }
-
-    // Descontamos el crédito y guardamos
-    if (!planCreditRule.unlimitedCredits) {
-      user.credits -= debitAmount;
-      await user.save();
-    }
-
-    return res.status(200).json({
-      success: true,
-      remainingCredits: user.credits
-    });
-  } catch (error) {
-    console.error('Error al descontar crédito:', error);
-    return res.status(500).json({ error: 'Error interno del servidor' });
+router.post('/deduct-credit', (req, res, next) => getSession().requireSession(req, res, next), (req, res) => {
+  const amount = req.body?.amount;
+  const policy = CREDIT_CONFIG.byPlan[req.identity.plan];
+  if (amount !== undefined && (!Number.isSafeInteger(amount) || amount <= 0 || amount !== policy.videoCreditCost)) {
+    return res.status(400).json({ code: 'INVALID_DEBIT_AMOUNT' });
   }
+  return res.status(409).json({ code: 'GENERATION_JOB_REQUIRED' });
 });
 
-// 3. GOOGLE OAUTH
-router.post('/google', async (req, res) => {
+async function handleGoogleLogin(req, res) {
   try {
     const { token, credential } = req.body;
 
     let email = null;
     let name = null;
     let googleId = null;
+    let verifiedEmail = false;
 
     if (credential) {
+      if (!process.env.GOOGLE_CLIENT_ID) {
+        return res.status(503).json({ code: 'AUTH_UNAVAILABLE' });
+      }
       const ticket = await googleClient.verifyIdToken({
         idToken: credential,
         audience: process.env.GOOGLE_CLIENT_ID,
       });
       const payload = ticket.getPayload();
+      verifiedEmail = payload?.email_verified === true;
       email = payload?.email || null;
       name = payload?.name || null;
       googleId = payload?.sub || null;
     } else if (token) {
+      const tokenInfo = await googleClient.getTokenInfo(token);
+      if (!process.env.GOOGLE_CLIENT_ID || tokenInfo.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ code: 'INVALID_CREDENTIALS' });
+      }
       const googleUserResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: { Authorization: `Bearer ${token}` }
       });
+      if (!googleUserResponse.ok) return res.status(401).json({ code: 'INVALID_CREDENTIALS' });
       const googleProfile = await googleUserResponse.json();
+      verifiedEmail = googleProfile?.email_verified === true;
       email = googleProfile?.email || null;
       name = googleProfile?.name || null;
       googleId = googleProfile?.sub || null;
     } else {
-      return res.status(400).json({ message: 'Token o credencial de Google requerida' });
+      return res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Token o credencial de Google requerida' });
     }
 
-    if (!email) {
-      return res.status(400).json({ message: 'No se pudo obtener el correo de Google' });
+    if (!email || !googleId || !verifiedEmail) {
+      return res.status(401).json({ code: 'INVALID_CREDENTIALS' });
     }
 
     let user = await User.findOne({ email });
@@ -351,7 +308,7 @@ router.post('/google', async (req, res) => {
       const formattedName = name || (defaultName.charAt(0).toUpperCase() + defaultName.slice(1));
 
       // Generar un password aleatorio seguro para cumplir con la validación de Mongoose
-      const randomPassword = Math.random().toString(36).slice(-8) + Math.random().toString(36).slice(-8);
+      const randomPassword = randomBytes(32).toString('base64url');
       const salt = await bcryptjs.genSalt(10);
       const hashedPassword = await bcryptjs.hash(randomPassword, salt);
 
@@ -365,20 +322,17 @@ router.post('/google', async (req, res) => {
       });
     }
 
+    getSession().issue(res, user);
     res.status(200).json({
       message: 'Autenticación exitosa con Google',
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        credits: user.credits,
-        plan: user.plan,
-      },
+      user: getSession().profile(user),
     });
   } catch (error) {
-    console.error('Error detallado en Google OAuth:', error);
-    res.status(500).json({ message: 'Error interno en la autenticación con Google' });
+    console.error('Google OAuth failed:', error.name);
+    res.status(401).json({ code: 'INVALID_CREDENTIALS' });
   }
-});
+}
 
+router.post('/google', handleGoogleLogin);
 module.exports = router;
+module.exports.handleGoogleLogin = handleGoogleLogin;

@@ -1,3 +1,4 @@
+import { getCatalogText } from "../../i18n";
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import styles from './VideoCard.module.css';
@@ -61,7 +62,7 @@ export default function VideoCard({
   compact = false,
   className = '',
 }: VideoCardProps) {
-  const { language } = useTranslation();
+  const {  language, t } = useTranslation();
   const isEn = language === 'en';
 
   const [isPublishOpen, setIsPublishOpen] = useState(false);
@@ -96,7 +97,7 @@ export default function VideoCard({
   const title =
     video.title?.trim() ||
     video.llmDirective?.structuredScript?.title?.trim() ||
-    (isEn ? 'Untitled Video' : 'Video sin título');
+    (t.uiText.videoCard.untitledVideo);
 
   const aspectRatio =
     video.aspectRatio ||
@@ -115,10 +116,10 @@ export default function VideoCard({
   const isDirectVideo = Boolean(video.videoUrl || video.url);
 
   const formatDate = (dateStr?: string) => {
-    if (!dateStr) return isEn ? 'Recently' : 'Reciente';
+    if (!dateStr) return t.uiText.videoCard.recently;
     const parsed = new Date(dateStr);
     if (Number.isNaN(parsed.getTime())) {
-      return isEn ? 'Recently' : 'Reciente';
+      return t.uiText.videoCard.recently;
     }
     return parsed.toLocaleDateString(isEn ? 'en-US' : 'es-MX', {
       month: 'short',
@@ -130,7 +131,7 @@ export default function VideoCard({
   const getStatusMeta = (rawStatus: string) => {
     const normalized = rawStatus.toLowerCase();
     if (normalized === 'completed' || normalized === 'ready') {
-      return { text: isEn ? 'Ready' : 'Listo', tone: 'ready' as const };
+      return { text: t.uiText.videoCard.ready, tone: 'ready' as const };
     }
     if (
       normalized === 'processing' ||
@@ -138,14 +139,14 @@ export default function VideoCard({
       normalized === 'audio_generated'
     ) {
       return {
-        text: isEn ? 'In Pipeline' : 'En Proceso',
+        text: t.uiText.videoCard.inPipeline,
         tone: 'processing' as const,
       };
     }
     if (normalized === 'failed' || normalized === 'error') {
-      return { text: isEn ? 'Failed' : 'Error', tone: 'error' as const };
+      return { text: t.uiText.videoCard.failed, tone: 'error' as const };
     }
-    return { text: isEn ? 'Saved' : 'Guardado', tone: 'saved' as const };
+    return { text: t.uiText.videoCard.saved, tone: 'saved' as const };
   };
 
   const statusMeta = getStatusMeta(status);
@@ -180,7 +181,7 @@ export default function VideoCard({
           <div className={styles.placeholderVisual}>
             <span className={styles.ratioTag}>{aspectRatio}</span>
             <span className={styles.placeholderLabel}>
-              {visualStyle || (isEn ? 'Cempai AI Video' : 'Video Cempai IA')}
+              {(visualStyle && getCatalogText(language, "visualFormats", visualStyle, visualStyle)) || (t.uiText.videoCard.cempaiAiVideo)}
             </span>
           </div>
         )}
@@ -202,7 +203,7 @@ export default function VideoCard({
       <div className={styles.body}>
         <div className={styles.metaRow}>
           <span className={styles.modeTag}>
-            {isEn ? 'Mode' : 'Modo'}: <strong>{mode}</strong>
+            {t.uiText.videoCard.mode}: <strong>{getCatalogText(language, "generationModes", mode, mode)}</strong>
           </span>
           <span className={styles.dateText}>{formatDate(video.createdAt)}</span>
         </div>
@@ -222,7 +223,7 @@ export default function VideoCard({
               className={styles.primaryAction}
               onClick={() => onWatch(video)}
             >
-              {isEn ? 'Watch' : 'Ver'}
+              {t.uiText.videoCard.watch}
             </button>
           )}
 
@@ -232,7 +233,7 @@ export default function VideoCard({
               className={styles.secondaryAction}
               onClick={() => onDownload(video)}
             >
-              {isEn ? 'Download' : 'Descargar'}
+              {t.uiText.videoCard.download}
             </button>
           )}
 
@@ -244,17 +245,17 @@ export default function VideoCard({
               aria-haspopup="menu"
               onClick={() => setIsPublishOpen((prev) => !prev)}
             >
-              {isEn ? 'Publish' : 'Publicar'}
+              {t.uiText.videoCard.publish}
             </button>
 
             {isPublishOpen && (
               <div
                 className={styles.popover}
                 role="menu"
-                aria-label={isEn ? 'Share to social media' : 'Publicar en redes'}
+                aria-label={t.uiText.videoCard.shareToSocialMedia}
               >
                 <span className={styles.popoverTitle}>
-                  {isEn ? 'Share to' : 'Compartir en'}
+                  {t.uiText.videoCard.shareTo}
                 </span>
 
                 <div className={styles.popoverChannels}>
@@ -314,15 +315,11 @@ export default function VideoCard({
               }}
               title={
                 canRegenerate
-                  ? isEn
-                    ? 'Regenerate video variation'
-                    : 'Regenerar variación de video'
-                  : isEn
-                  ? 'Upgrade plan to regenerate videos'
-                  : 'Mejora tu plan para regenerar videos'
+                  ? t.uiText.videoCard.regenerateVideoVariation
+                  : t.uiText.videoCard.upgradePlanToRegenerateVideos
               }
             >
-              {isEn ? 'Regenerate' : 'Regenerar'}
+              {t.uiText.videoCard.regenerate}
             </button>
           )}
         </div>

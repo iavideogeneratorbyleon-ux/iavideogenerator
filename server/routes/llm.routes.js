@@ -28,18 +28,8 @@ router.post('/generate-script', async (req, res) => {
       sourcePayload.meta?.product ||
       resolvedParams?.meta?.product ||
       'studio_lite';
-    const userId =
-      body.userId ||
-      body.meta?.userId ||
-      sourcePayload.userId ||
-      sourcePayload.meta?.userId ||
-      null;
-    const userPlan =
-      resolvedParams?.meta?.userPlan ||
-      sourcePayload.meta?.userPlan ||
-      body.meta?.userPlan ||
-      body.userPlan ||
-      'free_trial';
+    const userId = req.identity.id;
+    const userPlan = req.identity.plan;
 
     const payload = {
       ...sourcePayload,

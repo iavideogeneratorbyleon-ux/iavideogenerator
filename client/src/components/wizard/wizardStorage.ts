@@ -19,6 +19,7 @@ export type {
 
 export interface StudioLiteDraft {
   currentStep: WizardStepNumber;
+  contentLanguage?: 'en' | 'es';
   mode: WizardInputMode;
   prompt: string;
   categoryId: string;
@@ -122,6 +123,9 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
       ...DEFAULT_WIZARD_DRAFT,
       ...(parsed.draft ?? {}),
       presetVariant: null,
+      contentLanguage: parsed.draft?.contentLanguage === 'es' || parsed.draft?.contentLanguage === 'en'
+        ? parsed.draft.contentLanguage
+        : undefined,
       mode: normalizeDraftMode(parsed.draft?.mode),
       narrationMode: normalizeNarrationMode(parsed.draft?.narrationMode),
       mediaMode: normalizeMediaMode(parsed.draft?.mediaMode),

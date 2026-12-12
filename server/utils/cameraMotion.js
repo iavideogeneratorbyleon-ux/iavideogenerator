@@ -7,9 +7,9 @@ const {
   BASE_PRESET_MOTION_MAP: GLOBAL_BASE_PRESET_MOTION_MAP,
   PRESETS,
   PRESET_VARIANTS,
-  normalizePresetToken,
   resolvePresetKey
 } = require('../config/globals');
+const { normalizeVariantToken } = require('../config/params/presetParams');
 
 const MOTION_DEFAULTS = {
   defaultMotionType:
@@ -54,10 +54,142 @@ const MINIMAL_FALLBACK_PROFILES = {
     panYCycles: 0.5,
     panYPhase: 0,
     easing: 'easeInOut'
+  },
+  punch_zoom_in: {
+    baseZoom: 1.02,
+    zoomDelta: 0.16,
+    panXAmplitude: 0.08,
+    panXCycles: 0.5,
+    panXPhase: 0,
+    basePanY: 0.44,
+    panYAmplitude: 0.02,
+    panYCycles: 0.5,
+    panYPhase: 0,
+    easing: 'easeOut'
+  },
+  dynamic_pan: {
+    baseZoom: 1.07,
+    zoomDelta: 0.05,
+    panXAmplitude: 0.15,
+    panXCycles: 0.85,
+    panXPhase: 0,
+    basePanY: 0.48,
+    panYAmplitude: 0.03,
+    panYCycles: 0.6,
+    panYPhase: Math.PI / 2,
+    easing: 'easeInOut'
+  },
+  smooth_drift: {
+    baseZoom: 1.03,
+    zoomDelta: 0.1,
+    panXAmplitude: 0.08,
+    panXCycles: 0.5,
+    panXPhase: 0,
+    basePanY: 0.48,
+    panYAmplitude: 0.02,
+    panYCycles: 0.5,
+    panYPhase: 0,
+    easing: 'easeInOut'
+  },
+  documentary_glide: {
+    baseZoom: 1.01,
+    zoomDelta: 0.085,
+    panXAmplitude: 0.045,
+    panXCycles: 0.4,
+    panXPhase: 0,
+    basePanY: 0.49,
+    panYAmplitude: 0.015,
+    panYCycles: 0.4,
+    panYPhase: 0,
+    easing: 'linear'
+  },
+  noir_drift: {
+    baseZoom: 1.02,
+    zoomDelta: 0.095,
+    panXAmplitude: 0.065,
+    panXCycles: 0.45,
+    panXPhase: Math.PI / 6,
+    basePanY: 0.48,
+    panYAmplitude: 0.02,
+    panYCycles: 0.45,
+    panYPhase: 0,
+    easing: 'easeInOut'
+  },
+  dramatic_push: {
+    baseZoom: 1.02,
+    zoomDelta: 0.14,
+    panXAmplitude: 0.07,
+    panXCycles: 0.5,
+    panXPhase: 0,
+    basePanY: 0.48,
+    panYAmplitude: 0.02,
+    panYCycles: 0.5,
+    panYPhase: 0,
+    easing: 'easeOut'
+  },
+  explainer_pull: {
+    baseZoom: 1.15,
+    zoomDelta: -0.12,
+    panXAmplitude: 0.04,
+    panXCycles: 0.4,
+    panXPhase: 0,
+    basePanY: 0.49,
+    panYAmplitude: 0.015,
+    panYCycles: 0.4,
+    panYPhase: 0,
+    easing: 'easeOut'
+  },
+  luxury_silk: {
+    baseZoom: 1.02,
+    zoomDelta: 0.08,
+    panXAmplitude: 0.065,
+    panXCycles: 0.45,
+    panXPhase: 0,
+    basePanY: 0.49,
+    panYAmplitude: 0.012,
+    panYCycles: 0.45,
+    panYPhase: 0,
+    easing: 'easeInOut'
+  },
+  tech_scan: {
+    baseZoom: 1.12,
+    zoomDelta: -0.09,
+    panXAmplitude: 0.085,
+    panXCycles: 0.65,
+    panXPhase: 0,
+    basePanY: 0.49,
+    panYAmplitude: 0.02,
+    panYCycles: 0.5,
+    panYPhase: 0,
+    easing: 'linear'
+  },
+  corporate_steady: {
+    baseZoom: 1.02,
+    zoomDelta: 0.065,
+    panXAmplitude: 0.045,
+    panXCycles: 0.4,
+    panXPhase: 0,
+    basePanY: 0.49,
+    panYAmplitude: 0.01,
+    panYCycles: 0.4,
+    panYPhase: 0,
+    easing: 'linear'
   }
 };
 
 const MINIMAL_FALLBACK_PRESET_MAP = {
+  netflix: 'dramatic_push',
+  mr_beast: 'punch_zoom_in',
+  tiktok_viral: 'dynamic_pan',
+  luxury: 'luxury_silk',
+  luxury_brand: 'luxury_silk',
+  tech: 'tech_scan',
+  tech_modern: 'tech_scan',
+  dark_mystery: 'noir_drift',
+  documentary: 'documentary_glide',
+  cinematic: 'smooth_drift',
+  educational: 'explainer_pull',
+  minimalist: 'corporate_steady',
   default: 'slow_zoom_in'
 };
 
@@ -75,12 +207,12 @@ function resolveMotionType(
   presetOrMotion = MOTION_DEFAULTS.defaultMotionType,
   variant = null
 ) {
-  const variantToken = variant ? normalizePresetToken(variant) : null;
+  const variantToken = variant ? normalizeVariantToken(variant) : null;
   if (variantToken && PRESET_VARIANTS?.[variantToken]?.motion) {
     return PRESET_VARIANTS[variantToken].motion;
   }
 
-  const token = normalizePresetToken(presetOrMotion);
+  const token = normalizeVariantToken(presetOrMotion);
   if (PRESET_VARIANTS?.[token]?.motion) {
     return PRESET_VARIANTS[token].motion;
   }

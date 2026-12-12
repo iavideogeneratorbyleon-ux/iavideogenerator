@@ -5,7 +5,7 @@ const {
 } = require('../globals');
 const { normalizeKey } = require('../../utils/sharedHelpers');
 const { resolveFormatParams } = require('./formatParams');
-const { normalizePresetKey, resolveVariantKey } = require('./presetParams');
+const { resolvePresetKey, resolvePresetVariant } = require('./presetParams');
 const {
   SUBTITLE_STYLE_CATALOG,
   resolveSubtitleStyle,
@@ -70,6 +70,8 @@ const VARIANT_SUBTITLE_OVERRIDES = Object.entries(SUBTITLE_STYLE_CATALOG).reduce
   {}
 );
 
+const { groups, styles } = require('../../config/studioLiteSubtitles.json');
+
 const SUBTITLE_SYNC_RULES = {
   ...SUBTITLE_PARAM_DEFAULTS.sync
 };
@@ -92,7 +94,7 @@ function resolveSubtitleStyleKey({
     if (matchedKey) return matchedKey;
   }
 
-  const variantKey = resolveVariantKey(variant || preset);
+  const variantKey = resolvePresetVariant(variant || preset).variantKey;
   if (variantKey && VARIANT_SUBTITLE_OVERRIDES[variantKey]) {
     return variantKey;
   }
@@ -114,9 +116,9 @@ function resolveSubtitleParams({
   const isVertical =
     formatCfg.aspectRatio === SUBTITLE_PARAM_DEFAULTS.verticalRatioKey;
 
-  const normalizedPresetKey = normalizePresetKey(preset);
+  const normalizedPresetKey = resolvePresetKey(preset);
   const resolvedVariant =
-    resolveVariantKey(variant || preset) || variant || null;
+    resolvePresetVariant(variant || preset).variantKey || variant || null;
 
   const resolvedPack = resolveSubtitleStyle({
     preset: normalizedPresetKey,
@@ -126,13 +128,20 @@ function resolveSubtitleParams({
     plan
   });
 
-  const styleKey = resolveSubtitleStyleKey({
+  const paid = plan !== 'free_trial';
+  const explicitPresetStyle = paid && Object.hasOwn(styles, explicitStyle) ? explicitStyle : null;
+  const autoStyle = paid && (!explicitStyle || explicitStyle === 'auto')
+    ? (groups[normalizedPresetKey] || groups.default)[0]
+    : null;
+
+  const styleKey = explicitPresetStyle || autoStyle || resolveSubtitleStyleKey({
     preset: normalizedPresetKey,
     variant: resolvedVariant,
     explicitStyle
   });
 
   const baseStyle =
+    (styles[styleKey] ? { ...resolvedPack.style, ...styles[styleKey] } : null) ||
     VARIANT_SUBTITLE_OVERRIDES[styleKey] ||
     resolvedPack.style ||
     getPresetSubtitleStyle(SUBTITLE_PARAM_DEFAULTS.defaultPreset);
@@ -192,6 +201,7 @@ function resolveSubtitleParams({
   };
 
   return {
+    videoMeta: resolvedPack.videoMeta,
     styleKey,
     variantKey: resolvedPack.variantKey,
     aspectRatio: formatCfg.aspectRatio,

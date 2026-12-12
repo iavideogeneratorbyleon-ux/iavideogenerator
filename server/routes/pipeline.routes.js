@@ -1,20 +1,24 @@
 // server/routes/pipeline.routes.js
 const express = require('express');
-const crypto = require('crypto');
 const router = express.Router();
-const { runCompletePipeline } = require('../services/pipelineService');
+const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
 
 router.post('/generate-video-project', async (req, res) => {
   const body = req.body || {};
-  const jobId =
-    body.meta?.jobId ||
-    body.jobId ||
-    `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  let jobId;
 
   try {
+    jobId = resolveJobId(body);
     const masterPayload = {
       ...body,
+      jobId,
+      userId: req.identity.id,
+      plan: req.identity.plan,
+      userPlan: req.identity.plan,
+      email: req.identity.email,
+      adminOverrides: {},
+      resolvedParams: undefined,
       product: body.product || body.meta?.product || 'studio_lite',
       presetVariant:
         (body.product || body.meta?.product || 'studio_lite') === 'studio_lite'
@@ -22,6 +26,9 @@ router.post('/generate-video-project', async (req, res) => {
           : body.presetVariant ?? null,
       meta: {
         ...(body.meta || {}),
+        userId: req.identity.id,
+        email: req.identity.email,
+        userPlan: req.identity.plan,
         jobId,
         product: body.product || body.meta?.product || 'studio_lite',
         presetVariant:
@@ -31,7 +38,7 @@ router.post('/generate-video-project', async (req, res) => {
       }
     };    
 
-    const result = await runCompletePipeline(masterPayload);
+    const { result, creditsRemaining } = await generateWithCredits(req, masterPayload, 'pipeline');
     const usageSummary =
       result?.metrics?.usage ||
       getJobUsage(jobId) ||
@@ -58,18 +65,13 @@ router.post('/generate-video-project', async (req, res) => {
         musicAsset.duckingEnabled ?? result?.settings?.music?.duckingEnabled
       ),
       resolvedParams: result?.resolvedParams || null,
+      creditsRemaining,
       usageSummary,
       usageCostByApi,
       payload: result
     });
   } catch (error) {
-    console.error(`❌ Error en el Pipeline Principal (${jobId}):`, error);
-    return res.status(500).json({
-      success: false,
-      jobId,
-      error: 'Error ejecutando el pipeline completo',
-      details: error.message
-    });
+    return sendGenerationError(res, error, jobId);
   }
 });
 

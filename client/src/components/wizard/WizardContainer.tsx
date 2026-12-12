@@ -1,3 +1,4 @@
+import { getTranslations } from "../../i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import WizardValidationAlert from "../../components/ui/wizard-validation-alert/WizardValidationAlert";
@@ -24,18 +25,17 @@ const STEP_ITEMS: Array<{
   en: string;
   es: string;
 }> = [
-  { step: 1, en: "Idea & Script", es: "Idea y Guion" },
-  { step: 2, en: "Narrative Preset", es: "Preset Narrativo" },
-  { step: 3, en: "Visual Format", es: "Formato Visual" },
-  { step: 4, en: "Voice & Format", es: "Voz y Formato" },
-  { step: 5, en: "Review & Generate", es: "Revisar y Generar" },
+  { step: 1, en: getTranslations('en').uiText.wizardContainer.ideaScript, es: getTranslations('es').uiText.wizardContainer.ideaScript },
+  { step: 2, en: getTranslations('en').uiText.wizardContainer.narrativePreset, es: getTranslations('es').uiText.wizardContainer.narrativePreset },
+  { step: 3, en: getTranslations('en').uiText.wizardContainer.visualFormat, es: getTranslations('es').uiText.wizardContainer.visualFormat },
+  { step: 4, en: getTranslations('en').uiText.wizardContainer.voiceFormat, es: getTranslations('es').uiText.wizardContainer.voiceFormat },
+  { step: 5, en: getTranslations('en').uiText.wizardContainer.reviewGenerate, es: getTranslations('es').uiText.wizardContainer.reviewGenerate },
 ];
 
 function WizardContainer({
   currentStep,
   planLabel,
   isProcessing = false,
-  canAdvance = true,
   validationMessage = "",
   validationAlertKey = 0,
   onDismissValidation,
@@ -44,7 +44,7 @@ function WizardContainer({
   onNextOrGenerate,
   children,
 }: WizardContainerProps) {
-  const { language } = useTranslation();
+  const {  language, t } = useTranslation();
   const isSpanish = language === "es";
   const isLastStep = currentStep === 5;
   const activeItem =
@@ -73,18 +73,16 @@ function WizardContainer({
   return (
     <section
       className={styles.wizardFrame}
-      aria-label={isSpanish ? "Asistente Studio Lite" : "Studio Lite Wizard"}
+      aria-label={t.uiText.wizardContainer.studioLiteWizard}
     >
       <div className={styles.topHeader}>
         <div className={styles.brandMeta}>
           <span className={styles.brandMark}>
             <span aria-hidden="true">✦</span>
-            <span>CEMPA · STUDIO LITE</span>
+            <span>{t.uiText.wizardContainer.cempaStudioLite}</span>
           </span>
           <span className={styles.stepCounter}>
-            {isSpanish
-              ? `Paso ${currentStep} de 5 · ${activeItem.es}`
-              : `Step ${currentStep} of 5 · ${activeItem.en}`}
+            {t.uiText.wizardContainer.stepOf5.replace('{0}', () => String(currentStep)).replace('{1}', () => String(activeItem[language]))}
           </span>
         </div>
 
@@ -94,7 +92,7 @@ function WizardContainer({
       <nav
         ref={stepNavRef}
         className={styles.stepNav}
-        aria-label={isSpanish ? "Pasos del asistente" : "Wizard steps"}
+        aria-label={t.uiText.wizardContainer.wizardSteps}
       >
         {STEP_ITEMS.map((item) => {
           const isActive = item.step === currentStep;
@@ -142,9 +140,7 @@ function WizardContainer({
       {!isProcessing && (
         <footer className={styles.footerBar}>
           <span className={styles.footerHint}>
-            {isSpanish
-              ? "Tus cambios se guardan automáticamente en tu borrador."
-              : "Your selections are saved automatically in your draft."}
+            {t.uiText.wizardContainer.yourSelectionsAreSavedAutomaticallyInYour}
           </span>
 
           <div className={styles.footerActions}>
@@ -154,7 +150,7 @@ function WizardContainer({
               disabled={isProcessing}
               className={styles.backButton}
             >
-              {isSpanish ? "Atrás" : "Back"}
+              {t.uiText.wizardContainer.back}
             </button>
 
             <button
@@ -164,12 +160,8 @@ function WizardContainer({
               className={isLastStep ? styles.generateButton : styles.nextButton}
             >
               {isLastStep
-                ? isSpanish
-                  ? "Generar Video"
-                  : "Generate Video"
-                : isSpanish
-                ? "Siguiente"
-                : "Next"}
+                ? t.uiText.wizardContainer.generateVideo
+                : t.uiText.wizardContainer.next}
             </button>
           </div>
         </footer>

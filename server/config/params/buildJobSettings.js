@@ -504,6 +504,10 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
 
   const rawDuration = pickFirst(
     safeRawInput.targetDurationSeconds,
+    safeRawInput.durationSec,
+    videoConfig.durationSeconds,
+    videoConfig.durationSec,
+    meta.targetDurationSeconds,
     userInputs.targetDurationSeconds,
     incomingSettings.durationSeconds,
     userInputs.durationSeconds
@@ -634,6 +638,16 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       voiceConfig.voiceId,
       incomingSettings.voiceId
     ) || null;
+  const selectedSubtitleStyle = pickFirst(
+    safeRawInput.subtitles?.styleKey,
+    incomingSettings.subtitles?.styleKey,
+    videoConfig.subtitles?.styleKey,
+    userInputs.subtitleStyleKey,
+    safeRawInput.subtitleStyle,
+    videoConfig.subtitleStyle,
+    meta.subtitleStyle,
+    'auto'
+  );
   const resolvedMusicTrackKey =
     pickFirst(
       safeRawInput.music?.trackKey,
@@ -777,21 +791,17 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       closing
     }),
     subtitles: Object.freeze({
-      enabled:
+      enabled: selectedSubtitleStyle !== 'none' && (
         pickFirst(
           safeRawInput.subtitles?.enabled,
           incomingSettings.subtitles?.enabled,
+          safeRawInput.subtitlesEnabled,
+          videoConfig.subtitlesEnabled,
+          typeof videoConfig.subtitles === 'boolean' ? videoConfig.subtitles : undefined,
           videoConfig.subtitles?.enabled,
           userInputs.subtitles
-        ) ?? true,
-      styleKey:
-        pickFirst(
-          safeRawInput.subtitles?.styleKey,
-          incomingSettings.subtitles?.styleKey,
-          videoConfig.subtitles?.styleKey,
-          userInputs.subtitleStyleKey,
-          presetKey
-        ) || JOB_SETTINGS_DEFAULTS.defaultPresetKey,
+        ) ?? true),
+      styleKey: selectedSubtitleStyle,
       burnIn: true
     }),
     watermark: Object.freeze({
@@ -809,6 +819,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
           musicConfig.enabled,
           userInputs.music
         ) ?? true,
+      mode: safeRawInput.music?.mode ?? incomingSettings.music?.mode,
       trackKey: resolvedMusicTrackKey,
       duckingEnabled:
         pickFirst(

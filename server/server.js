@@ -26,37 +26,76 @@ const usageRoutes = require('./routes/usage.routes');
 
 
 
+const { getSession } = require('./middleware/session');
+const { requireGenerationJob } = require('./services/generationCredits');
+const session = getSession();
 const app = express();
 const PORT = process.env.PORT || 3030;
 
 // Middlewares
-app.use(cors());
+app.use(cors({
+  origin: (origin, callback) => callback(null, session.supportsOrigin(origin)),
+  credentials: true
+}));
+app.use('/api', session.csrf);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+const Video = require('./models/Video');
+app.use(async (req, res, next) => {
+  let assetPath;
+  try {
+    assetPath = path.posix.normalize(decodeURIComponent(req.path));
+  } catch {
+    return res.sendStatus(400);
+  }
+  if (!assetPath.startsWith('/videos/')) return next();
+  if (assetPath !== req.path) return res.sendStatus(404);
+  return session.requireSession(req, res, next);
+});
+app.use('/videos', async (req, res, next) => {
+  if (!req.account) return res.sendStatus(404);
+  const videoUrl = '/videos' + req.path;
+  const owner = { $or: [
+    { userId: req.account._id },
+    { userId: null, email: req.identity.email }
+  ] };
+  if (!await Video.exists({ videoUrl, ...owner, status: { $nin: ['generating', 'result_ready', 'generation_uncertain'] } })) {
+    return res.status(404).json({ code: 'VIDEO_NOT_FOUND' });
+  }
+  return next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/audio/music', express.static(path.join(__dirname, 'public/music')));
 
-// Conexión a MongoDB Atlas (cempa-dara-cluster)
-mongoose.connect(process.env.MONGO_URI)
-.then(() => console.log('📦 Conectado exitosamente a MongoDB Atlas (cempa-data-cluster)'))
-.catch((err) => console.error('❌ Error conectando a MongoDB:', err));
+app.post('/api/llm/generate-script', session.requireSession, requireGenerationJob);
+app.post('/api/audio/generate-audio', session.requireSession, requireGenerationJob);
+app.post('/api/visual/generate-images', session.requireSession, requireGenerationJob);
+app.post('/api/render/video-generator', session.requireSession, requireGenerationJob);
+app.post('/api/music/add-music', session.requireSession, requireGenerationJob);
 
 // Rutas de la API
 app.use('/api/auth', authRoutes)
-app.use('/api/videos', videoRoutes); // <--- 2. Monta las rutas en /api/videos
-app.use('/api/llm', llmRoutes); //Monta las rutas del llm en /api/llm
-app.use('/api/audio', audioRoutes);
-app.use('/api/pipeline', pipelineRoutes);
-app.use('/api/visual', visualRoutes);
-app.use('/api/render', renderRoutes);
+app.use('/api/videos', session.requireSession, videoRoutes); // <--- 2. Monta las rutas en /api/videos
+app.use('/api/llm', session.requireSession, llmRoutes); //Monta las rutas del llm en /api/llm
+app.use('/api/audio', session.requireSession, audioRoutes);
+app.use('/api/pipeline', session.requireSession, pipelineRoutes);
+app.use('/api/visual', session.requireSession, visualRoutes);
+app.use('/api/render', session.requireSession, renderRoutes);
 app.use('/api/music', musicRoutes);
 app.use('/api/studio-lite', studioLiteRoutes);
-app.use('/api/usage', usageRoutes);
+app.use('/api/usage', session.requireSession, usageRoutes);
 
 app.get('/', (req, res) => {
   res.send('API de cempa.ai funcionando al 100% 🚀');
 });
 
-app.listen(PORT, () => {
-  console.log(`Servidor corriendo en el puerto ${PORT}`);
-});
+if (require.main === module) {
+  mongoose.connect(process.env.MONGO_URI)
+    .then(() => console.log('Conectado a MongoDB'))
+    .catch((err) => console.error('Error conectando a MongoDB:', err));
+  app.listen(PORT, () => {
+    console.log(`Servidor corriendo en el puerto ${PORT}`);
+  });
+}
+
+module.exports = app;

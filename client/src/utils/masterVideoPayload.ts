@@ -1,7 +1,19 @@
 // --- CONTRATO MAESTRO DE VIDEO (MASTER JSON PAYLOAD) ---
 // Este archivo centraliza la estructura de datos que se comunica con el LLM, ElevenLabs, APIs Visuales y FFmpeg.
 
-import type { WizardData } from "../components/wizard/WizardStep1";
+import { getTranslations } from "../i18n";
+import { PLAN_POLICIES } from "../config/plans";
+
+interface WizardData {
+  scriptIdea: string;
+  mode: "idea" | "script";
+  tone: string;
+  voiceId: string;
+  aspectRatio: string;
+  visualStyle: string;
+  musicStyle: string;
+  subtitles: boolean;
+}
 
 export type ProductType = "studio_lite" | "director_studio" | "studio_blueprints";
 export type UserPlan = "free_trial" | "pay_per_video" | "pro" | "unlimited";
@@ -108,21 +120,24 @@ export function buildMasterVideoPayload(params: {
 }): MasterVideoPayload {
   const { wizardData, userId, userPlan, language } = params;
   
-  // Regla 1: Definir duración máxima basada en el plan del usuario
-  // Free / Trial = 30s max | Lite (Pay-per-video), Pro, Unlimited = 70s max
   const isFreeTier = userPlan === "free_trial";
-  const maxDuration = isFreeTier ? 30 : 70;
+  const maxDuration = PLAN_POLICIES[userPlan].maxDurationSeconds;
   const isProTier = userPlan === "pro" || userPlan === "unlimited";
 
   // Regla 2: Generar un título limpio para el Dashboard basado en la entrada
-  const rawText = wizardData.scriptIdea.trim();
-  let generatedTitle = language === "en" ? "Untitled Video Project" : "Proyecto de Video sin Título";
+  const rawText = (wizardData.scriptIdea ?? "").trim();
+  let generatedTitle = getTranslations(language).studioLite.untitledVideoProject;
   
   if (rawText.length > 0) {
     // Si la frase es corta (modo idea), la usamos limpiándola; si es un guion largo, tomamos las primeras palabras como título
     const cleanSnippet = rawText.split('.')[0].replace(/['"]/g, '');
     generatedTitle = cleanSnippet.length > 40 ? cleanSnippet.substring(0, 37) + '...' : cleanSnippet;
   }
+
+  const tone = wizardData.tone ?? "professional";
+  const visualStyle = wizardData.visualStyle ?? "cinematic";
+  const musicStyle = wizardData.musicStyle ?? "none";
+  const subtitles = wizardData.subtitles ?? true;
 
   return {
     meta: {
@@ -137,12 +152,12 @@ export function buildMasterVideoPayload(params: {
     userInputs: {
       mode: wizardData.mode || "idea",
       rawContent: rawText,
-      tone: wizardData.tone,
+      tone,
       voiceId: wizardData.voiceId || "default_voice",
       aspectRatio: wizardData.aspectRatio || "9:16",
       visualStyle: wizardData.visualStyle || "cinematic",
-      musicStyle: wizardData.musicStyle || "none",
-      subtitlesEnabled: wizardData.subtitles,
+      musicStyle: musicStyle,
+      subtitlesEnabled: subtitles,
     },
 
     llmDirective: {
@@ -150,7 +165,7 @@ export function buildMasterVideoPayload(params: {
       maxDurationSeconds: maxDuration, // <--- Aplicando la duración dinámica según el plan
       targetLanguage: language,
       visualPromptLanguage: "en",
-      toneInstruction: TONE_INSTRUCTIONS[wizardData.tone] || TONE_INSTRUCTIONS.professional,
+      toneInstruction: TONE_INSTRUCTIONS[tone] || TONE_INSTRUCTIONS.professional,
       structuredScript: {
         title: generatedTitle, // <--- Título limpio para el Dashboard y metadatos
         totalDurationSeconds: maxDuration,
@@ -168,20 +183,20 @@ export function buildMasterVideoPayload(params: {
 
     visualConfig: {
       aspectRatio: wizardData.aspectRatio || "9:16",
-      styleKey: wizardData.visualStyle,
+      styleKey: visualStyle,
       stylePromptModifier:
-        VISUAL_STYLE_MODIFIERS[wizardData.visualStyle] || VISUAL_STYLE_MODIFIERS.cinematic,
+        VISUAL_STYLE_MODIFIERS[visualStyle] || VISUAL_STYLE_MODIFIERS.cinematic,
       watermark: isFreeTier, // Marca de agua solo para usuarios en plan Free/Trial
     },
 
     musicConfig: {
-      enabled: wizardData.musicStyle !== "none",
-      styleKey: wizardData.musicStyle,
+      enabled: musicStyle !== "none",
+      styleKey: musicStyle,
       volumeDucking: 0.15,
     },
 
     subtitlesConfig: {
-      enabled: wizardData.subtitles,
+      enabled: subtitles,
       stylePreset: isProTier ? "karaoke_dynamic" : "standard_clean",
       position: "bottom-center",
       burnIn: true,

@@ -13,8 +13,7 @@ function WizardValidationAlert({
   alertKey,
   onDismiss,
 }: WizardValidationAlertProps) {
-  const { language } = useTranslation();
-  const isSpanish = language === "es";
+  const { t } = useTranslation();
   const bannerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -45,7 +44,7 @@ function WizardValidationAlert({
       <button
         type="button"
         onClick={onDismiss}
-        aria-label={isSpanish ? "Cerrar aviso" : "Dismiss alert"}
+        aria-label={t.uiText.wizardValidationAlert.dismissAlert}
         className={styles.dismissBtn}
       >
         ×

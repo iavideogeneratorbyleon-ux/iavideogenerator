@@ -1,3 +1,4 @@
+import { getTranslations } from "../../i18n";
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import { normalizePlanTier } from '../wizard/wizardPlanConfig';
@@ -23,58 +24,58 @@ interface UpgrateModalProps {
 const DEFAULT_PLANS: PlanOptionItem[] = [
   {
     id: 'free_trial',
-    badge: { en: 'Starter', es: 'Inicial' },
-    title: { en: 'Free Trial', es: 'Prueba Gratis' },
-    price: { en: '50 credits', es: '50 créditos' },
+    badge: { en: getTranslations('en').uiText.upgrateModal.starter, es: getTranslations('es').uiText.upgrateModal.starter },
+    title: { en: getTranslations('en').uiText.upgrateModal.freeTrial, es: getTranslations('es').uiText.upgrateModal.freeTrial },
+    price: { en: getTranslations('en').uiText.upgrateModal.text50Credits, es: getTranslations('es').uiText.upgrateModal.text50Credits },
     description: {
-      en: 'Explore Cempa.ai across core presets, visual formats, and 30s clips.',
-      es: 'Explora Cempa.ai con presets base, formatos visuales y clips de 30s.',
+      en: getTranslations('en').uiText.upgrateModal.exploreCempaAiAcrossCorePresetsVisual,
+      es: getTranslations('es').uiText.upgrateModal.exploreCempaAiAcrossCorePresetsVisual,
     },
     highlight: {
-      en: '50 starter credits (30/video)',
-      es: '50 créditos iniciales (30/video)',
+      en: getTranslations('en').uiText.upgrateModal.text50StarterCredits30Video,
+      es: getTranslations('es').uiText.upgrateModal.text50StarterCredits30Video,
     },
   },
   {
     id: 'pay_per_video',
-    badge: { en: 'Flexible', es: 'Flexible' },
-    title: { en: 'Pay Per Video', es: 'Pago por Video' },
-    price: { en: 'Per video', es: 'Por video' },
+    badge: { en: getTranslations('en').uiText.upgrateModal.flexible, es: getTranslations('es').uiText.upgrateModal.flexible },
+    title: { en: getTranslations('en').uiText.upgrateModal.payPerVideo, es: getTranslations('es').uiText.upgrateModal.payPerVideo },
+    price: { en: getTranslations('en').uiText.upgrateModal.perVideo, es: getTranslations('es').uiText.upgrateModal.perVideo },
     description: {
-      en: 'Generate videos on demand with custom scripts, 30s/60s/90s durations, and all styles.',
-      es: 'Genera videos bajo demanda con guion propio, 30s/60s/90s y todos los estilos.',
+      en: getTranslations('en').uiText.upgrateModal.generateVideosOnDemandWithCustomScripts,
+      es: getTranslations('es').uiText.upgrateModal.generateVideosOnDemandWithCustomScripts,
     },
     highlight: {
-      en: 'Custom script + all styles',
-      es: 'Guion propio + todos los estilos',
+      en: getTranslations('en').uiText.upgrateModal.customScriptAllStyles,
+      es: getTranslations('es').uiText.upgrateModal.customScriptAllStyles,
     },
   },
   {
     id: 'pro',
-    badge: { en: 'Popular', es: 'Popular' },
-    title: { en: 'Pro', es: 'Pro' },
-    price: { en: 'Monthly', es: 'Mensual' },
+    badge: { en: getTranslations('en').uiText.upgrateModal.popular, es: getTranslations('es').uiText.upgrateModal.popular },
+    title: { en: getTranslations('en').uiText.upgrateModal.pro, es: getTranslations('es').uiText.upgrateModal.pro },
+    price: { en: getTranslations('en').uiText.upgrateModal.monthly, es: getTranslations('es').uiText.upgrateModal.monthly },
     description: {
-      en: 'Full creative control across presets, visual formats, voices, and durations.',
-      es: 'Control creativo completo en presets, formatos visuales, voces y duraciones.',
+      en: getTranslations('en').uiText.upgrateModal.fullCreativeControlAcrossPresetsVisualFormats,
+      es: getTranslations('es').uiText.upgrateModal.fullCreativeControlAcrossPresetsVisualFormats,
     },
     highlight: {
-      en: 'Full studio access',
-      es: 'Acceso completo al estudio',
+      en: getTranslations('en').uiText.upgrateModal.fullStudioAccess,
+      es: getTranslations('es').uiText.upgrateModal.fullStudioAccess,
     },
   },
   {
     id: 'unlimited',
-    badge: { en: 'Studio', es: 'Estudio' },
-    title: { en: 'Unlimited', es: 'Ilimitado' },
-    price: { en: 'Unlimited', es: 'Ilimitado' },
+    badge: { en: getTranslations('en').uiText.upgrateModal.studio, es: getTranslations('es').uiText.upgrateModal.studio },
+    title: { en: getTranslations('en').uiText.upgrateModal.unlimited, es: getTranslations('es').uiText.upgrateModal.unlimited },
+    price: { en: getTranslations('en').uiText.upgrateModal.unlimited, es: getTranslations('es').uiText.upgrateModal.unlimited },
     description: {
-      en: 'Continuous production capacity without credit bottlenecks for active creators.',
-      es: 'Capacidad continua de producción sin límites de créditos para creadores activos.',
+      en: getTranslations('en').uiText.upgrateModal.continuousProductionCapacityWithoutCreditBottlenecksFor,
+      es: getTranslations('es').uiText.upgrateModal.continuousProductionCapacityWithoutCreditBottlenecksFor,
     },
     highlight: {
-      en: 'Unlimited video creation',
-      es: 'Creación de videos ilimitada',
+      en: getTranslations('en').uiText.upgrateModal.unlimitedVideoCreation,
+      es: getTranslations('es').uiText.upgrateModal.unlimitedVideoCreation,
     },
   },
 ];
@@ -87,7 +88,6 @@ function UpgrateModal({
 }: UpgrateModalProps) {
   const { t, language } = useTranslation();
   const lang = language === 'es' ? 'es' : 'en';
-  const isSpanish = lang === 'es';
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>(
     normalizePlanTier(initialPlan)
   );
@@ -106,22 +106,18 @@ function UpgrateModal({
       role="dialog"
       aria-modal="true"
       aria-label={
-        isSpanish ? 'Planes y acceso de cuenta' : 'Plans and account access'
+        t.uiText.upgrateModal.plansAndAccountAccess
       }
     >
       <div className={styles.panel}>
         <div className={styles.topBar}>
           <div>
-            <span className={styles.kicker}>CEMPA.AI · PLANS</span>
+            <span className={styles.kicker}>{t.uiText.upgrateModal.cempaAiPlans}</span>
             <h2 className={styles.heading}>
-              {isSpanish
-                ? 'Selecciona un plan en Cempa.ai'
-                : 'Select a plan on Cempa.ai'}
+              {t.uiText.upgrateModal.selectAPlanOnCempaAi}
             </h2>
             <p className={styles.lead}>
-              {isSpanish
-                ? 'Elige el plan que mejor se adapte a tu flujo en la plataforma y continúa con tu cuenta por email o Google.'
-                : 'Choose the plan that fits your workflow across the platform and continue with email or Google.'}
+              {t.uiText.upgrateModal.chooseThePlanThatFitsYourWorkflow}
             </p>
           </div>
 
@@ -173,9 +169,7 @@ function UpgrateModal({
             onClick={() => onSelectPlanAndAuth(selectedPlan)}
             className={styles.confirmAction}
           >
-            {isSpanish
-              ? 'Continuar con cuenta'
-              : 'Continue with account'}
+            {t.uiText.upgrateModal.continueWithAccount}
           </button>
         </div>
       </div>

@@ -1,6 +1,5 @@
 import { type AspectRatio, type PlanKey, type SupportedLanguage, type VideoResolution } from './common';
 import { type PresetKey } from '../config/presets';
-import { type VisualStyleKey } from '../config/visualStyles';
 
 export type StudioLiteMode = 'idea' | 'script';
 
@@ -8,8 +7,8 @@ export interface MasterVideoMeta {
   jobId?: string;
   userPlan: PlanKey;
   language: SupportedLanguage;
-  preset: PresetKey;
-  visualStyle: VisualStyleKey;
+  preset: string;
+  visualStyle: string;
   voice: string;
   voiceName?: string;
   targetDurationSeconds: number;
@@ -18,8 +17,8 @@ export interface MasterVideoMeta {
 export interface MasterVideoUserInputs {
   mode: StudioLiteMode;
   language: SupportedLanguage;
-  preset: PresetKey;
-  visualStyle: VisualStyleKey;
+  preset: string;
+  visualStyle: string;
   voice: string;
   voiceName?: string;
   tone?: string;
@@ -30,7 +29,7 @@ export interface MasterVideoUserInputs {
 }
 
 export interface MasterVideoConfig {
-  preset: PresetKey;
+  preset: string;
   resolution: VideoResolution;
   watermark?: boolean;
   subtitles: {

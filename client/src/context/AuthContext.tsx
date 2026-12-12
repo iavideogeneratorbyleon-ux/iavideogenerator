@@ -1,9 +1,11 @@
+import { STUDIO_LITE_PLANS } from '../config/plans';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -17,6 +19,7 @@ export interface AuthUser {
   name?: string;
   avatarUrl?: string;
   provider?: AuthProviderType;
+  plan?: PlanTier;
   credits?: number;
 }
 
@@ -30,6 +33,7 @@ interface StoredAuthSession {
 export interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
+  isSessionChecking: boolean;
   planTier: PlanTier;
   selectedPlanForAuth: PlanTier;
   credits: number;
@@ -37,16 +41,18 @@ export interface AuthContextValue {
   setSelectedPlanForAuth: (plan: PlanTier) => void;
   setPlanTier: (plan: PlanTier) => void;
   completeAuth: (userData: AuthUser, planOverride?: PlanTier) => void;
-  logout: () => void;
+  clearSession: (preservePlan?: boolean) => void;
+  logout: () => Promise<boolean>;
 }
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3030';
 const AUTH_STORAGE_KEY = 'cempa_auth_session_v1';
 
 const DEFAULT_AUTH_SESSION: StoredAuthSession = {
   user: null,
   planTier: 'free_trial',
   selectedPlanForAuth: 'free_trial',
-  credits: 50,
+  credits: STUDIO_LITE_PLANS.free_trial.credits.initialCredits,
 };
 
 function readStoredAuthSession(): StoredAuthSession {
@@ -62,7 +68,7 @@ function readStoredAuthSession(): StoredAuthSession {
         ? parsed.credits
         : typeof parsed.user?.credits === 'number'
         ? parsed.user.credits
-        : 50;
+        : STUDIO_LITE_PLANS.free_trial.credits.initialCredits;
 
     return {
       user: parsed.user ?? null,
@@ -90,9 +96,11 @@ export interface AuthProviderProps {
 }
 
 function AuthProvider({ children }: AuthProviderProps) {
+  const revision = useRef(0);
   const initialSession = useMemo(() => readStoredAuthSession(), []);
 
-  const [user, setUser] = useState<AuthUser | null>(initialSession.user);
+  const [isSessionChecking, setIsSessionChecking] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [planTier, setPlanTierState] = useState<PlanTier>(
     initialSession.planTier
   );
@@ -100,7 +108,7 @@ function AuthProvider({ children }: AuthProviderProps) {
     initialSession.selectedPlanForAuth
   );
   const [credits, setCreditsState] = useState<number>(
-    initialSession.credits ?? 50
+    initialSession.credits ?? STUDIO_LITE_PLANS.free_trial.credits.initialCredits
   );
 
   useEffect(() => {
@@ -129,7 +137,8 @@ function AuthProvider({ children }: AuthProviderProps) {
 
   const completeAuth = useCallback(
     (userData: AuthUser, planOverride?: PlanTier) => {
-      const resolvedPlan = planOverride ?? selectedPlanForAuth;
+      revision.current += 1;
+      const resolvedPlan = userData.plan ?? planOverride ?? selectedPlanForAuth;
       setUser(userData);
       setPlanTierState(resolvedPlan);
       setSelectedPlanForAuthState(resolvedPlan);
@@ -140,17 +149,54 @@ function AuthProvider({ children }: AuthProviderProps) {
     [selectedPlanForAuth]
   );
 
-  const logout = useCallback(() => {
-    setUser(null);
-    setPlanTierState('free_trial');
-    setSelectedPlanForAuthState('free_trial');
-    setCreditsState(50);
+  useEffect(() => {
+    const controller = new AbortController();
+    const currentRevision = revision.current;
+    fetch(`${API_BASE_URL}/api/auth/session`, {
+      credentials: 'include',
+      signal: controller.signal
+    }).then(async (response) => {
+      if (!response.ok) return;
+      const { user: restoredUser } = await response.json() as { user: AuthUser };
+      if (controller.signal.aborted || revision.current !== currentRevision) return;
+      setUser((current) => current ?? restoredUser);
+      setPlanTierState(restoredUser.plan ?? 'free_trial');
+      setCreditsState(restoredUser.credits ?? 0);
+    }).catch(() => { /* A session could not be confirmed. */ }).finally(() => {
+      if (!controller.signal.aborted) setIsSessionChecking(false);
+    });
+    return () => controller.abort();
   }, []);
+
+  const clearSession = useCallback((preservePlan = false) => {
+    revision.current += 1;
+    setUser(null);
+    if (!preservePlan) {
+      setPlanTierState('free_trial');
+      setSelectedPlanForAuthState('free_trial');
+      setCreditsState(STUDIO_LITE_PLANS.free_trial.credits.initialCredits);
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: 'POST',
+        credentials: 'include'
+      });
+      if (!response.ok) return false;
+    } catch {
+      return false;
+    }
+    clearSession();
+    return true;
+  }, [clearSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isAuthenticated: Boolean(user),
+      isSessionChecking,
       planTier,
       selectedPlanForAuth,
       credits,
@@ -158,10 +204,12 @@ function AuthProvider({ children }: AuthProviderProps) {
       setSelectedPlanForAuth,
       setPlanTier,
       completeAuth,
+      clearSession,
       logout,
     }),
     [
       user,
+      isSessionChecking,
       planTier,
       selectedPlanForAuth,
       credits,
@@ -169,6 +217,7 @@ function AuthProvider({ children }: AuthProviderProps) {
       setSelectedPlanForAuth,
       setPlanTier,
       completeAuth,
+      clearSession,
       logout,
     ]
   );

@@ -1,9 +1,10 @@
+import { getStudioLiteSubtitleOption, isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
 import { useEffect, useRef } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import { InfoPopover } from '../ui/InfoPopover/InfoPopover';
 import { type LegalDocType } from '../terms-modal/TermsModal';
 import { type WizardStepNumber } from './WizardContainer';
-import { getPlanWizardPolicy, type PlanTier } from './wizardPlanConfig';
+import { type ResolutionOption, type PlanTier } from './wizardPlanConfig';
 import { type StudioLiteDraft } from './wizardStorage';
 import styles from './WizardStep5.module.css';
 
@@ -12,6 +13,9 @@ export type WizardStep5ErrorField = 'terms' | 'aiDisclaimer' | null;
 interface WizardStep5Props {
   draft: StudioLiteDraft;
   selectedMusicKey?: string;
+  musicLabel?: string;
+  voiceLabel?: string;
+  resolution: ResolutionOption;
   categoryLabel: string;
   variantLabel?: string;
   presetLabel: string;
@@ -36,13 +40,15 @@ interface WizardStep5Props {
 function WizardStep5({
   draft,
   selectedMusicKey,
+  musicLabel,
+  voiceLabel,
+  resolution,
   categoryLabel,
   presetLabel,
   visualFormatLabel,
   subtitlesEnabled,
   subtitleStyle,
   canChooseSubtitleStyle,
-  planTier,
   isAuthenticated,
   acceptedTerms,
   acceptedAiDisclaimer,
@@ -55,9 +61,7 @@ function WizardStep5({
   onOpenLegalDoc,
   onJumpToStep,
 }: WizardStep5Props) {
-  const { language } = useTranslation();
-  const isSpanish = language === 'es';
-  const policy = getPlanWizardPolicy(planTier);
+  const { language, t } = useTranslation();
 
   const termsRowRef = useRef<HTMLLabelElement | null>(null);
   const aiDisclaimerRowRef = useRef<HTMLLabelElement | null>(null);
@@ -89,68 +93,40 @@ function WizardStep5({
     'auto_preset';
 
   const musicSummary =
-    effectiveMusicKey === 'none'
-      ? isSpanish
-        ? 'Sin música'
-        : 'No music'
-      : effectiveMusicKey && effectiveMusicKey !== 'auto_preset'
-      ? effectiveMusicKey
-      : isSpanish
-      ? 'Auto según preset'
-      : 'Auto by preset';
+    ['none', 'no_music'].includes(effectiveMusicKey)
+      ? t.wizardContract.reviewText24
+      : effectiveMusicKey && !['auto_preset', 'auto_mix'].includes(effectiveMusicKey)
+      ? musicLabel || effectiveMusicKey
+      : t.wizardContract.reviewText25;
 
   const narrationSummary =
     draft.narrationMode === 'continuous'
-      ? isSpanish
-        ? 'Continua (sin Hook / CTA)'
-        : 'Continuous (no Hook / CTA)'
+      ? t.wizardContract.reviewText26
       : draft.narrationMode === 'custom'
-      ? isSpanish
-        ? `Personalizada${
-            draft.customNarrationHook ? ` · Hook: "${draft.customNarrationHook}"` : ''
-          }${draft.customOutroCta ? ` · CTA: "${draft.customOutroCta}"` : ''}`
-        : `Custom${
-            draft.customNarrationHook ? ` · Hook: "${draft.customNarrationHook}"` : ''
-          }${draft.customOutroCta ? ` · CTA: "${draft.customOutroCta}"` : ''}`
-      : isSpanish
-      ? 'Intro Hook y Outro CTA'
-      : 'Intro Hook & Outro CTA';
+      ? `${t.wizardContract.customNarration}${
+          draft.customNarrationHook ? ` · Hook: "${draft.customNarrationHook}"` : ''
+        }${draft.customOutroCta ? ` · CTA: "${draft.customOutroCta}"` : ''}`
+      : t.wizardContract.reviewText27;
 
   const mediaModeSummary =
     draft.mediaMode === 'short_video_clips'
-      ? isSpanish
-        ? 'Video clips cortos'
-        : 'Short video clips'
+      ? t.wizardContract.reviewText28
       : draft.mediaMode === 'image_motion'
-      ? isSpanish
-        ? 'Imagen + movimiento'
-        : 'Image + motion'
-      : isSpanish
-      ? 'Escenas con movimiento'
-      : 'Motion scenes';
+      ? t.wizardContract.reviewText29
+      : t.wizardContract.reviewText30;
 
-  const subtitlesSummary = !subtitlesEnabled
-    ? isSpanish
-      ? 'Desactivados'
-      : 'Disabled'
-    : canChooseSubtitleStyle && subtitleStyle !== 'auto'
-    ? subtitleStyle
-    : isSpanish
-    ? 'Activados (base)'
-    : 'Enabled (default)';
+  const subtitlesSummary = !subtitlesEnabled || subtitleStyle === 'none'
+    ? t.wizardContract.disabled
+    : canChooseSubtitleStyle && isStudioLiteSubtitleStyle(subtitleStyle)
+      ? getStudioLiteSubtitleOption(subtitleStyle).label[language]
+      : t.wizardContract.autoLabel;
 
   const aspectRatioOrientation =
     draft.aspectRatio === '9:16'
-      ? isSpanish
-        ? 'Vertical'
-        : 'Vertical'
+      ? t.wizardContract.reviewText31
       : draft.aspectRatio === '1:1'
-      ? isSpanish
-        ? 'Cuadrado'
-        : 'Square'
-      : isSpanish
-      ? 'Horizontal'
-      : 'Landscape';
+      ? t.wizardContract.reviewText32
+      : t.wizardContract.reviewText33;
 
   const summaryItems: Array<{
     key: string;
@@ -161,57 +137,55 @@ function WizardStep5({
     {
       key: 'duration',
       step: 1,
-      label: isSpanish ? '2. Duración' : '2. Duration',
-      value: `${draft.durationSec}s · ${policy.defaultResolution}`,
+      label: t.wizardContract.reviewText34,
+      value: `${draft.durationSec}s · ${resolution}`,
     },
     {
       key: 'aspectRatio',
       step: 1,
-      label: isSpanish ? '3. Aspect Ratio' : '3. Aspect Ratio',
+      label: t.wizardContract.reviewText35,
       value: `${draft.aspectRatio} (${aspectRatioOrientation})`,
     },
     {
       key: 'preset',
       step: 2,
-      label: isSpanish ? '4. Preset Narrativo' : '4. Narrative Preset',
+      label: t.wizardContract.reviewText36,
       value: presetLabel || categoryLabel,
     },
     {
       key: 'visualFormat',
       step: 2,
-      label: isSpanish ? '5. Formato Visual' : '5. Visual Format',
+      label: t.wizardContract.reviewText37,
       value: visualFormatLabel,
     },
     {
       key: 'mediaMode',
       step: 3,
-      label: isSpanish ? '6. Modo Visual' : '6. Visual Mode',
+      label: t.wizardContract.reviewText38,
       value: mediaModeSummary,
     },
     {
       key: 'subtitles',
       step: 3,
-      label: isSpanish ? '7. Subtítulos' : '7. Subtitles',
+      label: t.wizardContract.reviewText39,
       value: subtitlesSummary,
     },
     {
       key: 'voice',
       step: 4,
-      label: isSpanish ? '8. Voz de Narración' : '8. Narration Voice',
-      value: draft.voice,
+      label: t.wizardContract.reviewText40,
+      value: voiceLabel || draft.voice,
     },
     {
       key: 'music',
       step: 4,
-      label: isSpanish ? '9. Música de Fondo' : '9. Background Music',
+      label: t.wizardContract.reviewText41,
       value: musicSummary,
     },
     {
       key: 'narrationStructure',
       step: 4,
-      label: isSpanish
-        ? '10. Estructura Narrativa'
-        : '10. Narration Structure',
+      label: t.wizardContract.reviewText42,
       value: narrationSummary,
     },
   ];
@@ -224,26 +198,18 @@ function WizardStep5({
     <div className={styles.stepStack}>
       <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>
-          {isSpanish
-            ? '5. Revisión de tus 10 Opciones y Generación'
-            : '5. Review Your 10 Selections & Generate'}
+          {t.wizardContract.reviewText43}
           <InfoPopover
             title={
-              isSpanish
-                ? 'Revisión final'
-                : 'Final review'
+              t.wizardContract.reviewText44
             }
             text={
-              isSpanish
-                ? 'Puedes pulsar Editar en cualquier tarjeta para volver directo a ese paso y ajustar tu selección.'
-                : 'Click Edit on any card to jump back to that step and fine-tune your selection.'
+              t.wizardContract.reviewText45
             }
           />
         </h2>
         <p className={styles.stepSubtitle}>
-          {isSpanish
-            ? 'Verifica cada parámetro antes de enviar el proyecto al pipeline de Cempa.ai.'
-            : 'Verify every parameter before sending the project to the Cempa.ai pipeline.'}
+          {t.wizardContract.reviewText46}
         </p>
       </div>
 
@@ -253,24 +219,20 @@ function WizardStep5({
           <div className={styles.summaryTopRow}>
             <span className={styles.summaryLabel}>
               {draft.mode === 'custom_script'
-                ? isSpanish
-                  ? '1. Guion personalizado'
-                  : '1. Custom script'
-                : isSpanish
-                ? '1. Idea base'
-                : '1. Idea prompt'}
+                ? t.wizardContract.reviewText47
+                : t.wizardContract.reviewText48}
             </span>
             <button
               type="button"
               onClick={() => onJumpToStep(1)}
               className={styles.editLinkBtn}
             >
-              {isSpanish ? 'Editar' : 'Edit'}
+              {t.wizardContract.reviewText49}
             </button>
           </div>
           <p className={styles.summaryPrompt}>
             {draft.prompt.trim() ||
-              (isSpanish ? '(Sin contenido ingresado)' : '(No content entered)')}
+              (t.wizardContract.reviewText50)}
           </p>
         </div>
 
@@ -289,7 +251,7 @@ function WizardStep5({
                 onClick={() => onJumpToStep(item.step)}
                 className={styles.editLinkBtn}
               >
-                {isSpanish ? 'Editar' : 'Edit'}
+                {t.wizardContract.reviewText51}
               </button>
             </div>
             <span className={styles.summaryValue}>{item.value}</span>
@@ -312,23 +274,21 @@ function WizardStep5({
             className={styles.checkboxInput}
           />
           <span>
-            {isSpanish ? 'Acepto los ' : 'I accept the '}
+            {t.wizardContract.reviewText52}
             <button
               type="button"
               onClick={() => onOpenLegalDoc('terms')}
               className={styles.docLinkBtn}
             >
-              {isSpanish ? 'Términos de Servicio' : 'Terms of Service'}
+              {t.wizardContract.reviewText53}
             </button>
-            {isSpanish ? ' y la ' : ' and the '}
+            {t.wizardContract.reviewText54}
             <button
               type="button"
               onClick={() => onOpenLegalDoc('ai_policy')}
               className={styles.docLinkBtn}
             >
-              {isSpanish
-                ? 'Política de Generación de Contenido con IA'
-                : 'AI Content Generation Policy'}
+              {t.wizardContract.reviewText55}
             </button>
             .
           </span>
@@ -352,17 +312,13 @@ function WizardStep5({
             className={styles.checkboxInput}
           />
           <span>
-            {isSpanish
-              ? 'Entiendo que el contenido generado por IA puede presentar ligeras variaciones visuales, de ritmo o de duración respecto a la estimación.'
-              : 'I understand that AI-generated media may vary slightly in visuals, pacing, or duration compared to estimates.'}
+            {t.wizardContract.reviewText56}
           </span>
         </label>
 
         {!isAuthenticated && (
           <p className={styles.authHint}>
-            {isSpanish
-              ? 'Tu borrador quedará guardado; si aún no has iniciado sesión, te pediremos acceder antes de lanzar el render.'
-              : 'Your draft is saved; if you are not signed in yet, you will be prompted to sign in before rendering.'}
+            {t.wizardContract.reviewText57}
           </p>
         )}
       </div>

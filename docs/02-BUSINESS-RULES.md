@@ -21,15 +21,15 @@ The `MasterVideoPayload` enforces strict technical boundaries based on the user'
 | Plan ID (`userPlan`) | Initial / Monthly Credits | Max Video Duration | Watermark | Target Scene Count (LLM) | Commercial / Advanced Features |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`free_trial`** | **50 credits** (one-time) | **30 seconds** | **Yes** (`Cempai.ai` overlay) | 4 to 5 scenes | Evaluation tier; strictly capped at 30s (leaves 20 credits after 1st video). |
-| **`pay_per_video`** | +30 credits (or single pass) | **70 seconds** | **No** | 8 to 10 scenes | Single-video pass ($4.99); full resolution, no watermark. |
-| **`pro`** | Monthly credit allocation | **70 seconds** | **No** | 8 to 10 scenes | Monthly subscription ($29/mo); priority processing & full access. |
-| **`unlimited`** | Unlimited | **70 seconds** | **No** | 8 to 10 scenes | Enterprise/high-volume tier; unrestricted generation capacity. |
+| **`pay_per_video`** | +30 credits (or single pass) | **90 seconds** | **No** | 8 to 10 scenes | Single-video pass ($4.99); full resolution, no watermark. |
+| **`pro`** | Monthly credit allocation | **90 seconds** | **No** | 8 to 10 scenes | Monthly subscription ($29/mo); priority processing & full access. |
+| **`unlimited`** | Unlimited | **90 seconds** | **No** | 8 to 10 scenes | Enterprise/high-volume tier; unrestricted generation capacity. |
 
 ---
 
 ## 3. Hard Technical Guardrails (Enforced by Backend)
 Regardless of user input length or LLM output variations, the backend (`llmService.js`) enforces two hard rules:
-1. **Duration Cap:** The sum of `durationSeconds` across all generated scenes MUST NOT exceed `maxDurationSeconds` (`30s` for `free_trial`, `70s` for paid tiers). Any scene exceeding the cumulative cap is truncated before reaching the TTS/Video rendering stages.
+1. **Duration Cap:** The sum of `durationSeconds` across all generated scenes MUST NOT exceed `maxDurationSeconds` (`30s` for `free_trial`, `90s` for paid tiers). Any scene exceeding the cumulative cap is truncated before reaching the TTS/Video rendering stages.
 2. **Language Separation:**
    * `voiceoverText` and `title` are strictly generated in the user's selected interface/target language (`en` or `es`).
    * `visualPrompt` is **always** generated in **English** to ensure maximum fidelity with image/video diffusion models, regardless of the user's spoken language.

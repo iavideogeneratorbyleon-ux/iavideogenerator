@@ -1,3 +1,4 @@
+import { getCatalogText, getTranslations } from "../../i18n";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
@@ -57,6 +58,7 @@ interface WizardStep4Props {
   customNarrationHook: string;
   customOutroCta: string;
   presetId: string;
+  presetLabels: { en: string; es: string };
   selectedMusicKey?: string;
   musicOptions?: CatalogMusicOption[];
   planTier: PlanTier;
@@ -76,8 +78,8 @@ const VOICE_PREVIEW_ENDPOINT =
   import.meta.env?.VITE_VOICE_PREVIEW_ENDPOINT || "/api/voice/preview";
 
 const SAMPLE_VOICE_TEXT: Record<"es" | "en", string> = {
-  es: "Hola, esta es una muestra rápida de cómo suena esta voz para tu video en Studio Lite.",
-  en: "Hello, this is a quick sample of how this voice sounds for your Studio Lite video.",
+  es: getTranslations('es').uiText.wizardStep4.helloThisIsAQuickSampleOf,
+  en: getTranslations('en').uiText.wizardStep4.helloThisIsAQuickSampleOf,
 };
 
 const NARRATION_OPTIONS: Array<{
@@ -88,32 +90,32 @@ const NARRATION_OPTIONS: Array<{
 }> = [
   {
     id: "hook_and_cta",
-    badge: { en: "Standard", es: "Estándar" },
-    label: { en: "Intro Hook & Outro CTA", es: "Intro Hook y Outro CTA" },
+    badge: { en: getTranslations('en').uiText.wizardStep4.standard, es: getTranslations('es').uiText.wizardStep4.standard },
+    label: { en: getTranslations('en').uiText.wizardStep4.introHookOutroCta, es: getTranslations('es').uiText.wizardStep4.introHookOutroCta },
     description: {
-      en: "Opens with an attention hook, delivers the core narrative, and closes with a call to action.",
-      es: "Abre con un gancho inicial, desarrolla el tema y cierra con un llamado a la acción.",
+      en: getTranslations('en').uiText.wizardStep4.opensWithAnAttentionHookDeliversThe,
+      es: getTranslations('es').uiText.wizardStep4.opensWithAnAttentionHookDeliversThe,
     },
   },
   {
     id: "continuous",
-    badge: { en: "Flow", es: "Continuo" },
+    badge: { en: getTranslations('en').uiText.wizardStep4.flow, es: getTranslations('es').uiText.wizardStep4.flow },
     label: {
-      en: "Continuous (No Hook / CTA)",
-      es: "Narración Continua (sin Hook/CTA)",
+      en: getTranslations('en').uiText.wizardStep4.continuousNoHookCta,
+      es: getTranslations('es').uiText.wizardStep4.continuousNoHookCta,
     },
     description: {
-      en: "Unbroken narrative flow without intro hook or closing call to action.",
-      es: "Flujo narrativo corrido sin gancho de apertura ni cierre promocional.",
+      en: getTranslations('en').uiText.wizardStep4.unbrokenNarrativeFlowWithoutIntroHookOr,
+      es: getTranslations('es').uiText.wizardStep4.unbrokenNarrativeFlowWithoutIntroHookOr,
     },
   },
   {
     id: "custom",
-    badge: { en: "Plan+", es: "Plan+" },
-    label: { en: "Custom Hook / Outro CTA", es: "Gancho / Outro CTA Custom" },
+    badge: { en: getTranslations('en').uiText.wizardStep4.plan, es: getTranslations('es').uiText.wizardStep4.plan },
+    label: { en: getTranslations('en').uiText.wizardStep4.customHookOutroCta, es: getTranslations('es').uiText.wizardStep4.customHookOutroCta },
     description: {
-      en: "Specify your own opening hook and closing call to action within your plan character limit.",
-      es: "Define tu propia apertura y llamado a la acción final según el límite de tu plan.",
+      en: getTranslations('en').uiText.wizardStep4.specifyYourOwnOpeningHookAndClosing,
+      es: getTranslations('es').uiText.wizardStep4.specifyYourOwnOpeningHookAndClosing,
     },
   },
 ];
@@ -129,86 +131,71 @@ const MUSIC_ARCHETYPES: Array<{
 }> = [
   {
     suffix: "track_01",
-    enTitle: "Soft Horizon",
-    esTitle: "Horizonte Suave",
-    enMood: "Warm Ambient",
-    esMood: "Ambiental Cálido",
+    enTitle: getTranslations('en').uiText.wizardStep4.softHorizon,
+    esTitle: getTranslations('es').uiText.wizardStep4.softHorizon,
+    enMood: getTranslations('en').uiText.wizardStep4.warmAmbient,
+    esMood: getTranslations('es').uiText.wizardStep4.warmAmbient,
     bpm: 78,
     durationSec: 45,
   },
   {
     suffix: "track_02",
-    enTitle: "Steady Momentum",
-    esTitle: "Pulso Constante",
-    enMood: "Gentle Pulse",
-    esMood: "Pulso Suave",
+    enTitle: getTranslations('en').uiText.wizardStep4.steadyMomentum,
+    esTitle: getTranslations('es').uiText.wizardStep4.steadyMomentum,
+    enMood: getTranslations('en').uiText.wizardStep4.gentlePulse,
+    esMood: getTranslations('es').uiText.wizardStep4.gentlePulse,
     bpm: 96,
     durationSec: 40,
   },
   {
     suffix: "track_03",
-    enTitle: "Clear Ascent",
-    esTitle: "Impulso Claro",
-    enMood: "Uplifting & Clean",
-    esMood: "Inspirador y Limpio",
+    enTitle: getTranslations('en').uiText.wizardStep4.clearAscent,
+    esTitle: getTranslations('es').uiText.wizardStep4.clearAscent,
+    enMood: getTranslations('en').uiText.wizardStep4.upliftingClean,
+    esMood: getTranslations('es').uiText.wizardStep4.upliftingClean,
     bpm: 108,
     durationSec: 50,
   },
   {
     suffix: "track_04",
-    enTitle: "Quiet Focus",
-    esTitle: "Enfoque Sereno",
-    enMood: "Minimalist Underscore",
-    esMood: "Fondo Minimalista",
+    enTitle: getTranslations('en').uiText.wizardStep4.quietFocus,
+    esTitle: getTranslations('es').uiText.wizardStep4.quietFocus,
+    enMood: getTranslations('en').uiText.wizardStep4.minimalistUnderscore,
+    esMood: getTranslations('es').uiText.wizardStep4.minimalistUnderscore,
     bpm: 84,
     durationSec: 42,
   },
   {
     suffix: "track_05",
-    enTitle: "Forward Motion",
-    esTitle: "Avance Dinámico",
-    enMood: "Modern Rhythmic",
-    esMood: "Rítmico Moderno",
+    enTitle: getTranslations('en').uiText.wizardStep4.forwardMotion,
+    esTitle: getTranslations('es').uiText.wizardStep4.forwardMotion,
+    enMood: getTranslations('en').uiText.wizardStep4.modernRhythmic,
+    esMood: getTranslations('es').uiText.wizardStep4.modernRhythmic,
     bpm: 116,
     durationSec: 38,
   },
   {
     suffix: "track_06",
-    enTitle: "Deep Echoes",
-    esTitle: "Ecos Profundos",
-    enMood: "Cinematic & Atmospheric",
-    esMood: "Atmosférico",
+    enTitle: getTranslations('en').uiText.wizardStep4.deepEchoes,
+    esTitle: getTranslations('es').uiText.wizardStep4.deepEchoes,
+    enMood: getTranslations('en').uiText.wizardStep4.cinematicAtmospheric,
+    esMood: getTranslations('es').uiText.wizardStep4.cinematicAtmospheric,
     bpm: 72,
     durationSec: 48,
   },
 ];
 
-function formatPresetLabel(presetId: string): string {
-  const normalized = (presetId || "default")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "_");
-  return (
-    normalized
-      .split(/[_-]+/)
-      .filter(Boolean)
-      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-      .join(" ") || "Default"
-  );
-}
-
-function getFallbackTracksForPreset(presetId: string): PresetMusicTrack[] {
+function getFallbackTracksForPreset(presetId: string, labels: { en: string; es: string }): PresetMusicTrack[] {
   const normalizedPreset = (presetId || "default")
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, "_");
-  const formattedPresetLabel = formatPresetLabel(normalizedPreset);
 
   return MUSIC_ARCHETYPES.map((arch, idx) => ({
     key: `${normalizedPreset}_${String(idx + 1).padStart(2, "0")}`,
     title: {
-      en: `${formattedPresetLabel} · ${arch.enTitle}`,
-      es: `${formattedPresetLabel} · ${arch.esTitle}`,
+      en: `${labels.en} · ${arch.enTitle}`,
+      es: `${labels.es} · ${arch.esTitle}`,
     },
     mood: {
       en: `${arch.enMood} #${idx + 1}`,
@@ -251,6 +238,7 @@ function WizardStep4({
   customNarrationHook,
   customOutroCta,
   presetId,
+  presetLabels,
   selectedMusicKey = "auto_mix",
   musicOptions,
   planTier,
@@ -264,7 +252,7 @@ function WizardStep4({
   onCustomOutroCtaChange,
   onMusicChange,
 }: WizardStep4Props) {
-  const { language } = useTranslation();
+  const {  language, t } = useTranslation();
   const isSpanish = language === "es";
   const lang: "es" | "en" = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
@@ -339,12 +327,9 @@ function WizardStep4({
       catalogTracks.length > 0
         ? catalogTracks.map((opt, idx) => {
             const arch = MUSIC_ARCHETYPES[idx % MUSIC_ARCHETYPES.length];
-            const moodText =
-              Array.isArray(opt.moods) && opt.moods.length > 0
-                ? opt.moods.slice(0, 2).join(" · ")
-                : isSpanish
-                ? arch.esMood
-                : arch.enMood;
+            const moods = (opt.moods || []).slice(0, 2);
+            const moodLabel = (locale: "en" | "es") =>
+              moods.map((key) => getCatalogText(locale, "musicMoods", key, key)).join(" · ");
 
             return {
               key: opt.key || opt.id,
@@ -353,8 +338,8 @@ function WizardStep4({
                 es: opt.label || opt.key,
               },
               mood: opt.mood || {
-                en: moodText,
-                es: moodText,
+                en: moodLabel("en") || arch.enMood,
+                es: moodLabel("es") || arch.esMood,
               },
               bpm: opt.bpm ?? arch.bpm,
               durationSec: opt.durationSec ?? arch.durationSec,
@@ -369,22 +354,22 @@ function WizardStep4({
               previewUrl: opt.previewUrl ?? null,
             };
           })
-        : getFallbackTracksForPreset(presetId);
+        : getFallbackTracksForPreset(presetId, presetLabels);
 
     return {
       autoMixOption: {
         key: autoFromCatalog?.key || autoFromCatalog?.id || "auto_mix",
-        label: autoFromCatalog?.label,
-        description: autoFromCatalog?.description,
+        label: t.uiText.musicControls.autoMix,
+        description: t.uiText.musicControls.autoMixDescription,
       },
       presetTracks: mappedTracks,
       noMusicOption: {
         key: noneFromCatalog?.key || noneFromCatalog?.id || "none",
-        label: noneFromCatalog?.label,
-        description: noneFromCatalog?.description,
+        label: t.uiText.musicControls.noMusic,
+        description: t.uiText.musicControls.noMusicDescription,
       },
     };
-  }, [isSpanish, musicOptions, presetId]);
+  }, [musicOptions, presetId, presetLabels, t]);
 
   const normalizedSelectedMusicKey =
     selectedMusicKey === "auto_preset" ? "auto_mix" : selectedMusicKey;
@@ -460,7 +445,7 @@ function WizardStep4({
             const sampleText =
               customSnippet.length >= 12
                 ? customSnippet
-                : SAMPLE_VOICE_TEXT[lang];
+                : SAMPLE_VOICE_TEXT[voiceItem.language];
 
             const response = await fetch(
               `${API_BASE_URL}${VOICE_PREVIEW_ENDPOINT}`,
@@ -508,9 +493,7 @@ function WizardStep4({
               () => {
                 setPreviewingVoiceId(null);
                 setAudioNotice(
-                  isSpanish
-                    ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
-                    : `Sample for ${voiceItem.voiceName} is not available yet.`
+                  t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
                 );
               }
             );
@@ -518,9 +501,7 @@ function WizardStep4({
             stopCurrentAudio();
             setPreviewingVoiceId(null);
             setAudioNotice(
-              isSpanish
-                ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
-                : `Sample for ${voiceItem.voiceName} is not available yet.`
+              t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
             );
           }
         }
@@ -529,9 +510,7 @@ function WizardStep4({
       stopCurrentAudio();
       setPreviewingVoiceId(null);
       setAudioNotice(
-        isSpanish
-          ? `Muestra de ${voiceItem.voiceName} no disponible aún.`
-          : `Sample for ${voiceItem.voiceName} is not available yet.`
+        t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
       );
     }
   };
@@ -555,9 +534,7 @@ function WizardStep4({
     if (!track.previewUrl || track.hasAudio === false) {
       setPreviewingMusicKey(null);
       setAudioNotice(
-        isSpanish
-          ? `Vista previa de "${track.title.es}" aún no disponible en este preset.`
-          : `Preview for "${track.title.en}" is not available for this preset yet.`
+        t.uiText.wizardStep4.previewForIsNotAvailableForThis.replace('{0}', () => String(track.title[language]))
       );
       return;
     }
@@ -571,9 +548,7 @@ function WizardStep4({
         () => {
           setPreviewingMusicKey(null);
           setAudioNotice(
-            isSpanish
-              ? `Pista "${track.title.es}" lista para usar en el render.`
-              : `Track "${track.title.en}" ready for render.`
+            t.uiText.wizardStep4.trackReadyForRender.replace('{0}', () => String(track.title[language]))
           );
         }
       );
@@ -581,9 +556,7 @@ function WizardStep4({
       stopCurrentAudio();
       setPreviewingMusicKey(null);
       setAudioNotice(
-        isSpanish
-          ? `Pista "${track.title.es}" lista para usar en el render.`
-          : `Track "${track.title.en}" ready for render.`
+        t.uiText.wizardStep4.trackReadyForRender.replace('{0}', () => String(track.title[language]))
       );
     }
   };
@@ -592,22 +565,16 @@ function WizardStep4({
     <div className={styles.stepStack}>
       <div>
         <h2 className={styles.stepTitle}>
-          {isSpanish
-            ? "4. Voz, Música y Estructura de Narración"
-            : "4. Narration Voice, Music & Structure"}
+          {t.uiText.wizardStep4.text4NarrationVoiceMusicStructure}
           <InfoPopover
-            title={isSpanish ? "Audio y Estructura" : "Audio & Structure"}
+            title={t.uiText.wizardStep4.audioStructure}
             text={
-              isSpanish
-                ? "Escucha una muestra de voz, elige música ambiental para el preset y define cómo abre y cierra la narración."
-                : "Preview a narration voice, pick preset background music, and shape how the narration opens and closes."
+              t.uiText.wizardStep4.previewANarrationVoicePickPresetBackground
             }
           />
         </h2>
         <p className={styles.stepSubtitle}>
-          {isSpanish
-            ? "Elige la voz, la música de fondo para tu preset y la estructura narrativa."
-            : "Choose narration voice, preset background music, and narrative structure."}
+          {t.uiText.wizardStep4.chooseNarrationVoicePresetBackgroundMusicAnd}
         </p>
       </div>
 
@@ -621,13 +588,11 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "1. Voz de narración" : "1. Narration voice"}
+            {t.uiText.wizardStep4.text1NarrationVoice}
             <InfoPopover
-              title={isSpanish ? "Voz de narración" : "Narration voice"}
+              title={t.uiText.wizardStep4.narrationVoice}
               text={
-                isSpanish
-                  ? "Selecciona el locutor y usa Escuchar para probar un fragmento antes de generar."
-                  : "Pick your narrator and use Listen to sample a short clip before generating."
+                t.uiText.wizardStep4.pickYourNarratorAndUseListenTo
               }
             />
           </h3>
@@ -645,13 +610,9 @@ function WizardStep4({
             const isSelected = voice === item.id;
             const isPlaying = previewingVoiceId === item.id;
             const catalogTag = item.trending
-              ? isSpanish
-                ? "Tendencia"
-                : "Trending"
+              ? t.uiText.wizardStep4.trending
               : item.isNew
-              ? isSpanish
-                ? "Nuevo"
-                : "New"
+              ? t.uiText.wizardStep4.new
               : null;
 
             return (
@@ -686,19 +647,15 @@ function WizardStep4({
                       {item.voiceName}
                     </span>
                     <span className={styles.voiceProfile}>
-                      {item.id} · {item.profile}
+                      {getCatalogText(language, "voiceProfiles", item.profile, t.uiText.musicControls.voiceProfile)}
                     </span>
                   </div>
                   <span className={styles.tierBadge}>
                     {catalogTag ||
                       `${item.language.toUpperCase()} · ${
                         item.tier === "pro"
-                          ? isSpanish
-                            ? "Plan+"
-                            : "Plan+"
-                          : isSpanish
-                          ? "Gratis"
-                          : "Free"
+                          ? t.uiText.wizardStep4.plan
+                          : t.uiText.wizardStep4.free
                       }`}
                   </span>
                 </div>
@@ -706,16 +663,10 @@ function WizardStep4({
                 <div className={styles.voiceFooterRow}>
                   <span className={styles.voiceStatusText}>
                     {isPlaying
-                      ? isSpanish
-                        ? "Escuchando muestra..."
-                        : "Playing sample..."
+                      ? t.uiText.wizardStep4.playingSample
                       : isSelected
-                      ? isSpanish
-                        ? "Seleccionada"
-                        : "Selected"
-                      : isSpanish
-                      ? "Toca para elegir"
-                      : "Tap to select"}
+                      ? t.uiText.wizardStep4.selected
+                      : t.uiText.wizardStep4.tapToSelect}
                   </span>
 
                   <button
@@ -727,12 +678,8 @@ function WizardStep4({
                     }`}
                   >
                     {isPlaying
-                      ? isSpanish
-                        ? "■ Detener"
-                        : "■ Stop"
-                      : isSpanish
-                      ? "▶ Escuchar"
-                      : "▶ Listen"}
+                      ? t.uiText.wizardStep4.stop
+                      : t.uiText.wizardStep4.listen}
                   </button>
                 </div>
               </div>
@@ -751,19 +698,15 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish
-              ? "2. Música de fondo (6 pistas por preset)"
-              : "2. Background music (6 tracks per preset)"}
+            {t.uiText.wizardStep4.text2BackgroundMusic6TracksPerPreset}
             <InfoPopover
-              title={isSpanish ? "Música de fondo" : "Background music"}
+              title={t.uiText.wizardStep4.backgroundMusic}
               text={
-                isSpanish
-                  ? "Elige la mezcla automática guiada por el guion y el preset, una de las 6 pistas o sin música."
-                  : "Pick the preset auto mix guided by the script and preset, one of 6 tracks, or no music."
+                t.uiText.wizardStep4.pickThePresetAutoMixGuidedBy
               }
             />
           </h3>
-          <span className={styles.presetTag}>{presetId || "default"}</span>
+          <span className={styles.presetTag}>{presetLabels[lang]}</span>
         </div>
 
         <div className={styles.musicGrid}>
@@ -779,19 +722,13 @@ function WizardStep4({
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
                 {autoMixOption.label ||
-                  (isSpanish ? "Preset auto mix" : "Preset auto mix")}
+                  (t.uiText.wizardStep4.presetAutoMix)}
               </span>
-              <span className={styles.cardBadge}>AUTO</span>
+              <span className={styles.cardBadge}>{t.uiText.wizardStep4.auto}</span>
             </div>
             <p className={styles.cardDesc}>
               {autoMixOption.description ||
-                (isSpanish
-                  ? `Elige dinámicamente según la recomendación del guion y el preset ${
-                      presetId || "default"
-                    }.`
-                  : `Dynamically picks based on script recommendation and ${
-                      presetId || "default"
-                    } preset.`)}
+                (t.uiText.wizardStep4.dynamicallyPicksBasedOnScriptRecommendationAnd.replace('{0}', () => presetLabels[lang]))}
             </p>
           </button>
 
@@ -831,12 +768,8 @@ function WizardStep4({
                 <div className={styles.musicCardFooter}>
                   <span className={styles.musicStateLabel}>
                     {isSelected
-                      ? isSpanish
-                        ? "Activa"
-                        : "Selected"
-                      : isSpanish
-                      ? "Pista"
-                      : "Track"}
+                      ? t.uiText.wizardStep4.selected2
+                      : t.uiText.wizardStep4.track}
                   </span>
                   <button
                     type="button"
@@ -847,12 +780,8 @@ function WizardStep4({
                     }`}
                   >
                     {isPlaying
-                      ? isSpanish
-                        ? "■ Detener"
-                        : "■ Stop"
-                      : isSpanish
-                      ? "▶ Escuchar"
-                      : "▶ Listen"}
+                      ? t.uiText.wizardStep4.stop
+                      : t.uiText.wizardStep4.listen}
                   </button>
                 </div>
               </div>
@@ -870,15 +799,13 @@ function WizardStep4({
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
-                {noMusicOption.label || (isSpanish ? "Sin música" : "No music")}
+                {noMusicOption.label || (t.uiText.wizardStep4.noMusic)}
               </span>
-              <span className={styles.cardBadge}>MUTE</span>
+              <span className={styles.cardBadge}>{t.uiText.wizardStep4.mute}</span>
             </div>
             <p className={styles.cardDesc}>
               {noMusicOption.description ||
-                (isSpanish
-                  ? "Generar video sin música de fondo."
-                  : "Generate video without background music.")}
+                (t.uiText.wizardStep4.generateVideoWithoutBackgroundMusic)}
             </p>
           </button>
         </div>
@@ -904,17 +831,13 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish
-              ? "3. Estructura de narración"
-              : "3. Narration structure"}
+            {t.uiText.wizardStep4.text3NarrationStructure}
             <InfoPopover
               title={
-                isSpanish ? "Estructura de narración" : "Narration structure"
+                t.uiText.wizardStep4.narrationStructure
               }
               text={
-                isSpanish
-                  ? "Controla si el guion incluye gancho inicial y cierre, flujo continuo o frases personalizadas."
-                  : "Controls whether narration uses an intro hook and outro CTA, continuous flow, or custom lines."
+                t.uiText.wizardStep4.controlsWhetherNarrationUsesAnIntroHook
               }
             />
           </h3>
@@ -959,9 +882,7 @@ function WizardStep4({
           <div className={styles.customHookBox}>
             <div className={styles.customHookMeta}>
               <span>
-                {isSpanish
-                  ? "Apertura o instrucción personalizada (Intro Hook):"
-                  : "Custom opening hook or note (Intro Hook):"}
+                {t.uiText.wizardStep4.customOpeningHookOrNoteIntroHook}
               </span>
               <span className={styles.hookCounter}>
                 {customNarrationHook.length} / {policy.maxCustomHookLength}
@@ -973,9 +894,7 @@ function WizardStep4({
               value={customNarrationHook}
               onChange={(e) => onCustomNarrationHookChange(e.target.value)}
               placeholder={
-                isSpanish
-                  ? "Ej. Empieza con una pregunta intrigante sobre el espacio..."
-                  : "E.g. Start with an intriguing question about space..."
+                t.uiText.wizardStep4.eGStartWithAnIntriguingQuestion
               }
               className={`${styles.customHookInput} ${
                 errorField === "narrationStructure" ? styles.inputInvalid : ""
@@ -984,9 +903,7 @@ function WizardStep4({
 
             <div className={styles.customHookMeta}>
               <span>
-                {isSpanish
-                  ? "Cierre o llamado a la acción personalizado (Outro CTA):"
-                  : "Custom closing call to action (Outro CTA):"}
+                {t.uiText.wizardStep4.customClosingCallToActionOutroCta}
               </span>
               <span className={styles.hookCounter}>
                 {customOutroCta.length} / {policy.maxCustomHookLength}
@@ -998,9 +915,7 @@ function WizardStep4({
               value={customOutroCta}
               onChange={(e) => onCustomOutroCtaChange(e.target.value)}
               placeholder={
-                isSpanish
-                  ? "Ej. Guarda este video o visita nuestro enlace..."
-                  : "E.g. Save this video or visit our link..."
+                t.uiText.wizardStep4.eGSaveThisVideoOrVisit
               }
               className={`${styles.customHookInput} ${
                 errorField === "narrationStructure" ? styles.inputInvalid : ""

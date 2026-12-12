@@ -45,6 +45,16 @@ const VideoSchema = new mongoose.Schema(
       sparse: true,
       unique: true,
     },
+    creditReservation: {
+      type: new mongoose.Schema({
+        fingerprint: { type: String, required: true },
+        plan: { type: String, required: true },
+        amount: { type: Number, required: true, min: 0 },
+        reservedAt: { type: Date, required: true },
+        settledAt: Date
+      }, { _id: false }),
+      default: undefined
+    },
     status: {
       type: String,
       default: 'saved',
