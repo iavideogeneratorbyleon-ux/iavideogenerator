@@ -48,7 +48,7 @@ const MUSIC_DEFAULTS = {
   defaultPresetKey: SAFE_GLOBAL_MUSIC.defaultPreset || 'default',
   minVolume: SAFE_GLOBAL_MUSIC.minVolume ?? 0.05,
   maxVolume: SAFE_GLOBAL_MUSIC.maxVolume ?? 0.6,
-  defaultVolume: SAFE_GLOBAL_MUSIC.defaultVolume ?? 0.18,
+  defaultVolume: SAFE_GLOBAL_MUSIC.baseVolume,
   defaultFadeInSeconds:
     SAFE_GLOBAL_MUSIC.defaultFadeInSeconds ??
     SAFE_GLOBAL_AUDIO_MIX.fadeInSeconds ??

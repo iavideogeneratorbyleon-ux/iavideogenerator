@@ -54,9 +54,8 @@ router.post('/video-generator', async (req, res) => {
           renderDurationSeconds: renderSeconds
         },
         {
-          userId: rawPayload.userId || rawPayload.meta?.userId || null,
-          userPlan:
-            resolvedParams?.meta?.userPlan || rawPayload.userPlan || 'free_trial',
+          userId: req.identity.id,
+          userPlan: req.identity.plan,
           product: payload.meta.product
         }
       );

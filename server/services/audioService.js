@@ -16,6 +16,7 @@ const {
   VOICE_DEFAULTS: GLOBAL_VOICE_DEFAULTS,
   SUBTITLE_DEFAULTS: GLOBAL_SUBTITLE_DEFAULTS,
   NARRATION_DEFAULTS,
+  SCENE_AUDIO_RETRY,
   AI_MODELS,
   resolveAiModelId,
   resolveVoiceModelId,
@@ -1410,8 +1411,8 @@ async function generateAllScenesAudio(rawPayload) {
 
   async function generateSceneAudioWithRetry(
     scenePayload,
-    maxRetries = 3,
-    timeoutMs = 30000
+    maxRetries = SCENE_AUDIO_RETRY.attempts,
+    timeoutMs = SCENE_AUDIO_RETRY.timeoutMs
   ) {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       const controller = new AbortController();
@@ -1437,7 +1438,7 @@ async function generateAllScenesAudio(rawPayload) {
           );
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => setTimeout(resolve, SCENE_AUDIO_RETRY.delayMs));
       }
     }
   }

@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { type AspectRatio, type PresetKey } from '../config/presets';
 import { type VisualStyleKey } from '../config/visualStyles';
+import { PLAN_POLICIES } from '../config/plans';
 import { usePlan } from './PlanContext';
 import { useLanguage } from './LanguageContext';
 import {
@@ -60,7 +61,7 @@ const DEFAULT_DRAFT: StudioLiteDraft = {
   aspectRatio: '9:16',
   voiceId: 'en_voice_1',
   rawContent: '',
-  targetDurationSeconds: 28,
+  targetDurationSeconds: PLAN_POLICIES.free_trial.defaultDurationSeconds,
   subtitlesEnabled: true
 };
 

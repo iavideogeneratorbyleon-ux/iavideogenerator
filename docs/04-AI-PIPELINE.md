@@ -14,7 +14,7 @@ The Cempai.ai pipeline transforms user inputs (ideas or custom scripts) into a f
   1. The backend builds a specialized prompt instructing the LLM to act as an expert viral video director.
   2. The LLM parses the user's idea and divides it into timed scenes (4-5 scenes for `free_trial`, 8-10 scenes for paid tiers).
   3. **Strict Language Separation Rule:** `title` and `voiceoverText` are generated in the user's target language (`en` or `es`), while `visualPrompt` is **always** generated in English to maximize image/video diffusion model fidelity.
-  4. **Duration Enforcement:** The backend validates that cumulative scene durations do not exceed `maxDurationSeconds` (`30s` for `free_trial`, `70s` for paid tiers).
+  4. **Duration Enforcement:** The backend validates that cumulative scene durations do not exceed `maxDurationSeconds` (`30s` for `free_trial`, `90s` for paid tiers).
 
 ### 🎙️ Stage 2: Voice Synthesis & TTS (`elevenlabs.service.js`)
 * **Provider:** ElevenLabs API.

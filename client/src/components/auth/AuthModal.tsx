@@ -1,9 +1,12 @@
+import { getAuthError } from '../../i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { useGoogleLogin } from '@react-oauth/google';
 import { useAuth, type AuthUser } from '../../context/AuthContext';
 import { useTranslation } from '../../hooks/useTranslations';
 import { type PlanTier } from '../wizard/wizardStorage';
 import styles from './AuthModal.module.css';
+
+class AuthRequestError extends Error {}
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -23,8 +26,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   selectedPlan,
   onLoginSuccess,
 }) => {
-  const { language } = useTranslation();
-  const isEn = language === 'en';
+  const {  language, t } = useTranslation();
 
   const [isRegistering, setIsRegistering] = useState(mode === 'signup');
   const [step, setStep] = useState<'credentials' | 'verify'>('credentials');
@@ -83,10 +85,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         String(userObj.name || '').trim() ||
         (typeof userObj.email === 'string'
           ? userObj.email.split('@')[0]
-          : isEn
-          ? 'User'
-          : 'Usuario'),
+          : t.uiText.authModal.user),
       email: String(userObj.email || email),
+      plan: resolvedPlan,
+      credits: typeof userObj.credits === 'number' ? userObj.credits : undefined,
       avatarUrl:
         typeof userObj.avatarUrl === 'string'
           ? userObj.avatarUrl
@@ -109,6 +111,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       try {
         const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             token: tokenResponse.access_token,
@@ -130,17 +133,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           );
         } else {
           setError(
-            data.message ||
-              (isEn
-                ? 'Error authenticating with Google'
-                : 'Error al autenticar con Google')
+            getAuthError(language, data.code) ||
+              (t.uiText.authModal.errorAuthenticatingWithGoogle)
           );
         }
       } catch {
         setError(
-          isEn
-            ? 'Server connection error'
-            : 'Error de conexión con el servidor backend'
+          t.uiText.authModal.serverConnectionError
         );
       } finally {
         setLoading(false);
@@ -148,9 +147,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     },
     onError: () => {
       setError(
-        isEn
-          ? 'Google authentication was cancelled or failed'
-          : 'La autenticación con Google fue cancelada o falló'
+        t.uiText.authModal.googleAuthenticationWasCancelledOrFailed
       );
     },
   });
@@ -163,16 +160,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     if (isRegistering && password !== confirmPassword) {
       setError(
-        isEn ? 'Passwords do not match' : 'Las contraseñas no coinciden'
+        t.uiText.authModal.passwordsDoNotMatch
       );
       return;
     }
 
     if (password.length < 6) {
       setError(
-        isEn
-          ? 'Password must be at least 6 characters'
-          : 'La contraseña debe tener al menos 6 caracteres'
+        t.uiText.authModal.passwordMustBeAtLeast6Characters
       );
       return;
     }
@@ -183,6 +178,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (isRegistering) {
         const res = await fetch(`${API_BASE_URL}/api/auth/send-verification`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password, plan: targetPlan }),
         });
@@ -190,11 +186,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const data = await res.json();
 
         if (!res.ok) {
-          throw new Error(
-            data.message ||
-              (isEn
-                ? 'Could not send verification code'
-                : 'No se pudo enviar el código de verificación')
+          throw new AuthRequestError(
+            getAuthError(language, data.code) ||
+              (t.uiText.authModal.couldNotSendVerificationCode)
           );
         }
 
@@ -211,6 +205,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password }),
         });
@@ -218,9 +213,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const data = await res.json();
 
         if (!res.ok) {
-          throw new Error(
-            data.message ||
-              (isEn ? 'Invalid credentials' : 'Credenciales inválidas')
+          throw new AuthRequestError(
+            getAuthError(language, data.code) ||
+              (t.uiText.authModal.invalidCredentials)
           );
         }
 
@@ -236,11 +231,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }
     } catch (err: unknown) {
       const message =
-        err instanceof Error
+        err instanceof AuthRequestError
           ? err.message
-          : isEn
-          ? 'Error processing request'
-          : 'Error al procesar la solicitud';
+          : t.uiText.authModal.errorProcessingRequest;
       setError(message);
     } finally {
       setLoading(false);
@@ -296,16 +289,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (code.length < 6) {
       setVerifyStatus('error');
       setError(
-        isEn
-          ? 'Please enter the 6-digit code'
-          : 'Ingresa el código completo de 6 dígitos'
+        t.uiText.authModal.pleaseEnterThe6DigitCode
       );
       return;
     }
 
     if (!name.trim()) {
       setVerifyStatus('error');
-      setError(isEn ? 'Please enter your name' : 'Por favor ingresa tu nombre');
+      setError(t.uiText.authModal.pleaseEnterYourName);
       return;
     }
 
@@ -317,6 +308,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         `${API_BASE_URL}/api/auth/verify-and-register`,
         {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email,
@@ -330,9 +322,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(
-          data.message ||
-            (isEn ? 'Invalid or expired code' : 'Código inválido o expirado')
+        throw new AuthRequestError(
+          getAuthError(language, data.code) ||
+            (t.uiText.authModal.invalidOrExpiredCode)
         );
       }
 
@@ -352,11 +344,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       }, 1200);
     } catch (err: unknown) {
       const message =
-        err instanceof Error
+        err instanceof AuthRequestError
           ? err.message
-          : isEn
-          ? 'Verification failed'
-          : 'Error al verificar la cuenta';
+          : t.uiText.authModal.verificationFailed;
       setVerifyStatus('error');
       setError(message);
       setLoading(false);
@@ -371,22 +361,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/send-verification`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password, plan: targetPlan }),
       });
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.message);
+        throw new AuthRequestError(getAuthError(language, data.code) ?? t.uiText.authModal.couldNotSendVerificationCode);
       }
       setResendCooldown(60);
       setOtp(['', '', '', '', '', '']);
     } catch (err: unknown) {
       const message =
-        err instanceof Error
+        err instanceof AuthRequestError
           ? err.message
-          : isEn
-          ? 'Error resending code'
-          : 'Error al reenviar el código';
+          : t.uiText.authModal.errorResendingCode;
       setError(message);
     } finally {
       setLoading(false);
@@ -400,12 +389,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       aria-modal="true"
       aria-label={
         isRegistering
-          ? isEn
-            ? 'Create account'
-            : 'Crear cuenta'
-          : isEn
-          ? 'Sign in'
-          : 'Iniciar sesión'
+          ? t.uiText.authModal.createAccount
+          : t.uiText.authModal.signIn
       }
     >
       <div className={styles.card}>
@@ -413,7 +398,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           type="button"
           onClick={onClose}
           className={styles.closeBtn}
-          aria-label={isEn ? 'Close modal' : 'Cerrar modal'}
+          aria-label={t.uiText.authModal.closeModal}
         >
           ✕
         </button>
@@ -430,34 +415,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               }}
               className={styles.backLink}
             >
-              ← {isEn ? 'Change email' : 'Cambiar correo'}
+              ← {t.uiText.authModal.changeEmail}
             </button>
 
-            <span className={styles.kicker}>CEMPA.AI · ACCOUNT VERIFICATION</span>
+            <span className={styles.kicker}>{t.uiText.authModal.cempaAiAccountVerification}</span>
             <h2 className={styles.title}>
-              {isEn ? 'Verify your email' : 'Verifica tu correo'}
+              {t.uiText.authModal.verifyYourEmail}
             </h2>
             <p className={styles.subtitle}>
-              {isEn
-                ? 'We sent a 6-digit code to '
-                : 'Enviamos un código de 6 dígitos a '}
+              {t.uiText.authModal.weSentA6DigitCodeTo}
               <strong>{email}</strong>
             </p>
 
             {verifyStatus === 'verifying' && (
               <div className={styles.alertInfo}>
-                {isEn
-                  ? 'Verifying your email code...'
-                  : 'Verificando tu código de correo...'}
+                {t.uiText.authModal.verifyingYourEmailCode}
               </div>
             )}
 
             {verifyStatus === 'success' && (
               <div className={styles.alertSuccess}>
                 ✓{' '}
-                {isEn
-                  ? 'Email verified! Setting up your account...'
-                  : '¡Correo verificado! Preparando tu cuenta...'}
+                {t.uiText.authModal.emailVerifiedSettingUpYourAccount}
               </div>
             )}
 
@@ -466,7 +445,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <form onSubmit={handleVerifySubmit} className={styles.formStack}>
               <div>
                 <label className={styles.fieldLabel}>
-                  {isEn ? 'Your Name' : 'Tu Nombre'}
+                  {t.uiText.authModal.yourName}
                 </label>
                 <input
                   type="text"
@@ -475,7 +454,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={
-                    isEn ? 'How should we call you?' : '¿Cómo te llamas?'
+                    t.uiText.authModal.howShouldWeCallYou
                   }
                   className={styles.inputControl}
                 />
@@ -483,7 +462,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <div>
                 <label className={styles.fieldLabel}>
-                  {isEn ? 'Verification Code' : 'Código de Verificación'}
+                  {t.uiText.authModal.verificationCode}
                 </label>
                 <div className={styles.otpRow} onPaste={handleOtpPaste}>
                   {otp.map((digit, index) => (
@@ -513,25 +492,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 }`}
               >
                 {verifyStatus === 'success'
-                  ? isEn
-                    ? 'Verified ✓'
-                    : 'Verificado ✓'
+                  ? t.uiText.authModal.verified
                   : loading
-                  ? isEn
-                    ? 'Verifying...'
-                    : 'Verificando...'
-                  : isEn
-                  ? 'Verify & Continue'
-                  : 'Verificar y Continuar'}
+                  ? t.uiText.authModal.verifying
+                  : t.uiText.authModal.verifyContinue}
               </button>
             </form>
 
             <div className={styles.footerSwitch}>
               {resendCooldown > 0 ? (
                 <span>
-                  {isEn
-                    ? `Resend code in ${resendCooldown}s`
-                    : `Reenviar código en ${resendCooldown}s`}
+                  {t.uiText.authModal.resendCodeInS.replace('{0}', () => String(resendCooldown))}
                 </span>
               ) : (
                 <button
@@ -540,33 +511,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   disabled={loading || verifyStatus === 'success'}
                   className={styles.inlineAction}
                 >
-                  {isEn
-                    ? "Didn't receive it? Resend code"
-                    : '¿No lo recibiste? Reenviar código'}
+                  {t.uiText.authModal.didnTReceiveItResendCode}
                 </button>
               )}
             </div>
           </div>
         ) : (
           <>
-            <span className={styles.kicker}>CEMPA.AI · ACCOUNT</span>
+            <span className={styles.kicker}>{t.uiText.authModal.cempaAiAccount}</span>
             <h2 className={styles.title}>
               {isRegistering
-                ? isEn
-                  ? 'Create your Cempa.ai account'
-                  : 'Crea tu cuenta en Cempa.ai'
-                : isEn
-                ? 'Sign In'
-                : 'Iniciar Sesión'}
+                ? t.uiText.authModal.createYourCempaAiAccount
+                : t.uiText.authModal.signIn2}
             </h2>
             <p className={styles.subtitle}>
               {isRegistering
-                ? isEn
-                  ? `Selected plan: ${targetPlan}. Complete sign up to continue.`
-                  : `Plan elegido: ${targetPlan}. Completa tu registro para continuar.`
-                : isEn
-                ? 'Enter your credentials to access your projects'
-                : 'Ingresa tus credenciales para acceder a tus proyectos'}
+                ? t.uiText.authModal.selectedPlanCompleteSignUpToContinue.replace('{0}', () => t.plans[targetPlan])
+                : t.uiText.authModal.enterYourCredentialsToAccessYourProjects}
             </p>
 
             <button
@@ -593,13 +554,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2.2-6.4-5.2L1.9 16C3.7 19.7 7.5 23 12 23z"
                 />
               </svg>
-              {isEn ? 'Continue with Google' : 'Continuar con Google'}
+              {t.uiText.authModal.continueWithGoogle}
             </button>
 
             <div className={styles.divider}>
               <div className={styles.dividerLine} />
               <span className={styles.dividerText}>
-                {isEn ? 'or with email' : 'o con tu correo'}
+                {t.uiText.authModal.orWithEmail}
               </span>
             </div>
 
@@ -608,7 +569,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <form onSubmit={handleCredentialsSubmit} className={styles.formStack}>
               <div>
                 <label className={styles.fieldLabel}>
-                  {isEn ? 'Email Address' : 'Correo electrónico'}
+                  {t.uiText.authModal.emailAddress}
                 </label>
                 <input
                   type="email"
@@ -616,14 +577,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu@correo.com"
+                  placeholder={t.uiText.authModal.youExampleCom}
                   className={styles.inputControl}
                 />
               </div>
 
               <div>
                 <label className={styles.fieldLabel}>
-                  {isEn ? 'Password' : 'Contraseña'}
+                  {t.uiText.authModal.password}
                 </label>
                 <input
                   type="password"
@@ -641,7 +602,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {isRegistering && (
                 <div>
                   <label className={styles.fieldLabel}>
-                    {isEn ? 'Confirm Password' : 'Confirmar Contraseña'}
+                    {t.uiText.authModal.confirmPassword}
                   </label>
                   <input
                     type="password"
@@ -661,23 +622,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className={styles.submitBtn}
               >
                 {loading
-                  ? isEn
-                    ? 'Processing...'
-                    : 'Procesando...'
+                  ? t.uiText.authModal.processing
                   : isRegistering
-                  ? isEn
-                    ? 'Continue'
-                    : 'Continuar'
-                  : isEn
-                  ? 'Sign In'
-                  : 'Iniciar Sesión'}
+                  ? t.uiText.authModal.continue
+                  : t.uiText.authModal.signIn2}
               </button>
             </form>
 
             <div className={styles.footerSwitch}>
               {isRegistering ? (
                 <p>
-                  {isEn ? 'Already have an account? ' : '¿Ya tienes cuenta? '}
+                  {t.uiText.authModal.alreadyHaveAnAccount}
                   <button
                     type="button"
                     onClick={() => {
@@ -686,12 +641,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     }}
                     className={styles.inlineAction}
                   >
-                    {isEn ? 'Sign in here' : 'Inicia sesión aquí'}
+                    {t.uiText.authModal.signInHere}
                   </button>
                 </p>
               ) : (
                 <p>
-                  {isEn ? "Don't have an account? " : '¿No tienes cuenta? '}
+                  {t.uiText.authModal.donTHaveAnAccount}
                   <button
                     type="button"
                     onClick={() => {
@@ -700,7 +655,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     }}
                     className={styles.inlineAction}
                   >
-                    {isEn ? 'Sign up free' : 'Regístrate gratis'}
+                    {t.uiText.authModal.signUpFree}
                   </button>
                 </p>
               )}

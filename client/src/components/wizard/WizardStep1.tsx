@@ -1,3 +1,4 @@
+import { getTranslations } from "../../i18n";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
@@ -24,6 +25,7 @@ interface WizardStep1Props {
   errorNonce?: number;
   onModeChange: (mode: WizardInputMode) => void;
   onPromptChange: (prompt: string) => void;
+  policyOverride?: ReturnType<typeof getPlanWizardPolicy>;
   onDurationChange: (duration: AllowedDurationSec) => void;
   onAspectRatioChange: (ratio: WizardAspectRatio) => void;
   onLockedScriptMode?: () => void;
@@ -36,28 +38,28 @@ const SAMPLE_IDEAS: Array<{
   promptEs: string;
 }> = [
   {
-    en: "Space & Black Holes",
-    es: "Espacio y Agujeros Negros",
+    en: getTranslations('en').uiText.wizardStep1.spaceBlackHoles,
+    es: getTranslations('es').uiText.wizardStep1.spaceBlackHoles,
     promptEn:
-      "Explain how event horizons and gravity bend light around a black hole in clear, engaging steps.",
+      getTranslations('en').uiText.wizardStep1.explainHowEventHorizonsAndGravityBend,
     promptEs:
-      "Explica de forma clara cómo el horizonte de sucesos y la gravedad desvían la luz cerca de un agujero negro.",
+      getTranslations('es').uiText.wizardStep1.explainHowEventHorizonsAndGravityBend,
   },
   {
-    en: "Smart Habits",
-    es: "Hábitos Inteligentes",
+    en: getTranslations('en').uiText.wizardStep1.smartHabits,
+    es: getTranslations('es').uiText.wizardStep1.smartHabits,
     promptEn:
-      "Share three practical daily habits that improve focus and energy without burnout.",
+      getTranslations('en').uiText.wizardStep1.shareThreePracticalDailyHabitsThatImprove,
     promptEs:
-      "Comparte tres hábitos diarios prácticos para mejorar el enfoque y la energía sin agotarte.",
+      getTranslations('es').uiText.wizardStep1.shareThreePracticalDailyHabitsThatImprove,
   },
   {
-    en: "History Snapshot",
-    es: "Crónica Histórica",
+    en: getTranslations('en').uiText.wizardStep1.historySnapshot,
+    es: getTranslations('es').uiText.wizardStep1.historySnapshot,
     promptEn:
-      "Tell the story of an overlooked invention that quietly transformed everyday life.",
+      getTranslations('en').uiText.wizardStep1.tellTheStoryOfAnOverlookedInvention,
     promptEs:
-      "Cuenta la historia de un invento poco conocido que transformó la vida cotidiana.",
+      getTranslations('es').uiText.wizardStep1.tellTheStoryOfAnOverlookedInvention,
   },
 ];
 
@@ -66,9 +68,9 @@ const DURATIONS: Array<{
   scenesEs: string;
   scenesEn: string;
 }> = [
-  { sec: 30, scenesEs: "4–5 escenas", scenesEn: "4–5 scenes" },
-  { sec: 60, scenesEs: "6–8 escenas", scenesEn: "6–8 scenes" },
-  { sec: 90, scenesEs: "8–12 escenas", scenesEn: "8–12 scenes" },
+  { sec: 30, scenesEs: getTranslations('es').uiText.wizardStep1.text45Scenes, scenesEn: getTranslations('en').uiText.wizardStep1.text45Scenes },
+  { sec: 60, scenesEs: getTranslations('es').uiText.wizardStep1.text68Scenes, scenesEn: getTranslations('en').uiText.wizardStep1.text68Scenes },
+  { sec: 90, scenesEs: getTranslations('es').uiText.wizardStep1.text812Scenes, scenesEn: getTranslations('en').uiText.wizardStep1.text812Scenes },
 ];
 
 const ASPECT_RATIO_META: Array<{
@@ -80,24 +82,24 @@ const ASPECT_RATIO_META: Array<{
 }> = [
   {
     ratio: "9:16",
-    labelEs: "Vertical",
-    labelEn: "Vertical",
-    useEs: "Reels · TikTok · Shorts",
-    useEn: "Reels · TikTok · Shorts",
+    labelEs: getTranslations('es').uiText.wizardStep1.vertical,
+    labelEn: getTranslations('en').uiText.wizardStep1.vertical,
+    useEs: getTranslations('es').uiText.wizardStep1.reelsTiktokShorts,
+    useEn: getTranslations('en').uiText.wizardStep1.reelsTiktokShorts,
   },
   {
     ratio: "1:1",
-    labelEs: "Cuadrado",
-    labelEn: "Square",
-    useEs: "Feed · Social Posts",
-    useEn: "Feed · Social Posts",
+    labelEs: getTranslations('es').uiText.wizardStep1.square,
+    labelEn: getTranslations('en').uiText.wizardStep1.square,
+    useEs: getTranslations('es').uiText.wizardStep1.feedSocialPosts,
+    useEn: getTranslations('en').uiText.wizardStep1.feedSocialPosts,
   },
   {
     ratio: "16:9",
-    labelEs: "Horizontal",
-    labelEn: "Landscape",
-    useEs: "YouTube · Web · Pantalla",
-    useEn: "YouTube · Web · Screen",
+    labelEs: getTranslations('es').uiText.wizardStep1.landscape,
+    labelEn: getTranslations('en').uiText.wizardStep1.landscape,
+    useEs: getTranslations('es').uiText.wizardStep1.youtubeWebScreen,
+    useEn: getTranslations('en').uiText.wizardStep1.youtubeWebScreen,
   },
 ];
 
@@ -114,12 +116,13 @@ function WizardStep1({
   onModeChange,
   onPromptChange,
   onDurationChange,
+  policyOverride,
   onAspectRatioChange,
   onLockedScriptMode,
 }: WizardStep1Props) {
-  const { language } = useTranslation();
+  const {  language, t } = useTranslation();
   const isSpanish = language === "es";
-  const policy = getPlanWizardPolicy(planTier);
+  const policy = policyOverride ?? getPlanWizardPolicy(planTier);
 
   const promptSectionRef = useRef<HTMLDivElement | null>(null);
   const durationSectionRef = useRef<HTMLElement | null>(null);
@@ -140,13 +143,8 @@ function WizardStep1({
     });
   }, [errorField, errorNonce]);
 
-  const effectiveDurations = allowedDurationsSec?.length
-    ? allowedDurationsSec
-    : policy.allowedDurationsSec;
-
-  const effectiveAspectRatios = allowedAspectRatios?.length
-    ? allowedAspectRatios
-    : policy.allowedAspectRatios;
+  const effectiveDurations = allowedDurationsSec ?? policy.allowedDurationsSec;
+  const effectiveAspectRatios = allowedAspectRatios ?? policy.allowedAspectRatios;
 
   const activeRatioMeta =
     ASPECT_RATIO_META.find((item) => item.ratio === aspectRatio) ??
@@ -174,31 +172,25 @@ function WizardStep1({
         <div className={styles.headerRow}>
           <div className={styles.headerCopy}>
             <h2 className={styles.stepTitle}>
-              {isSpanish
-                ? "1. Idea o Guion, Duración y Encuadre"
-                : "1. Idea or Script, Duration & Aspect Ratio"}
+              {t.uiText.wizardStep1.text1IdeaOrScriptDurationAspectRatio}
               <InfoPopover
                 title={
-                  isSpanish ? "Idea o Guion" : "Idea or Script"
+                  t.uiText.wizardStep1.ideaOrScript
                 }
                 text={
-                  isSpanish
-                    ? "Escribe una idea breve para que la IA redacte la narración o pega un guion listo si tu plan lo permite."
-                    : "Enter a short idea for AI narration or paste a ready script if your plan supports custom scripts."
+                  t.uiText.wizardStep1.enterAShortIdeaForAiNarration
                 }
               />
             </h2>
             <p className={styles.stepSubtitle}>
-              {isSpanish
-                ? "Define tu idea o guion, la duración y el formato desde el inicio."
-                : "Set your idea or script, duration, and framing right from the start."}
+              {t.uiText.wizardStep1.setYourIdeaOrScriptDurationAnd}
             </p>
           </div>
 
           <div
             className={styles.modeToggleGroup}
             role="group"
-            aria-label={isSpanish ? "Modo de entrada" : "Input mode"}
+            aria-label={t.uiText.wizardStep1.inputMode}
           >
             <button
               type="button"
@@ -207,7 +199,7 @@ function WizardStep1({
                 mode === "idea" ? styles.modeBtnActive : ""
               }`}
             >
-              {isSpanish ? "Idea rápida" : "Quick Idea"}
+              {t.uiText.wizardStep1.quickIdea}
             </button>
 
             <button
@@ -218,7 +210,7 @@ function WizardStep1({
                 mode === "custom_script" ? styles.modeBtnActive : ""
               } ${!policy.allowCustomScript ? styles.modeBtnLocked : ""}`}
             >
-              {isSpanish ? "Guion propio" : "Custom Script"}
+              {t.uiText.wizardStep1.customScript}
               {!policy.allowCustomScript ? " 🔒" : ""}
             </button>
           </div>
@@ -236,12 +228,8 @@ function WizardStep1({
             onChange={(e) => onPromptChange(e.target.value)}
             placeholder={
               mode === "custom_script"
-                ? isSpanish
-                  ? "Pega o escribe aquí tu guion listo para narrar..."
-                  : "Paste or write your ready-to-narrate script here..."
-                : isSpanish
-                ? "Ej. Explica cómo funcionan los agujeros negros en un tono claro y visual..."
-                : "E.g. Explain how black holes work in a clear, engaging tone..."
+                ? t.uiText.wizardStep1.pasteOrWriteYourReadyToNarrate
+                : t.uiText.wizardStep1.eGExplainHowBlackHolesWork
             }
             aria-invalid={errorField === "prompt"}
             className={`${styles.promptTextarea} ${
@@ -251,7 +239,7 @@ function WizardStep1({
 
           <div className={styles.samplesRow}>
             <span className={styles.samplesLabel}>
-              {isSpanish ? "Ideas:" : "Ideas:"}
+              {t.uiText.wizardStep1.ideas}
             </span>
             <div className={styles.samplesScroller}>
               {SAMPLE_IDEAS.map((sample) => (
@@ -287,20 +275,16 @@ function WizardStep1({
       >
         <div className={styles.rowHeader}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "Duración del video" : "Video duration"}
+            {t.uiText.wizardStep1.videoDuration}
             <InfoPopover
-              title={isSpanish ? "Duración estimada" : "Estimated duration"}
+              title={t.uiText.wizardStep1.estimatedDuration}
               text={
-                isSpanish
-                  ? "A mayor duración, el guion y las escenas tendrán más desarrollo y detalle."
-                  : "Longer durations allow fuller script pacing and more scenes."
+                t.uiText.wizardStep1.longerDurationsAllowFullerScriptPacingAnd
               }
             />
           </h3>
           <span className={styles.sectionHint}>
-            {isSpanish
-              ? `${durationSec}s · ${policy.defaultResolution}`
-              : `${durationSec}s · ${policy.defaultResolution}`}
+            {t.uiText.wizardStep1.s.replace('{0}', () => String(durationSec)).replace('{1}', () => String(policy.defaultResolution))}
           </span>
         </div>
 
@@ -347,13 +331,11 @@ function WizardStep1({
       >
         <div className={styles.rowHeader}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "Aspect Ratio" : "Aspect Ratio"}
+            {t.uiText.wizardStep1.aspectRatio}
             <InfoPopover
-              title={isSpanish ? "Proporción de pantalla" : "Screen aspect ratio"}
+              title={t.uiText.wizardStep1.screenAspectRatio}
               text={
-                isSpanish
-                  ? "Elige 9:16 para videos verticales cortos, 1:1 para feed o 16:9 para formato horizontal."
-                  : "Pick 9:16 for vertical short-form, 1:1 for social feeds, or 16:9 for widescreen."
+                t.uiText.wizardStep1.pick916ForVerticalShortForm
               }
             />
           </h3>
@@ -401,9 +383,7 @@ function WizardStep1({
           <div
             className={styles.aspectStage}
             aria-label={
-              isSpanish
-                ? `Vista previa de proporción ${aspectRatio}`
-                : `Aspect ratio preview ${aspectRatio}`
+              t.uiText.wizardStep1.aspectRatioPreview.replace('{0}', () => String(aspectRatio))
             }
           >
             <div className={`${styles.previewFrame} ${frameClass}`}>
@@ -418,9 +398,7 @@ function WizardStep1({
             </div>
             <div className={styles.previewStageMeta}>
               <span className={styles.previewStageTitle}>
-                {isSpanish
-                  ? `Lienzo ${aspectRatio} (${policy.defaultResolution})`
-                  : `Canvas ${aspectRatio} (${policy.defaultResolution})`}
+                {t.uiText.wizardStep1.canvas.replace('{0}', () => String(aspectRatio)).replace('{1}', () => String(policy.defaultResolution))}
               </span>
               <span className={styles.previewStageSub}>
                 {isSpanish ? activeRatioMeta.useEs : activeRatioMeta.useEn}

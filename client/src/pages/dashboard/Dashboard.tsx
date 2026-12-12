@@ -1,3 +1,4 @@
+import { getAuthError } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from '../../hooks/useTranslations';
@@ -64,8 +65,7 @@ export default function Dashboard({
     setPlanTier,
     setSelectedPlanForAuth,
   } = useAuth();
-  const { language } = useTranslation();
-  const isEn = language === 'en';
+  const {  language, t } = useTranslation();
 
   const normalizedPlan = normalizePlanTier(planTier);
   const planPolicy = getPlanWizardPolicy(normalizedPlan);
@@ -111,11 +111,22 @@ export default function Dashboard({
       setLoadingVideos(true);
       try {
         const res = await fetch(
-          `${API_BASE_URL}/api/videos/${encodeURIComponent(email)}`
+          `${API_BASE_URL}/api/videos/${encodeURIComponent(email)}`,
+          { credentials: 'include' }
         );
         const data = await res.json();
+        if (!res.ok) {
+          setVideos([]);
+          setActionFeedback(getAuthError(language, data.code) ?? t.uiText.dashboard.couldNotLoadVideos);
+          return;
+        }
         if (data.success && Array.isArray(data.videos)) {
-          setVideos(data.videos);
+          setVideos(data.videos.map((video: VideoItem) => ({
+            ...video,
+            videoUrl: video.videoUrl?.startsWith('/videos/')
+              ? `${API_BASE_URL}${video.videoUrl}`
+              : video.videoUrl
+          })));
         }
 
         const backendCredits =
@@ -132,11 +143,12 @@ export default function Dashboard({
         }
       } catch (err) {
         console.error('Error loading user videos:', err);
+        setActionFeedback(t.uiText.dashboard.couldNotLoadVideos);
       } finally {
         setLoadingVideos(false);
       }
     },
-    [syncCredits]
+    [language, syncCredits, t]
   );
 
   useEffect(() => {
@@ -163,7 +175,7 @@ export default function Dashboard({
   const getVideoTitle = (vid: VideoCardData) =>
     vid.title?.trim() ||
     vid.llmDirective?.structuredScript?.title?.trim() ||
-    (isEn ? 'Untitled Video' : 'Video sin título');
+    (t.uiText.dashboard.untitledVideo);
 
   const getMediaUrl = (vid: VideoCardData) =>
     vid.videoUrl || vid.downloadUrl || vid.url || '';
@@ -178,9 +190,7 @@ export default function Dashboard({
 
     if (!mediaUrl) {
       setActionFeedback(
-        isEn
-          ? `"${videoName}" does not have a rendered file URL yet.`
-          : `"${videoName}" aún no tiene un archivo de video renderizado disponible.`
+        t.uiText.dashboard.doesNotHaveARenderedFileUrl.replace('{0}', () => String(videoName))
       );
       return;
     }
@@ -195,9 +205,7 @@ export default function Dashboard({
     document.body.removeChild(link);
 
     setActionFeedback(
-      isEn
-        ? `Starting download for "${videoName}".`
-        : `Iniciando descarga de "${videoName}".`
+      t.uiText.dashboard.startingDownloadFor.replace('{0}', () => String(videoName))
     );
   };
 
@@ -219,9 +227,7 @@ export default function Dashboard({
 
     window.open(socialUrls[channel], '_blank', 'noopener,noreferrer');
     setActionFeedback(
-      isEn
-        ? `Opened ${channelNames[channel]} for "${videoName}".`
-        : `Se abrió ${channelNames[channel]} para "${videoName}".`
+      t.uiText.dashboard.openedFor.replace('{0}', () => String(channelNames[channel])).replace('{1}', () => String(videoName))
     );
   };
 
@@ -229,9 +235,7 @@ export default function Dashboard({
     if (!canRegenerateVideo) return;
     const videoName = getVideoTitle(vid);
     setActionFeedback(
-      isEn
-        ? `Regeneration requested for "${videoName}".`
-        : `Se solicitó regenerar "${videoName}".`
+      t.uiText.dashboard.regenerationRequestedFor.replace('{0}', () => String(videoName))
     );
   };
 
@@ -244,12 +248,10 @@ export default function Dashboard({
           <div className={styles.headerCard}>
             <div>
               <h1 className={styles.headerTitle}>
-                {isEn ? 'My Dashboard' : 'Mi Panel'}
+                {t.uiText.dashboard.myDashboard}
               </h1>
               <p className={styles.headerSubtitle}>
-                {isEn
-                  ? 'Videos generated and saved to your account.'
-                  : 'Videos generados y guardados en tu cuenta.'}
+                {t.uiText.dashboard.videosGeneratedAndSavedToYourAccount}
               </p>
             </div>
             <div className={styles.headerActions}>
@@ -258,14 +260,14 @@ export default function Dashboard({
                 className={styles.secondaryCta}
                 onClick={() => setIsUpgradeModalOpen(true)}
               >
-                {isEn ? 'Upgrade Plan' : 'Mejorar Plan'}
+                {t.uiText.dashboard.upgradePlan}
               </button>
               <button
                 type="button"
                 className={styles.primaryCta}
                 onClick={onOpenStudioLite}
               >
-                {isEn ? '+ New Studio Lite Video' : '+ Nuevo Video Studio Lite'}
+                {t.uiText.dashboard.newStudioLiteVideo}
               </button>
             </div>
           </div>
@@ -278,7 +280,7 @@ export default function Dashboard({
                 className={styles.secondaryCta}
                 onClick={() => setActionFeedback(null)}
               >
-                {isEn ? 'Dismiss' : 'Cerrar'}
+                {t.uiText.dashboard.dismiss}
               </button>
             </div>
           )}
@@ -286,7 +288,7 @@ export default function Dashboard({
           <div className={styles.statsGrid}>
             <div className={styles.statCard}>
               <span className={styles.statLabel}>
-                {isEn ? 'Current Plan' : 'Plan Actual'}
+                {t.uiText.dashboard.currentPlan}
               </span>
               <span className={styles.statValue}>
                 {planPolicy.label[language === 'es' ? 'es' : 'en']}
@@ -295,62 +297,54 @@ export default function Dashboard({
 
             <div className={styles.statCard}>
               <span className={styles.statLabel}>
-                {isEn ? 'Available Credits' : 'Créditos Disponibles'}
+                {t.uiText.dashboard.availableCredits}
               </span>
               <span className={styles.statValueNeutral}>{credits}</span>
             </div>
 
             <div className={styles.statCard}>
               <span className={styles.statLabel}>
-                {isEn ? 'Saved Videos' : 'Videos Guardados'}
+                {t.uiText.dashboard.savedVideos}
               </span>
               <span className={styles.statValueNeutral}>{videos.length}</span>
             </div>
 
             <div className={styles.statCard}>
               <span className={styles.statLabel}>
-                {isEn ? 'Account Status' : 'Estado de Cuenta'}
+                {t.uiText.dashboard.accountStatus}
               </span>
               <span className={styles.statValueNeutral}>
                 {isAuthenticated
-                  ? isEn
-                    ? 'Active'
-                    : 'Activa'
-                  : isEn
-                  ? 'Guest'
-                  : 'Invitado'}
+                  ? t.uiText.dashboard.active
+                  : t.uiText.dashboard.guest}
               </span>
             </div>
           </div>
 
           <h2 className={styles.sectionHeading}>
-            {isEn ? 'Saved Videos' : 'Videos Guardados'}
+            {t.uiText.dashboard.savedVideos}
           </h2>
 
           {loadingVideos ? (
             <div className={styles.emptyState}>
               <p className={styles.emptyDesc}>
-                {isEn ? 'Loading your videos...' : 'Cargando tus videos...'}
+                {t.uiText.dashboard.loadingYourVideos}
               </p>
             </div>
           ) : videos.length === 0 ? (
             <div className={styles.emptyState}>
               <h3 className={styles.emptyTitle}>
-                {isEn
-                  ? 'No videos saved yet'
-                  : 'Aún no tienes videos guardados'}
+                {t.uiText.dashboard.noVideosSavedYet}
               </h3>
               <p className={styles.emptyDesc}>
-                {isEn
-                  ? 'Create your first video in Studio Lite and it will appear here.'
-                  : 'Crea tu primer video en Studio Lite y aparecerá aquí.'}
+                {t.uiText.dashboard.createYourFirstVideoInStudioLite}
               </p>
               <button
                 type="button"
                 className={styles.primaryCta}
                 onClick={onOpenStudioLite}
               >
-                {isEn ? 'Go to Studio Lite' : 'Ir a Studio Lite'}
+                {t.uiText.dashboard.goToStudioLite}
               </button>
             </div>
           ) : (
@@ -390,9 +384,7 @@ export default function Dashboard({
             />
           ) : (
             <p className={styles.emptyDesc}>
-              {isEn
-                ? 'This video entry is saved in your library, but no playable media URL is attached yet.'
-                : 'Este video está guardado en tu biblioteca, pero aún no tiene un archivo de video reproducible asociado.'}
+              {t.uiText.dashboard.thisVideoEntryIsSavedInYour}
             </p>
           )}
 
@@ -402,7 +394,7 @@ export default function Dashboard({
               className={styles.secondaryCta}
               onClick={() => setWatchingVideo(null)}
             >
-              {isEn ? 'Close Player' : 'Cerrar Reproductor'}
+              {t.uiText.dashboard.closePlayer}
             </button>
           </div>
         </div>

@@ -159,4 +159,5 @@ server/public/temp_render/*
 server/public/*
 .DS_Store
 **/._*
+server/scripts/*
 

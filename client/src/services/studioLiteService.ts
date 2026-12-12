@@ -1,7 +1,8 @@
 import { type MasterVideoPayload, type StudioLiteRenderResponse } from '../types/studioLite';
 import { type PlanKey, type SupportedLanguage, type VideoResolution } from '../types/common';
 import { type StudioLiteDraft } from '../context/StudioLiteContext';
-import { PLAN_POLICIES } from '../config/plans';
+import { ASPECT_RATIOS } from '../config/presets';
+import { PLAN_POLICIES, STUDIO_LITE_PLANS } from '../config/plans';
 
 interface RenderStudioLiteParams {
   draft: StudioLiteDraft;
@@ -19,9 +20,10 @@ function buildMasterPayload({
   tone
 }: RenderStudioLiteParams): MasterVideoPayload {
   const policy = PLAN_POLICIES[userPlan] || PLAN_POLICIES.free_trial;
-  const isFreeTrial = userPlan === 'free_trial';
-  const resolution: VideoResolution = isFreeTrial ? '720p' : '1080p';
-  const watermark = isFreeTrial;
+  const studioPolicy = STUDIO_LITE_PLANS[userPlan] || STUDIO_LITE_PLANS.free_trial;
+  const resolution: VideoResolution = studioPolicy.defaultResolution === '1080p' ? '1080p' : '720p';
+  const watermark = studioPolicy.watermarkRequired;
+  const aspectRatio = ASPECT_RATIOS.find((ratio) => ratio === draft.aspectRatio) ?? '9:16';
   const targetDurationSeconds =
     draft.targetDurationSeconds || policy.defaultDurationSeconds;
 
@@ -43,7 +45,7 @@ function buildMasterPayload({
       voice: draft.voiceId,
       voiceName,
       tone,
-      aspectRatio: draft.aspectRatio,
+      aspectRatio,
       rawContent: draft.rawContent,
       selectedHookId: draft.selectedHookId,
       selectedCtaId: draft.selectedCtaId

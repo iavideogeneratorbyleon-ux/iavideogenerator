@@ -56,8 +56,8 @@ router.post('/generate-images', async (req, res) => {
           videoClipsGenerated: videoClipsCount
         },
         {
-          userId: body.userId || body.meta?.userId || null,
-          userPlan: resolvedParams?.meta?.userPlan || body.userPlan || 'free_trial',
+          userId: req.identity.id,
+          userPlan: req.identity.plan,
           product: payload.meta.product
         }
       );

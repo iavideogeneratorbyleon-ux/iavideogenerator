@@ -39,7 +39,7 @@ function App() {
     setSelectedPlanForAuth,
     logout,
   } = useAuth();
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const isEn = language === "en";
 
   const [currentRoute, setCurrentRoute] = useState<AppRouteId>("landing");
@@ -121,13 +121,18 @@ function App() {
     setUpgradeModalOpen(true);
   };
 
-  const handleRequireAuthFromWizard = (draft: StudioLiteDraft) => {
+  const handleRequireAuthFromWizard = (draft: StudioLiteDraft, sessionExpired?: boolean) => {
     const current = loadWizardState();
     saveWizardState({
       ...current,
       draft,
       pendingGenerateAfterAuth: true,
     });
+    if (sessionExpired) {
+      setAuthModalMode("login");
+      setAuthModalOpen(true);
+      return;
+    }
     setUpgradeModalOpen(true);
   };
 
@@ -206,9 +211,9 @@ function App() {
     }
   };
 
-  const handleLogoutAndGoLanding = () => {
-    logout();
-    setCurrentRoute("landing");
+  const handleLogoutAndGoLanding = async () => {
+    if (await logout()) setCurrentRoute("landing");
+    else window.alert(t.auth.LOGOUT_FAILED);
   };
 
   return (

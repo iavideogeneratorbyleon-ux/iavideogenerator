@@ -1,0 +1,162 @@
+{
+  "free_trial": {
+    "allowProVoices": false,
+    "allowCustomOverrides": false,
+    "allowCustomScript": false,
+    "allowedDurationsSec": [
+      30
+    ],
+    "defaultDurationSeconds": 30,
+    "sceneRange": "4 to 5",
+    "allowedPresets": [
+      "default",
+      "cinematic",
+      "educational",
+      "minimalist"
+    ],
+    "allowedVisualStyles": [
+      "realistic",
+      "cartoon_2d",
+      "minimalist_flat"
+    ],
+    "allowedAspectRatios": [
+      "9:16"
+    ],
+    "defaultAspectRatio": "9:16",
+    "allowedResolutions": [
+      "720p"
+    ],
+    "defaultResolution": "720p",
+    "allowedMediaModes": [
+      "static_only"
+    ],
+    "defaultMediaMode": "static_only",
+    "watermarkRequired": true,
+    "allowCustomNarrationHooks": false,
+    "maxCustomHookLength": 0,
+    "credits": {
+      "initialCredits": 50,
+      "videoCreditCost": 30,
+      "minCreditsToGenerate": 30,
+      "unlimitedCredits": false
+    }
+  },
+  "pay_per_video": {
+    "allowProVoices": true,
+    "allowCustomOverrides": false,
+    "allowCustomScript": true,
+    "allowedDurationsSec": [
+      30,
+      60,
+      90
+    ],
+    "defaultDurationSeconds": 60,
+    "sceneRange": "6 to 8",
+    "allowedPresets": "all",
+    "allowedVisualStyles": "all",
+    "allowedAspectRatios": [
+      "9:16",
+      "1:1",
+      "16:9"
+    ],
+    "defaultAspectRatio": "9:16",
+    "allowedResolutions": [
+      "720p",
+      "1080p"
+    ],
+    "defaultResolution": "1080p",
+    "allowedMediaModes": [
+      "static_only",
+      "motion_image",
+      "mixed"
+    ],
+    "defaultMediaMode": "static_only",
+    "watermarkRequired": false,
+    "allowCustomNarrationHooks": true,
+    "maxCustomHookLength": 150,
+    "credits": {
+      "initialCredits": 0,
+      "videoCreditCost": 30,
+      "minCreditsToGenerate": 30,
+      "unlimitedCredits": false
+    }
+  },
+  "pro": {
+    "allowProVoices": true,
+    "allowCustomOverrides": true,
+    "allowCustomScript": true,
+    "allowedDurationsSec": [
+      30,
+      60,
+      90
+    ],
+    "defaultDurationSeconds": 60,
+    "sceneRange": "8 to 10",
+    "allowedPresets": "all",
+    "allowedVisualStyles": "all",
+    "allowedAspectRatios": [
+      "9:16",
+      "1:1",
+      "16:9"
+    ],
+    "defaultAspectRatio": "9:16",
+    "allowedResolutions": [
+      "720p",
+      "1080p"
+    ],
+    "defaultResolution": "1080p",
+    "allowedMediaModes": [
+      "static_only",
+      "motion_image",
+      "mixed",
+      "video_clip",
+      "short_video_clips"
+    ],
+    "defaultMediaMode": "motion_image",
+    "watermarkRequired": false,
+    "allowCustomNarrationHooks": true,
+    "maxCustomHookLength": 220,
+    "credits": {
+      "initialCredits": 0,
+      "videoCreditCost": 30,
+      "minCreditsToGenerate": 30,
+      "unlimitedCredits": false
+    }
+  },
+  "unlimited": {
+    "allowProVoices": true,
+    "allowCustomOverrides": true,
+    "allowCustomScript": true,
+    "allowedDurationsSec": [
+      30,
+      60,
+      90
+    ],
+    "defaultDurationSeconds": 90,
+    "sceneRange": "8 to 12",
+    "allowedPresets": "all",
+    "allowedVisualStyles": "all",
+    "allowedAspectRatios": [
+      "9:16",
+      "1:1",
+      "16:9"
+    ],
+    "defaultAspectRatio": "9:16",
+    "allowedResolutions": [
+      "720p",
+      "1080p"
+    ],
+    "defaultResolution": "1080p",
+    "allowedMediaModes": "all",
+    "defaultMediaMode": "motion_image",
+    "watermarkRequired": false,
+    "allowCustomNarrationHooks": true,
+    "maxCustomHookLength": 220,
+    "credits": {
+      "initialCredits": 0,
+      "videoCreditCost": 0,
+      "minCreditsToGenerate": 0,
+      "unlimitedCredits": true
+    }
+  }
+}

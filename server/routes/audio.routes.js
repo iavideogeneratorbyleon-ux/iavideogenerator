@@ -63,8 +63,8 @@ router.post('/generate-audio', async (req, res) => {
           audioSeconds: Number(totalAudioSec.toFixed(2))
         },
         {
-          userId: body.userId || body.meta?.userId || null,
-          userPlan: resolvedParams?.meta?.userPlan || body.userPlan || 'free_trial',
+          userId: req.identity.id,
+          userPlan: req.identity.plan,
           product: masterPayload.meta.product
         }
       );

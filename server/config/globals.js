@@ -1,5 +1,18 @@
 // config/globals.js
 
+const production = process.env.NODE_ENV === 'production';
+const AUTH_SESSION = Object.freeze({
+  cookieName: production ? '__Host-cempai_session' : 'cempai_session',
+  maxAgeSeconds: Number(process.env.AUTH_SESSION_TTL_SECONDS ?? 28800),
+  secure: production,
+  sameSite: process.env.AUTH_SESSION_SAME_SITE || 'lax',
+  allowedOrigins: (process.env.AUTH_ALLOWED_ORIGINS ||
+    (production ? '' : 'http://localhost:5173,http://127.0.0.1:5173'))
+    .split(',').map((origin) => origin.trim()).filter(Boolean)
+});
+
+const STUDIO_LITE_PLAN_CONFIG = require('./studioLitePlans.json');
+
 const ALL_PRODUCTS = ['studio_lite', 'director_studio', 'blueprints', 'memories'];
 
 const PRODUCTS = {
@@ -26,145 +39,52 @@ const PRODUCTS = {
 };
 
 const CREDIT_CONFIG = {
-  freeTrialInitialCredits: 50,
-  videoCreditCost: 30,
-  minCreditsToGenerate: 30,
-  byPlan: {
-    free_trial: {
-      initialCredits: 50,
-      videoCreditCost: 30,
-      minCreditsToGenerate: 30,
-      unlimitedCredits: false
-    },
-    pay_per_video: {
-      initialCredits: 0,
-      videoCreditCost: 30,
-      minCreditsToGenerate: 30,
-      unlimitedCredits: false
-    },
-    pro: {
-      initialCredits: 0,
-      videoCreditCost: 30,
-      minCreditsToGenerate: 30,
-      unlimitedCredits: false
-    },
-    unlimited: {
-      initialCredits: 0,
-      videoCreditCost: 0,
-      minCreditsToGenerate: 0,
-      unlimitedCredits: true
-    }
-  }
+  freeTrialInitialCredits: STUDIO_LITE_PLAN_CONFIG.free_trial.credits.initialCredits,
+  videoCreditCost: STUDIO_LITE_PLAN_CONFIG.free_trial.credits.videoCreditCost,
+  minCreditsToGenerate: STUDIO_LITE_PLAN_CONFIG.free_trial.credits.minCreditsToGenerate,
+  byPlan: Object.fromEntries(Object.entries(STUDIO_LITE_PLAN_CONFIG).map(
+    ([plan, { credits }]) => [plan, credits]
+  ))
 };
+
+function publicPlanPolicy({ credits: _credits, ...policy }) {
+  return {
+    ...policy,
+    allowedDurations: policy.allowedDurationsSec,
+    maxDurationSeconds: Math.max(...policy.allowedDurationsSec)
+  };
+}
 
 const PLAN_POLICIES = {
   free_trial: {
+    ...publicPlanPolicy(STUDIO_LITE_PLAN_CONFIG.free_trial),
     key: 'free_trial',
-    allowProVoices: false,
-    allowCustomOverrides: false,
-    allowCustomScript: false,
-    allowedDurationsSec: [30],
-    maxDurationSeconds: 30,
-    defaultDurationSeconds: 30,
-    sceneRange: '4 to 5',
-    allowedPresets: ['default', 'cinematic', 'educational', 'minimalist'],
     allowedPresetVariants: 'null',
-    allowedVisualStyles: ['realistic', 'cartoon_2d', 'minimalist_flat'],
-    allowedAspectRatios: ['9:16'],
-    defaultAspectRatio: '9:16',
-    allowedResolutions: ['720p'],
-    defaultResolution: '720p',
-    allowedMediaModes: ['static_only'],
-    defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 0,
-    watermarkRequired: true,
-    allowedDurations: [30],
-    allowCustomNarrationHooks: false,
-    maxCustomHookLength: 0,
     allowCustomOutroCta: false,
     maxCustomOutroLength: 0
   },
   pay_per_video: {
+    ...publicPlanPolicy(STUDIO_LITE_PLAN_CONFIG.pay_per_video),
     key: 'pay_per_video',
-    allowProVoices: true,
-    allowCustomOverrides: false,
-    allowCustomScript: true,
-    allowedDurationsSec: [30, 60, 90],
-    maxDurationSeconds: 90,
-    defaultDurationSeconds: 60,
-    sceneRange: '6 to 8',
-    allowedPresets: 'all',
     allowedPresetVariants: 'null',
-    allowedVisualStyles: 'all',
-    allowedAspectRatios: ['9:16', '1:1', '16:9'],
-    defaultAspectRatio: '9:16',
-    allowedResolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
-    allowedMediaModes: ['static_only', 'motion_image', 'mixed'],
-    defaultMediaMode: 'static_only',
     maxMotionImagesPerVideo: 2,
-    watermarkRequired: false,
-    allowedDurations: [30, 60, 90],
-    allowCustomNarrationHooks: true,
-    maxCustomHookLength: 150,
     allowCustomOutroCta: true,
     maxCustomOutroLength: 150
   },
   pro: {
+    ...publicPlanPolicy(STUDIO_LITE_PLAN_CONFIG.pro),
     key: 'pro',
-    allowProVoices: true,
-    allowCustomOverrides: true,
-    allowCustomScript: true,
-    allowedDurationsSec: [30, 60, 90],
-    maxDurationSeconds: 90,
-    defaultDurationSeconds: 60,
-    sceneRange: '8 to 10',
-    allowedPresets: 'all',
     allowedPresetVariants: 'null',
-    allowedVisualStyles: 'all',
-    allowedAspectRatios: ['9:16', '1:1', '16:9'],
-    defaultAspectRatio: '9:16',
-    allowedResolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
-    allowedMediaModes: [
-      'static_only',
-      'motion_image',
-      'mixed',
-      'video_clip',
-      'short_video_clips'
-    ],
-    defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: 4,
-    watermarkRequired: false,
-    allowedDurations: [30, 60, 90],
-    allowCustomNarrationHooks: true,
-    maxCustomHookLength: 220,
     allowCustomOutroCta: true,
     maxCustomOutroLength: 220
   },
   unlimited: {
+    ...publicPlanPolicy(STUDIO_LITE_PLAN_CONFIG.unlimited),
     key: 'unlimited',
-    allowProVoices: true,
-    allowCustomOverrides: true,
-    allowCustomScript: true,
-    allowedDurationsSec: [30, 60, 90],
-    maxDurationSeconds: 90,
-    defaultDurationSeconds: 90,
-    sceneRange: '8 to 12',
-    allowedPresets: 'all',
     allowedPresetVariants: 'null',
-    allowedVisualStyles: 'all',
-    allowedAspectRatios: ['9:16', '1:1', '16:9'],
-    defaultAspectRatio: '9:16',
-    allowedResolutions: ['720p', '1080p'],
-    defaultResolution: '1080p',
-    allowedMediaModes: 'all',
-    defaultMediaMode: 'motion_image',
     maxMotionImagesPerVideo: null,
-    watermarkRequired: false,
-    allowedDurations: [30, 60, 90],
-    allowCustomNarrationHooks: true,
-    maxCustomHookLength: 220,
     allowCustomOutroCta: true,
     maxCustomOutroLength: 220
   }
@@ -215,7 +135,7 @@ const AI_MODELS = {
     fallbackModelId: process.env.ELEVENLABS_STT_FALLBACK_MODEL || 'scribe_v3'
   },
   image: {
-    provider: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
+    provider: 'google-gemini',
     defaultModelId: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
     fallbackModelId:
       process.env.GEMINI_IMAGE_FALLBACK_MODEL || 'gemini-2.5-flash-image',
@@ -1926,11 +1846,13 @@ const CUSTOM_HOOK_MAX_LENGTH_BY_PLAN = {
   unlimited: 220
 };
 
+const DEFAULT_RENDER_FPS = 30;
+
 const NARRATION_DEFAULTS = {
   defaultContentPurpose: 'general_narration',
   openingMaxSeconds: 4,
   defaultTone: 'engaging',
-  defaultFps: 30,
+  defaultFps: DEFAULT_RENDER_FPS,
   watermark: {
     text: 'Power by Cempa.ai',
     position: 'top_right'
@@ -2294,7 +2216,7 @@ const RESOLUTION_DIMENSIONS = {
 const RENDER_DEFAULTS = {
   defaultAspectRatio: '9:16',
   defaultResolution: '720p',
-  defaultFps: 30,
+  defaultFps: DEFAULT_RENDER_FPS,
   defaultVisualStyle: 'minimalist_flat',
   defaultMediaMode: 'static_only'
 };
@@ -2400,7 +2322,8 @@ const SHARED_HELPER_DEFAULTS = {
   }
 };
 
-const RETRY_DEFAULTS = { ...SHARED_HELPER_DEFAULTS.retry };
+const RETRY_DEFAULTS = SHARED_HELPER_DEFAULTS.retry;
+const SCENE_AUDIO_RETRY = { attempts: 3, delayMs: 1500, timeoutMs: RETRY_DEFAULTS.timeoutMs };
 
 const TEXT_SANITIZATION_RULES = [
   { pattern: /\s+/g, replacement: ' ' },
@@ -2560,7 +2483,7 @@ const JOB_SETTINGS_DEFAULTS = {
   defaultContentPurpose: 'general_narration',
   openingMaxSeconds: 4,
   defaultTone: 'engaging',
-  defaultFps: 30,
+  defaultFps: DEFAULT_RENDER_FPS,
   defaultMode: 'idea',
   defaultLanguage: 'es',
   defaultPresetKey: 'default',
@@ -2629,7 +2552,7 @@ const POLICY_VALIDATION_DEFAULTS = {
   defaultResolution: '720p',
   defaultMediaMode: 'static_only',
   defaultMaxMotionImagesPerVideo: 0,
-  customScriptMode: 'script',
+  customScriptMode: 'custom_script',
   fallbackAllowedMode: 'idea',
   allowedCustomNarrationModes: ['custom'],
   allowedCustomNarrationSources: ['user_provided'],
@@ -2831,6 +2754,8 @@ const GLOBALS = {
 };
 
 module.exports = {
+  SCENE_AUDIO_RETRY,
+  AUTH_SESSION,
   GLOBALS,
   ALL_PRODUCTS,
   PRODUCTS,

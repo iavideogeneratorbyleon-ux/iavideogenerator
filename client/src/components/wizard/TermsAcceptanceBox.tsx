@@ -22,8 +22,7 @@ function TermsAcceptanceBox({
   onAcceptedAiDisclaimerChange,
   onOpenLegalDoc,
 }: TermsAcceptanceBoxProps) {
-  const { language } = useTranslation();
-  const isSpanish = language === 'es';
+  const { t } = useTranslation();
 
   return (
     <div className={styles.box}>
@@ -37,23 +36,21 @@ function TermsAcceptanceBox({
           className={styles.checkbox}
         />
         <span>
-          {isSpanish ? 'Acepto los ' : 'I accept the '}
+          {t.uiText.termsAcceptanceBox.iAcceptThe}
           <button
             type="button"
             onClick={() => onOpenLegalDoc('terms')}
             className={styles.linkBtn}
           >
-            {isSpanish ? 'Términos de Servicio' : 'Terms of Service'}
+            {t.uiText.termsAcceptanceBox.termsOfService}
           </button>
-          {isSpanish ? ' y la ' : ' and the '}
+          {t.uiText.termsAcceptanceBox.andThe}
           <button
             type="button"
             onClick={() => onOpenLegalDoc('ai_policy')}
             className={styles.linkBtn}
           >
-            {isSpanish
-              ? 'Política de Generación de Contenido con IA'
-              : 'AI Content Generation Policy'}
+            {t.uiText.termsAcceptanceBox.aiContentGenerationPolicy}
           </button>
           .
         </span>
@@ -71,9 +68,7 @@ function TermsAcceptanceBox({
           className={styles.checkbox}
         />
         <span>
-          {isSpanish
-            ? 'Entiendo que el contenido generado por IA puede presentar ligeras variaciones visuales, de ritmo o de duración respecto a la estimación.'
-            : 'I understand that AI-generated media may vary slightly in visuals, pacing, or duration compared to estimates.'}
+          {t.uiText.termsAcceptanceBox.iUnderstandThatAiGeneratedMediaMay}
         </span>
       </label>
     </div>

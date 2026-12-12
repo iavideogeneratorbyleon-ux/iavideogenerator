@@ -22,6 +22,7 @@ const {
   getPresetSubtitleStyle
 } = require('../utils/subtitleStyles');
 const {
+  VISUAL_MEDIA_MODES,
   resolveSceneMediaType,
   normalizeVisualStyleKey,
   normalizeVisualMediaModeKey
@@ -62,7 +63,6 @@ const RENDER_DEFAULTS = {
     '9:16',
   defaultResolutionFree: FORMAT_DEFAULTS?.defaultResolution || '720p',
   defaultResolutionPaid: '1080p',
-  defaultFps: 30,
   defaultAudioDurationSeconds: 5,
   audioBitrate: '192k',
   defaultSfxVolume: 0.25,
@@ -1172,7 +1172,7 @@ function resolveRenderConfig(masterPayload = {}) {
       key: effectiveMediaModeKey,
       applyCameraZoomInRender:
         effectiveMediaModeKey === 'static_only'
-          ? false
+          ? VISUAL_MEDIA_MODES.static_only.applyCameraZoomInRender
           : (resolvedVisualFormat?.mediaMode?.applyCameraZoomInRender ??
             'by_scene_type')
     },
@@ -1634,17 +1634,12 @@ async function renderSceneClip({
   const usesPreRenderedClip = Boolean(
     videoClipPath && fs.existsSync(videoClipPath)
   );
-  const modeKey =
-    renderConfig.mediaMode?.key ||
-    DEFAULT_PLAN_POLICY.defaultMediaMode ||
-    'static_only';
   const zoomRule =
     renderConfig.mediaMode?.applyCameraZoomInRender ?? 'by_scene_type';
   const sceneMediaType =
     resolvedMediaType || (usesPreRenderedClip ? 'video_clip' : 'static_image');
 
   const shouldApplyCameraMotion =
-    modeKey !== 'static_only' &&
     !usesPreRenderedClip &&
     (zoomRule === true ||
       zoomRule === 'all' ||

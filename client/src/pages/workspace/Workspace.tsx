@@ -1,3 +1,4 @@
+import { getAuthError } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from '../../hooks/useTranslations';
@@ -5,12 +6,10 @@ import UpgrateModal from '../../components/upgrate-modal/UpgrateModal';
 import StudioLiteWorkspaceWizard from '../../components/wizard/StudioLiteWorkspaceWizard';
 import RouteErrorPage from '../route-error/RouteErrorPage';
 import {
-  evaluateCreditGate,
   getPlanWizardPolicy,
   normalizePlanTier,
 } from '../../components/wizard/wizardPlanConfig';
 import {
-  clearWizardStorage,
   type PlanTier,
   type StudioLiteDraft,
 } from '../../components/wizard/wizardStorage';
@@ -24,12 +23,9 @@ interface WorkspaceProps {
   onGoToStudioLite: () => void;
   onGoToDashboard: () => void;
   onGoToLanding: () => void;
-  onRequireAuthFromWizard?: (draft: StudioLiteDraft) => void;
+  onRequireAuthFromWizard?: (draft: StudioLiteDraft, sessionExpired?: boolean) => void;
   onCreditsChange?: (credits: number) => void;
 }
-
-const API_BASE_URL =
-  import.meta.env?.VITE_API_URL || 'http://localhost:3030';
 
 export default function Workspace({
   activeRoute,
@@ -49,7 +45,7 @@ export default function Workspace({
     setPlanTier,
     setSelectedPlanForAuth,
   } = useAuth();
-  const { language } = useTranslation();
+  const { language, t } = useTranslation();
   const isEn = language === 'en';
 
   const normalizedPlan = normalizePlanTier(planTier);
@@ -102,112 +98,17 @@ export default function Workspace({
     setIsUpgradeModalOpen(false);
   };
 
-  const handleWizardRequireAuth = (draft: StudioLiteDraft) => {
+  const handleWizardRequireAuth = (draft: StudioLiteDraft, sessionExpired?: boolean) => {
     if (onRequireAuthFromWizard) {
-      onRequireAuthFromWizard(draft);
+      onRequireAuthFromWizard(draft, sessionExpired);
       return;
     }
     setIsUpgradeModalOpen(true);
   };
 
-  const handleGenerationCompleted = async (
-    result: CompletedGenerationResult
-  ) => {
-    const creditGate = evaluateCreditGate({
-      rawPlan: normalizedPlan,
-      credits,
-    });
-
-    if (!creditGate.canGenerate) {
-      setCreditNotice({
-        type: 'warning',
-        text: isEn
-          ? `Insufficient credits (${creditGate.remainingCredits}/${creditGate.requiredCredits} required). Upgrade your plan to unlock more videos.`
-          : `Créditos insuficientes (${creditGate.remainingCredits}/${creditGate.requiredCredits} requeridos). Mejora tu plan para generar más videos.`,
-      });
-      setIsUpgradeModalOpen(true);
-      return;
-    }
-
-    try {
-      if (user?.email && result.jobId) {
-        const res = await fetch(`${API_BASE_URL}/api/videos/save`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jobId: result.jobId,
-            videoUrl: result.videoUrl,
-            email: user.email,
-            userId:
-              (user as { id?: string; _id?: string }).id ||
-              (user as { id?: string; _id?: string })._id,
-            title:
-              result.title.trim().slice(0, 60) ||
-              result.prompt.trim().slice(0, 60) ||
-              (isEn ? 'Studio Lite Video' : 'Video Studio Lite'),
-            mode: 'idea',
-            aspectRatio: result.aspectRatio,
-            parameters: {
-              planTier: normalizedPlan,
-              presetId: result.presetId,
-              visualFormatId: result.styleFormatId,
-              aspectRatio: result.aspectRatio,
-              resolution: result.resolution,
-              voice: result.voice,
-              durationSec: result.durationSec,
-              subtitlesEnabled: result.subtitlesEnabled ?? true,
-              subtitleStyle:
-                normalizedPlan === 'free_trial'
-                  ? 'auto'
-                  : result.subtitleStyle || 'auto',
-            },
-          }),
-        });
-
-        const data = await res.json();
-
-        if (res.status === 403 && data?.needsUpgrade) {
-          const remaining =
-            typeof data.remainingCredits === 'number'
-              ? data.remainingCredits
-              : credits;
-          syncCredits(remaining);
-          setCreditNotice({
-            type: 'warning',
-            text: isEn
-              ? `You have ${remaining} credits remaining. Upgrade your plan to generate another video.`
-              : `Te quedan ${remaining} créditos. Mejora tu plan para generar otro video.`,
-          });
-          setIsUpgradeModalOpen(true);
-          return;
-        }
-
-        if (res.ok && data.success) {
-          const updatedCredits =
-            typeof data.remainingCredits === 'number'
-              ? data.remainingCredits
-              : typeof result.creditsRemaining === 'number'
-              ? result.creditsRemaining
-              : Math.max(0, credits - creditGate.videoCreditCost);
-
-          syncCredits(updatedCredits);
-          clearWizardStorage();
-          onGoToDashboard();
-          return;
-        }
-      }
-
-      const nextLocalCredits =
-        typeof result.creditsRemaining === 'number'
-          ? result.creditsRemaining
-          : Math.max(0, credits - creditGate.videoCreditCost);
-      syncCredits(nextLocalCredits);
-      clearWizardStorage();
-      onGoToDashboard();
-    } catch (err) {
-      console.error('Error saving video after generation:', err);
-      onGoToDashboard();
-    }
+  const handleGenerationCompleted = (result: CompletedGenerationResult) => {
+    if (typeof result.creditsRemaining === 'number') syncCredits(result.creditsRemaining);
+    onGoToDashboard();
   };
 
   return (
@@ -227,7 +128,7 @@ export default function Workspace({
                 className={styles.noticeActionBtn}
                 onClick={() => setIsUpgradeModalOpen(true)}
               >
-                {isEn ? 'See Plans' : 'Ver Planes'}
+                {t.wizardContract.seePlans}
               </button>
             )}
           </div>
@@ -238,6 +139,12 @@ export default function Workspace({
             initialPrompt={initialPrompt}
             onRequireAuth={handleWizardRequireAuth}
             onGenerationCompleted={handleGenerationCompleted}
+            onInsufficientCredits={(remaining) => {
+              syncCredits(remaining);
+              const text = getAuthError(language, 'INSUFFICIENT_GENERATION_CREDITS');
+              if (text) setCreditNotice({ type: 'warning', text });
+              setIsUpgradeModalOpen(true);
+            }}
             onBackToDashboard={onGoToDashboard}
           />
         ) : (

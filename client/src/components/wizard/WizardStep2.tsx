@@ -64,7 +64,7 @@ function WizardStep2({
   onSelectPreset,
   onSelectFormat,
 }: WizardStep2Props) {
-  const { language } = useTranslation();
+  const {  language, t } = useTranslation();
   const isSpanish = language === "es";
   const lang = isSpanish ? "es" : "en";
   const policy = getPlanWizardPolicy(planTier);
@@ -97,26 +97,18 @@ function WizardStep2({
     <div className={styles.stepStack}>
       <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>
-          {isSpanish
-            ? "2. Preset Narrativo y Formato Visual"
-            : "2. Narrative Preset & Visual Format"}
+          {t.uiText.wizardStep2.text2NarrativePresetVisualFormat}
           <InfoPopover
             title={
-              isSpanish
-                ? "Preset y Formato Visual"
-                : "Preset & Visual Format"
+              t.uiText.wizardStep2.presetVisualFormat
             }
             text={
-              isSpanish
-                ? "El preset guía el tono y ritmo del guion; el formato visual define el estilo gráfico de tus escenas."
-                : "The preset shapes script tone and pacing; the visual format sets the graphic look of your scenes."
+              t.uiText.wizardStep2.thePresetShapesScriptToneAndPacing
             }
           />
         </h2>
         <p className={styles.stepSubtitle}>
-          {isSpanish
-            ? "Elige el enfoque narrativo de tu video y el formato visual de las escenas."
-            : "Choose the narrative preset for your video and the visual format for its scenes."}
+          {t.uiText.wizardStep2.chooseTheNarrativePresetForYourVideo}
         </p>
       </div>
 
@@ -132,15 +124,13 @@ function WizardStep2({
       >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "Preset narrativo" : "Narrative preset"}
+            {t.uiText.wizardStep2.narrativePreset}
             <InfoPopover
               title={
-                isSpanish ? "Preset narrativo" : "Narrative preset"
+                t.uiText.wizardStep2.narrativePreset
               }
               text={
-                isSpanish
-                  ? "Ajusta la estructura narrativa (educativa, cinematográfica, historia, análisis, etc.)."
-                  : "Tunes narrative structure (educational, cinematic, storytelling, reviews, and more)."
+                t.uiText.wizardStep2.tunesNarrativeStructureEducationalCinematicStorytellingReviews
               }
             />
           </h3>
@@ -159,13 +149,9 @@ function WizardStep2({
                 : !preset.isPaidOnly;
             const isSelected = presetId === preset.id;
             const catalogTag = preset.trending
-              ? isSpanish
-                ? "Tendencia"
-                : "Trending"
+              ? t.uiText.wizardStep2.trending
               : preset.isNew
-              ? isSpanish
-                ? "Nuevo"
-                : "New"
+              ? t.uiText.wizardStep2.new
               : null;
 
             return (
@@ -212,13 +198,11 @@ function WizardStep2({
       >
         <div className={styles.sectionHeader}>
           <h3 className={styles.sectionHeading}>
-            {isSpanish ? "Formato visual" : "Visual format"}
+            {t.uiText.wizardStep2.visualFormat}
             <InfoPopover
-              title={isSpanish ? "Formato visual" : "Visual format"}
+              title={t.uiText.wizardStep2.visualFormat}
               text={
-                isSpanish
-                  ? "Define la estética visual base con la que se renderizarán los cuadros del video."
-                  : "Defines the visual aesthetic used to render frames across your video."
+                t.uiText.wizardStep2.definesTheVisualAestheticUsedToRender
               }
             />
           </h3>
@@ -246,13 +230,9 @@ function WizardStep2({
             };
             const isSelected = selectedFormatId === fmt.id;
             const catalogTag = fmt.trending
-              ? isSpanish
-                ? "Tendencia"
-                : "Trending"
+              ? t.uiText.wizardStep2.trending
               : fmt.isNew
-              ? isSpanish
-                ? "Nuevo"
-                : "New"
+              ? t.uiText.wizardStep2.new
               : null;
 
             return (

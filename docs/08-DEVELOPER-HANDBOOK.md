@@ -52,6 +52,6 @@ Keep commit messages clear, descriptive, and scoped:
 
 ## 3. Core Engineering Rules (Do's & Don'ts)
 1. **Single Contract Principle:** Never pass loose form fields from the frontend to AI endpoints. Always construct and validate payloads through `client/src/utils/masterVideoPayload.ts`.
-2. **Backend Guardrails Are Law:** Client-side checks (such as credit balances or duration caps) are for UX only. The backend (`server/`) must always re-verify user credits, plan limits (`30s` vs `70s`), and authentication tokens before executing paid AI API calls.
+2. **Backend Guardrails Are Law:** Client-side checks (such as credit balances or duration caps) are for UX only. The backend (`server/`) must always re-verify user credits, plan limits (`30s` vs `90s`), and authentication tokens before executing paid AI API calls.
 3. **Component Styling:** Keep styles modular using CSS Modules (`*.module.css`) paired directly with their respective `.tsx` components.
 4. **Docs as Code:** Any change to business rules, credit pricing, API endpoints, or payload schemas must be updated in `/docs` within the same pull request or branch.
