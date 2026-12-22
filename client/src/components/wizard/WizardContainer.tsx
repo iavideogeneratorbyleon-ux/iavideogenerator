@@ -25,10 +25,10 @@ const STEP_ITEMS: Array<{
   en: string;
   es: string;
 }> = [
-  { step: 1, en: getTranslations('en').uiText.wizardContainer.ideaScript, es: getTranslations('es').uiText.wizardContainer.ideaScript },
-  { step: 2, en: getTranslations('en').uiText.wizardContainer.narrativePreset, es: getTranslations('es').uiText.wizardContainer.narrativePreset },
-  { step: 3, en: getTranslations('en').uiText.wizardContainer.visualFormat, es: getTranslations('es').uiText.wizardContainer.visualFormat },
-  { step: 4, en: getTranslations('en').uiText.wizardContainer.voiceFormat, es: getTranslations('es').uiText.wizardContainer.voiceFormat },
+  { step: 1, en: getTranslations('en').uiText.wizardContainer.yourStory, es: getTranslations('es').uiText.wizardContainer.yourStory },
+  { step: 2, en: getTranslations('en').uiText.wizardContainer.narrativeDirection, es: getTranslations('es').uiText.wizardContainer.narrativeDirection },
+  { step: 3, en: getTranslations('en').uiText.wizardContainer.visualDirection, es: getTranslations('es').uiText.wizardContainer.visualDirection },
+  { step: 4, en: getTranslations('en').uiText.wizardContainer.audioFinishing, es: getTranslations('es').uiText.wizardContainer.audioFinishing },
   { step: 5, en: getTranslations('en').uiText.wizardContainer.reviewGenerate, es: getTranslations('es').uiText.wizardContainer.reviewGenerate },
 ];
 
@@ -134,7 +134,12 @@ function WizardContainer({
             />
           </div>
         )}
-        {children}
+        <div className={styles.stepSections}>
+          {!isProcessing && !isLastStep && (
+            <h2 className={styles.stepTitle}>{activeItem[language]}</h2>
+          )}
+          {children}
+        </div>
       </div>
 
       {!isProcessing && (

@@ -53,6 +53,7 @@ export interface PresetMusicTrack {
 }
 
 interface WizardStep4Props {
+  section: "audio" | "narration";
   voice: string;
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
@@ -233,6 +234,7 @@ function VoiceAvatarImage({ voiceId, alt }: { voiceId: string; alt: string }) {
 }
 
 function WizardStep4({
+  section,
   voice,
   narrationMode,
   customNarrationHook,
@@ -561,23 +563,8 @@ function WizardStep4({
     }
   };
 
-  return (
+  return section === "audio" ? (
     <div className={styles.stepStack}>
-      <div>
-        <h2 className={styles.stepTitle}>
-          {t.uiText.wizardStep4.text4NarrationVoiceMusicStructure}
-          <InfoPopover
-            title={t.uiText.wizardStep4.audioStructure}
-            text={
-              t.uiText.wizardStep4.previewANarrationVoicePickPresetBackground
-            }
-          />
-        </h2>
-        <p className={styles.stepSubtitle}>
-          {t.uiText.wizardStep4.chooseNarrationVoicePresetBackgroundMusicAnd}
-        </p>
-      </div>
-
       {/* 1. Narrative voice */}
       <section
         key={errorField === "voice" ? `voice-err-${errorNonce}` : "voice-ok"}
@@ -588,7 +575,7 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {t.uiText.wizardStep4.text1NarrationVoice}
+            {t.uiText.wizardStep4.narrationVoice}
             <InfoPopover
               title={t.uiText.wizardStep4.narrationVoice}
               text={
@@ -698,7 +685,7 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {t.uiText.wizardStep4.text2BackgroundMusic6TracksPerPreset}
+            {t.uiText.wizardStep4.backgroundMusic}
             <InfoPopover
               title={t.uiText.wizardStep4.backgroundMusic}
               text={
@@ -817,7 +804,9 @@ function WizardStep4({
         )}
       </section>
 
-      {/* 3. Narration structure */}
+    </div>
+  ) : (
+    <div className={styles.stepStack}>
       <section
         key={
           errorField === "narrationStructure"
@@ -831,7 +820,7 @@ function WizardStep4({
       >
         <div className={styles.sectionHeaderRow}>
           <h3 className={styles.sectionHeading}>
-            {t.uiText.wizardStep4.text3NarrationStructure}
+            {t.uiText.wizardStep4.narrationStructure}
             <InfoPopover
               title={
                 t.uiText.wizardStep4.narrationStructure

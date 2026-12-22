@@ -21,6 +21,7 @@ export interface CatalogFormatItem extends VisualFormatItem {
 }
 
 interface WizardStep2Props {
+  section: "preset" | "format";
   presets: PresetOptionItem[];
   presetId: string;
   selectedFormatId: string;
@@ -54,6 +55,7 @@ function Step2CardImage({
 }
 
 function WizardStep2({
+  section,
   presets,
   presetId,
   selectedFormatId,
@@ -93,25 +95,8 @@ function WizardStep2({
   const activePreset = uniquePresets.find((p) => p.id === presetId);
   const activeFormat = formats.find((f) => f.id === selectedFormatId);
 
-  return (
+  return section === "preset" ? (
     <div className={styles.stepStack}>
-      <div className={styles.stepHeader}>
-        <h2 className={styles.stepTitle}>
-          {t.uiText.wizardStep2.text2NarrativePresetVisualFormat}
-          <InfoPopover
-            title={
-              t.uiText.wizardStep2.presetVisualFormat
-            }
-            text={
-              t.uiText.wizardStep2.thePresetShapesScriptToneAndPacing
-            }
-          />
-        </h2>
-        <p className={styles.stepSubtitle}>
-          {t.uiText.wizardStep2.chooseTheNarrativePresetForYourVideo}
-        </p>
-      </div>
-
       {/* Section 1: Narrative preset (compact text cards without images) */}
       <section
         key={
@@ -184,7 +169,9 @@ function WizardStep2({
         </div>
       </section>
 
-      {/* Section 2: Visual format */}
+    </div>
+  ) : (
+    <div className={styles.stepStack}>
       <section
         key={
           errorField === "selectedFormatId"

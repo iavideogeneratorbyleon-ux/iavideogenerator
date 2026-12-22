@@ -1483,8 +1483,9 @@ function StudioLiteWorkspaceWizard({
           />
         ) : (
           <>
-            {currentStep === 1 && (
+            {(currentStep === 1 || currentStep === 3) && (
               <WizardStep1
+                section={currentStep === 1 ? "story" : "aspectRatio"}
                 policyOverride={planPolicy}
                 key={`step1-${resetNonce}`}
                 mode={wizardState.draft.mode}
@@ -1514,8 +1515,9 @@ function StudioLiteWorkspaceWizard({
               />
             )}
 
-            {currentStep === 2 && (
+            {(currentStep === 2 || currentStep === 3) && (
               <WizardStep2
+                section={currentStep === 2 ? "preset" : "format"}
                 presets={activePresets}
                 presetId={wizardState.draft.presetId}
                 selectedFormatId={wizardState.draft.visualFormatId}
@@ -1528,8 +1530,41 @@ function StudioLiteWorkspaceWizard({
               />
             )}
 
-            {currentStep === 3 && (
+            {(currentStep === 2 || currentStep === 4) && (
+              <WizardStep4
+                section={currentStep === 2 ? "narration" : "audio"}
+                voice={wizardState.draft.voice}
+                narrationMode={wizardState.draft.narrationMode}
+                customNarrationHook={wizardState.draft.customNarrationHook}
+                customOutroCta={wizardState.draft.customOutroCta}
+                presetId={wizardState.draft.presetId}
+                presetLabels={activePresetLabels}
+                selectedMusicKey={selectedMusicKey}
+                musicOptions={remoteCatalog?.musicOptions}
+                planTier={normalizedPlan}
+                promptText={wizardState.draft.prompt}
+                voices={activeVoices}
+                onVoiceChange={(voice) =>
+                  updateDraft((prev) => ({ ...prev, voice }))
+                }
+                onNarrationModeChange={(narrationMode) =>
+                  updateDraft((prev) => ({ ...prev, narrationMode }))
+                }
+                onCustomNarrationHookChange={(customNarrationHook) =>
+                  updateDraft((prev) => ({ ...prev, customNarrationHook }))
+                }
+                onCustomOutroCtaChange={(customOutroCta) =>
+                  updateDraft((prev) => ({ ...prev, customOutroCta }))
+                }
+                onMusicChange={(musicKey) =>
+                  updateDraft((prev) => ({ ...prev, musicKey }))
+                }
+              />
+            )}
+
+            {(currentStep === 3 || currentStep === 4) && (
               <WizardStep3
+                section={currentStep === 3 ? "media" : "subtitles"}
                 planTier={normalizedPlan}
                 presetId={wizardState.draft.presetId}
                 presetLabel={activePresetLabels[lang]}
@@ -1561,37 +1596,6 @@ function StudioLiteWorkspaceWizard({
                     subtitlesEnabled: styleId !== "none",
                     subtitleStyle: canChooseSubtitleStyle ? styleId : "auto",
                   }))
-                }
-              />
-            )}
-
-            {currentStep === 4 && (
-              <WizardStep4
-                voice={wizardState.draft.voice}
-                narrationMode={wizardState.draft.narrationMode}
-                customNarrationHook={wizardState.draft.customNarrationHook}
-                customOutroCta={wizardState.draft.customOutroCta}
-                presetId={wizardState.draft.presetId}
-                presetLabels={activePresetLabels}
-                selectedMusicKey={selectedMusicKey}
-                musicOptions={remoteCatalog?.musicOptions}
-                planTier={normalizedPlan}
-                promptText={wizardState.draft.prompt}
-                voices={activeVoices}
-                onVoiceChange={(voice) =>
-                  updateDraft((prev) => ({ ...prev, voice }))
-                }
-                onNarrationModeChange={(narrationMode) =>
-                  updateDraft((prev) => ({ ...prev, narrationMode }))
-                }
-                onCustomNarrationHookChange={(customNarrationHook) =>
-                  updateDraft((prev) => ({ ...prev, customNarrationHook }))
-                }
-                onCustomOutroCtaChange={(customOutroCta) =>
-                  updateDraft((prev) => ({ ...prev, customOutroCta }))
-                }
-                onMusicChange={(musicKey) =>
-                  updateDraft((prev) => ({ ...prev, musicKey }))
                 }
               />
             )}

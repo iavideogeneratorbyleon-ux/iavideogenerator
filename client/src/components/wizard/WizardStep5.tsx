@@ -141,20 +141,26 @@ function WizardStep5({
       value: `${draft.durationSec}s · ${resolution}`,
     },
     {
-      key: 'aspectRatio',
-      step: 1,
-      label: t.wizardContract.reviewText35,
-      value: `${draft.aspectRatio} (${aspectRatioOrientation})`,
-    },
-    {
       key: 'preset',
       step: 2,
       label: t.wizardContract.reviewText36,
       value: presetLabel || categoryLabel,
     },
     {
-      key: 'visualFormat',
+      key: 'narrationStructure',
       step: 2,
+      label: t.wizardContract.reviewText42,
+      value: narrationSummary,
+    },
+    {
+      key: 'aspectRatio',
+      step: 3,
+      label: t.wizardContract.reviewText35,
+      value: `${draft.aspectRatio} (${aspectRatioOrientation})`,
+    },
+    {
+      key: 'visualFormat',
+      step: 3,
       label: t.wizardContract.reviewText37,
       value: visualFormatLabel,
     },
@@ -163,12 +169,6 @@ function WizardStep5({
       step: 3,
       label: t.wizardContract.reviewText38,
       value: mediaModeSummary,
-    },
-    {
-      key: 'subtitles',
-      step: 3,
-      label: t.wizardContract.reviewText39,
-      value: subtitlesSummary,
     },
     {
       key: 'voice',
@@ -183,10 +183,10 @@ function WizardStep5({
       value: musicSummary,
     },
     {
-      key: 'narrationStructure',
+      key: 'subtitles',
       step: 4,
-      label: t.wizardContract.reviewText42,
-      value: narrationSummary,
+      label: t.wizardContract.reviewText39,
+      value: subtitlesSummary,
     },
   ];
 
@@ -198,7 +198,7 @@ function WizardStep5({
     <div className={styles.stepStack}>
       <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>
-          {t.wizardContract.reviewText43}
+          {t.uiText.wizardContainer.reviewGenerate}
           <InfoPopover
             title={
               t.wizardContract.reviewText44

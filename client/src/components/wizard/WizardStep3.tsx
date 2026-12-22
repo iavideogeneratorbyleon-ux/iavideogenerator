@@ -40,6 +40,7 @@ export interface CatalogSubtitleStyleOption extends SubtitleStyleOptionItem {
 }
 
 interface WizardStep3Props {
+  section: "media" | "subtitles";
   planTier: PlanTier;
   presetId?: string;
   presetLabel: string;
@@ -120,6 +121,7 @@ function rgbaToCss(
 }
 
 function WizardStep3({
+  section,
   planTier,
   presetId = "default",
   presetLabel,
@@ -155,9 +157,8 @@ function WizardStep3({
     });
   }, [errorField, errorNonce]);
 
-  const activeMediaModes = mediaModeOptions?.length
-    ? mediaModeOptions
-    : MEDIA_MODE_OPTIONS;
+  const activeMediaModes = (mediaModeOptions?.length ? mediaModeOptions : MEDIA_MODE_OPTIONS)
+    .filter(({ id }) => id !== "short_video_clips");
 
   const effectiveMediaMode: WizardMediaMode =
     planTier === "free_trial" ? "image_motion" : mediaMode ?? "image_motion";
@@ -200,23 +201,8 @@ function WizardStep3({
     ? rgbaToCss(activeSubtitleOption.boxRgba, "rgba(15, 23, 42, 0.75)")
     : "transparent";
 
-  return (
+  return section === "media" ? (
     <div className={styles.stepStack}>
-      <div className={styles.stepHeader}>
-        <h2 className={styles.stepTitle}>
-          {t.wizardContract.step3Text4}
-          <InfoPopover
-            title={t.wizardContract.step3Text5}
-            text={
-              t.wizardContract.step3Text6
-            }
-          />
-        </h2>
-        <p className={styles.stepSubtitle}>
-          {t.wizardContract.step3Text7}
-        </p>
-      </div>
-
       <section
         key={
           errorField === "mediaMode" ? `media-err-${errorNonce}` : "media-ok"
@@ -279,7 +265,7 @@ function WizardStep3({
                     {item.label[lang]}
                   </span>
                   <span className={styles.cardBadge}>
-                    {item.id === "short_video_clips" ? t.common.unavailable : catalogTag || item.badge[lang]}
+                    {catalogTag || item.badge[lang]}
                   </span>
                 </div>
                 <p className={styles.cardDesc}>{item.description[lang]}</p>
@@ -289,6 +275,9 @@ function WizardStep3({
         </div>
       </section>
 
+    </div>
+  ) : (
+    <div className={styles.stepStack}>
       <section
         key={
           errorField === "subtitleStyle" ? `subs-err-${errorNonce}` : "subs-ok"

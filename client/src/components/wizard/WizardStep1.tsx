@@ -14,6 +14,7 @@ import styles from "./WizardStep1.module.css";
 export type WizardStep1ErrorField = "prompt" | "durationSec" | "aspectRatio" | null;
 
 interface WizardStep1Props {
+  section: "story" | "aspectRatio";
   mode: WizardInputMode;
   prompt: string;
   durationSec: number;
@@ -104,6 +105,7 @@ const ASPECT_RATIO_META: Array<{
 ];
 
 function WizardStep1({
+  section,
   mode,
   prompt,
   durationSec,
@@ -165,14 +167,14 @@ function WizardStep1({
       ? styles.frame1x1
       : styles.frame9x16;
 
-  return (
+  return section === "story" ? (
     <div className={styles.stepStack}>
       {/* ROW 1: Idea / Script + Quick Ideas */}
       <section className={styles.rowBlock}>
         <div className={styles.headerRow}>
           <div className={styles.headerCopy}>
-            <h2 className={styles.stepTitle}>
-              {t.uiText.wizardStep1.text1IdeaOrScriptDurationAspectRatio}
+            <h3 className={styles.sectionHeading}>
+              {t.uiText.wizardStep1.ideaOrScript}
               <InfoPopover
                 title={
                   t.uiText.wizardStep1.ideaOrScript
@@ -181,10 +183,7 @@ function WizardStep1({
                   t.uiText.wizardStep1.enterAShortIdeaForAiNarration
                 }
               />
-            </h2>
-            <p className={styles.stepSubtitle}>
-              {t.uiText.wizardStep1.setYourIdeaOrScriptDurationAnd}
-            </p>
+            </h3>
           </div>
 
           <div
@@ -317,7 +316,9 @@ function WizardStep1({
         </div>
       </section>
 
-      {/* ROW 3: Aspect Ratio + Visual Format Frame Preview */}
+    </div>
+  ) : (
+    <div className={styles.stepStack}>
       <section
         key={
           errorField === "aspectRatio"

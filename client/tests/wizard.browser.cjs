@@ -68,12 +68,12 @@ async function verifyInitialRegistration(browser, origin) {
     await page.getByRole('button', { name: /Start Creating/i }).click();
     const next = page.getByRole('button', { name: 'Next', exact: true });
     await next.click();
+    await page.getByRole('button', { name: /Continuous \(No Hook/i }).click();
+    await next.click();
     await page.getByRole('button', { name: /Minimalist Editorial/i }).click();
     await next.click();
-    await page.getByRole('button', { name: /No Subtitles/i }).click();
-    await next.click();
-    await page.getByRole('button', { name: /Continuous \(No Hook/i }).click();
     await page.getByRole('button', { name: /No music/i }).click();
+    await page.getByRole('button', { name: /No Subtitles/i }).click();
     await next.click();
     await expect(page.getByText('Registration Voice', { exact: true })).toBeVisible();
     const before = await readDraft();
@@ -177,12 +177,12 @@ async function verifyTranslations(browser, origin) {
         await mkdir(shots, { recursive: true });
         for (let step = 1; step <= 5; step++) {
           await expect.poll(async () => (await getDraft()).currentStep).toBe(step);
-          if (step === 2) {
+          if (step === 3) {
             await expect(page.getByRole('button', { name: locale === 'en' ? /Minimalist Editorial/i : /Editorial minimalista/i })).toBeVisible();
             await expect(page.getByText(locale === 'en' ? 'Clean, minimalist editorial illustration.'
               : 'Ilustración editorial limpia y minimalista.', { exact: true })).toBeVisible();
           }
-          if (step === 3) await expect(page.getByRole('button', { name: locale === 'en' ? /Concept Cyan/i : /Concepto Cian/i })).toBeVisible();
+          if (step === 4) await expect(page.getByRole('button', { name: locale === 'en' ? /Concept Cyan/i : /Concepto Cian/i })).toBeVisible();
           if (step === 4) await expect(page.getByText(locale === 'en' ? 'Clear' : 'Clara', { exact: true })).toBeVisible();
           await page.evaluate(() => window.scrollTo(0, 0));
           await page.screenshot({ path: path.join(shots, 'step-' + step + '.png'), fullPage: true });
@@ -305,7 +305,7 @@ async function run() {
         await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 30000 });
         await page.getByRole('textbox').first().fill(draft.prompt);
         await page.getByRole('button', { name: /Start Creating|Empezar a Crear/i }).click();
-        await expect(page.getByRole('heading', { level: 2, name: /Scene Visual Mode|Modo Visual de Escenas/i })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 2, name: /Visual Direction|Dirección visual/i })).toBeVisible();
       }
       await openWizard();
       await expect.poll(readDraft).toMatchObject(draft);

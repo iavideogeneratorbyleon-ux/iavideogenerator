@@ -200,6 +200,19 @@
   box-sizing: border-box;
 }
 
+.stepSections {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.stepTitle {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary, #f8fafc);
+}
+
 .footerBar {
   display: flex;
   align-items: center;

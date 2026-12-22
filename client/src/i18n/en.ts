@@ -314,10 +314,10 @@ export interface TranslationDictionary {
       eGSaveThisVideoOrVisit: string;
     };
     wizardContainer: {
-      ideaScript: string;
-      narrativePreset: string;
-      visualFormat: string;
-      voiceFormat: string;
+      yourStory: string;
+      narrativeDirection: string;
+      visualDirection: string;
+      audioFinishing: string;
       reviewGenerate: string;
       studioLiteWizard: string;
       cempaStudioLite: string;
@@ -921,7 +921,7 @@ export const en: TranslationDictionary = {
       landscape: "Landscape",
       youtubeWebScreen: "YouTube · Web · Screen",
       text1IdeaOrScriptDurationAspectRatio: "1. Idea or Script, Duration & Aspect Ratio",
-      ideaOrScript: "Idea or Script",
+      ideaOrScript: "Idea & Script",
       enterAShortIdeaForAiNarration: "Enter a short idea for AI narration or paste a ready script if your plan supports custom scripts.",
       setYourIdeaOrScriptDurationAnd: "Set your idea or script, duration, and framing right from the start.",
       inputMode: "Input mode",
@@ -1027,10 +1027,10 @@ export const en: TranslationDictionary = {
       eGSaveThisVideoOrVisit: "E.g. Save this video or visit our link...",
     },
     wizardContainer: {
-      ideaScript: "Idea & Script",
-      narrativePreset: "Narrative Preset",
-      visualFormat: "Visual Format",
-      voiceFormat: "Voice & Format",
+      yourStory: "Your Story",
+      narrativeDirection: "Narrative Direction",
+      visualDirection: "Visual Direction",
+      audioFinishing: "Audio & Finishing",
       reviewGenerate: "Review & Generate",
       studioLiteWizard: "Studio Lite Wizard",
       cempaStudioLite: "CEMPA · STUDIO LITE",
@@ -1255,21 +1255,21 @@ export const en: TranslationDictionary = {
     reviewText31: "Vertical",
     reviewText32: "Square",
     reviewText33: "Landscape",
-    reviewText34: "2. Duration",
-    reviewText35: "3. Aspect Ratio",
-    reviewText36: "4. Narrative Preset",
-    reviewText37: "5. Visual Format",
-    reviewText38: "6. Visual Mode",
-    reviewText39: "7. Subtitles",
-    reviewText40: "8. Narration Voice",
-    reviewText41: "9. Background Music",
-    reviewText42: "10. Narration Structure",
+    reviewText34: "Duration",
+    reviewText35: "Aspect Ratio",
+    reviewText36: "Narrative Preset",
+    reviewText37: "Visual Format",
+    reviewText38: "Visual Mode",
+    reviewText39: "Subtitles",
+    reviewText40: "Narration Voice",
+    reviewText41: "Background Music",
+    reviewText42: "Narration Structure",
     reviewText43: "5. Review Your 10 Selections & Generate",
     reviewText44: "Final review",
     reviewText45: "Click Edit on any card to jump back to that step and fine-tune your selection.",
     reviewText46: "Verify every parameter before sending the project to the Cempa.ai pipeline.",
-    reviewText47: "1. Custom script",
-    reviewText48: "1. Idea prompt",
+    reviewText47: "Custom script",
+    reviewText48: "Idea prompt",
     reviewText49: "Edit",
     reviewText50: "(No content entered)",
     reviewText51: "Edit",
