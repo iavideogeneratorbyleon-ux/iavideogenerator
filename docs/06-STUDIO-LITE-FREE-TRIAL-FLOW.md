@@ -1,39 +1,96 @@
 # Cempai.ai — Studio Lite Free Trial & End-to-End User Journey
 
-## 1. Overview of the Studio Lite Free Trial Journey
-The `Studio Lite` product tier is designed to deliver a high-conversion, frictionless onboarding experience. It allows visitors to configure and preview a complete automated video generation before creating an account, leveraging an engagement-driven credit endowment model.
+## 1. Current Wizard and accepted evidence
 
----
+The presentation below is implemented on local main at
+e5b265fb9b4f8629c6b93dd1138d23fb5f8300e2 through M-C014, M-C017
+and M-C018. M-C015 checked five steps in EN/ES at mobile, tablet and desktop
+sizes with synthetic fixtures, plus Review Edit links, draft reload and
+consent-gated submission. This evidence covers the local Wizard.
+It does not establish a live Free Trial generation or provider cost.
 
-## 2. Step-by-Step User Flow & Alternatives
+| Step | Configuration |
+| --- | --- |
+| 1 — Your Story | P01 Idea & Script, P02 Video Duration |
+| 2 — Narrative Direction | P04 Narrative Preset, P10 Narration Structure |
+| 3 — Visual Direction | P03 Aspect Ratio, P05 Visual Format, P06 Scene Visual Mode |
+| 4 — Audio & Finishing | P08 Voice, P09 Music, P07 Subtitles |
+| 5 — Review & Generate | Review configuration, edit selections, accept required consent and generate |
 
-### Phase 1: Frictionless Wizard Setup (Steps 1 to 4)
-1. **Initial Access:** The user arrives at the platform and enters the `Studio Lite` wizard without requiring prior authentication.
-2. **Wizard Configuration:**
-   * **Step 1:** Defines the core concept (`userInputs.mode`: raw idea or custom script).
-   * **Step 2:** Selects the tone (dynamic, professional, casual, etc.) and aspect ratio (`9:16` vertical or `16:9` horizontal).
-   * **Step 3:** Chooses the ElevenLabs voice profile (e.g., `sofia`) and background music style.
-   * **Step 4:** Selects the visual diffusion style (e.g., `3d-render`, `cinematic`) and toggles burned-in subtitles.
+StudioLiteWorkspaceWizard.tsx and WizardContainer.tsx own the flow.
+wizardStorage.ts stores the draft and applies compatibility normalization.
+The current app can resume a pending generation after authentication
+following the initial consent and request. The authenticated Workspace
+submits to the pipeline route. Server configuration at this revision grants
+a newly created Free Trial account 50 initial credits and a standard
+generation requires 30. The server preflights the request, reserves credits
+with the job, and handles result-ready, completion and uncertain outcome
+states. A nominal successful first video leaves 20 credits at that baseline.
+See [Business Rules](02-BUSINESS-RULES.md) for the historical business-rule
+document and [Developer Handbook](08-DEVELOPER-HANDBOOK.md) for the active
+configuration and generationCredits.js references. These baseline numbers
+do not establish future Welcome entitlement, price or credit allocation.
 
-### Phase 2: Wizard Completion & Conversion Trigger (Step 5)
-1. **Terms Enforcement:** The "Generate Video Now" button remains locked until the user explicitly accepts the *Terms of Service* and *AI Content Generation Policy*.
-2. **Authentication Check:** Upon clicking generate, the frontend detects an unauthenticated session and opens the **Conversion Modal**, offering three distinct paths:
-   * **Path A (Free Trial — Primary Hook):** The user registers a new account. The system immediately endows the profile with **50 initial credits** and sets the plan to `free_trial`.
-   * **Path B (Pay Per Video):** Redirects to the pricing modal for a single-pass purchase ($4.99) for longer, watermark-free videos.
-   * **Path C (Pro Subscription):** Redirects to the monthly subscription tier ($29/mo) for full access.
+## 2. Approved Studio Lite product target
 
-### Phase 3: Free Trial Execution & Credit Economy
-If the user selects **Path A (Free Trial)**:
-1. **Draft Persistence:** The wizard state stored in `localStorage` (`wizardStorage.ts`) is automatically retrieved so no configuration is lost.
-2. **Credit Validation:** The backend verifies that the user holds `>= 30 credits` (possessing 50 fresh onboarding credits).
-3. **Backend Pipeline Processing (`llmService.js`):**
-   * **Duration Guardrail:** Automatically capped at a maximum of **30 seconds** total (divided into 4 to 5 scenes).
-   * **Language Separation:** Titles and voiceovers match the user's language (`en` or `es`), while visual prompts are structured strictly in English.
-4. **Credit Deduction:** Exactly **30 credits** are deducted for the generation, leaving a remaining balance of **20 credits**.
+Source: checkpoint v72 §§2–5, §§8.3, 8.12, 8.14, 8.17–8.20, 8.34–8.39
+and 8.82–8.93. Catalog labels and migration gaps reside in
+[Presets Architecture](09-STUDIO-LITE-PRESETS-ARCHITECTURE.MD).
 
-### Phase 4: Rendering and the Retention Loop
-1. **Media Compilation:** The backend coordinates ElevenLabs voice synthesis, visual asset generation, and final FFmpeg video rendering (including the platform watermark overlay required for `free_trial`).
-2. **The Endowed Progress Retention Effect:**
-   * The final video appears in the user's dashboard gallery.
-   * The user checks their balance and notices **20 remaining credits**.
-   * When attempting to generate a second video, the system prompts that 30 credits are required—blocking the action and opening the **Upgrade Modal**. This leverages their existing balance to encourage conversion to a paid tier.
+| Parameter | Approved target and relation to current code |
+| --- | --- |
+| P01 Idea & Script | Idea includes AI-assisted interpretation. Custom Script is available in all plans in the target. Preserve literal user content, identify possible existing Hook/CTA, and request approval for adaptation or translation. Current Free Trial policy blocks Custom Script. Quick Ideas use reusable suggestions. Lip Sync is a shared capability for scenes that need it, pending verification. |
+| P02 Video Duration | Free Trial 30 s, paid 30/60/90 s. Coordinate narrative, audio, media and final duration. Tolerance thresholds need evidence. Engine duration remains configurable by consumer and real limits. |
+| P03 Aspect Ratio | Trial 9:16, paid also 1:1 and 16:9. Resolution comes from product/plan policy. Show the effective choice and preserve framing and safe areas. |
+| P04 Narrative Preset | 14 approved presets for every plan. Separate topic, narrative treatment and artistic format. Legacy presets currently remain. |
+| P05 Visual Format | 16 approved shared styles, with three fixed Trial styles. Accept compatible combinations independently of narrative preset. |
+| P06 Scene Visual Mode | Trial Image + Camera Motion. Paid also Motion Scenes, Hybrid Media Mix and Short Video Clips. Current image_motion maps to static_only, and the Wizard rejects short clips. Target availability and exposure require separate validation. |
+| P07 Subtitles | Trial Default and No Subtitles. Paid also Enhanced, Keyword Highlight and Word-by-word. Baseline Automatic and the legacy style groups remain. |
+| P08 Voice | Eight per ES/EN in the paid target and three per language for Trial. Keep production language separate, respect the selected voice, reuse previews and revalidate script/timing. Listening and sample-quality audits remain open. |
+| P09 Music | AI Recommended, manual selection and No Music for all. Three manual tracks per preset for Trial and six for paid. Respect explicit selection, reuse library assets by metadata and verify files, suitability and rights. |
+| P10 Narration Structure | Hook & CTA and Continuous Narration for Trial and paid. Custom Hook & CTA is paid. Detect existing components for review and avoid duplication or unauthorized revision. |
+
+### Choice and review
+
+Show a contextual recommendation and require explicit selection or
+acceptance. Assign and disclose a single permitted choice such as the Trial
+duration. A per-step Use recommended settings action fills only unset
+choices. Preserve selections during back navigation and explain conflicts
+that require a correction. No Music, No Subtitles and Continuous Narration
+are valid choices. Keep explanations and warnings accessible. Use a
+mobile-first layout and clearly identified media samples rather than a
+permanent player or a fabricated preview of the user's output.
+
+Review shows the effective settings, their origin and total estimated
+credits before confirming. Provide the eligible balance before and after
+or the monetary total for an eligible guest. Changed or expired
+configuration or policy requires a new quote and confirmation. Quote
+without dispatching production. Preserve current consent checks until
+the separately approved consent and commercial contracts are implemented.
+
+### Platform Trial, purchase and delivery
+
+Free Trial is one eligible benefit across Platform's published productions.
+The user can start with any enabled product, preserve draft selections
+through account setup and use the eligible remaining balance. Welcome
+Credits expire 90 days after account creation. Activation, partial use,
+login and plan changes do not restart that window. Final allocations,
+anti-abuse controls and economic limits remain open. Guest Pay-per-video
+is the separately approved Lite route as a product goal. Free Account
+Pay as you go, Pro and Max use the shared wallet and their own eligibility.
+Buying credits does not confirm a generation. Keep the commercial
+confirmation distinct from Engine cost admission and expose no new
+checkout or generation capability based on this document.
+
+Creative Profile is optional and shared. Lite's optional Creator Kit
+applies authorized personal identity assets. Offer a start-from-scratch
+path and show effects in Review. Save a production's effective settings
+independently of later Profile or Kit edits. Use does not add a Wizard
+parameter or remove the required Trial watermark. Entitlements and
+storage limits remain open.
+
+Verify the usable output before settlement and delivery under the approved
+target workflow. Resolve uncertain or failed jobs through the shared
+recovery and commercial policies before replay. The product target
+includes safe recovery and download during its applicable retention term.
+The real benchmark and isolated dry-run gates remain blocked.
