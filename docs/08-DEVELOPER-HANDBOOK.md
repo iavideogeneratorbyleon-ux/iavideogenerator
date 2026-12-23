@@ -36,6 +36,45 @@ to the task authorization. Preserve other work and accepted evidence.
 
 ## 3. Core engineering rules
 
+### Shared capability and reuse
+
+Check authorized shared sources before adding or changing a value,
+component, contract, or capability. Compare current consumers and
+responsibilities before deciding where the change belongs.
+
+- **Shared UI and Design Tokens.** Check existing components such as
+  [InfoPopover](../client/src/components/ui/InfoPopover/InfoPopover.tsx)
+  and the semantic theme tokens before adding a component or style value.
+  Reuse compatible components through their existing interfaces and
+  preserve each Studio's layout and translation needs.
+- **Shared configuration and variables.** Check global defaults, shared
+  catalogs and policy adapters. Read plan and credit values from
+  [shared plan configuration](../server/config/studioLitePlans.json).
+  Keep presentation fallbacks aligned with their authoritative sources.
+- **Cempai Platform.** Reuse shared identity, access, eligibility, consent
+  and commercial rules across consumers. Route proposals to move or
+  change authority through CPIS.
+- **Cempai Engine.** Reuse compatible generation, media, rendering and
+  verification capabilities. Preserve technical admission, cost limits
+  and cinematic intent across Studios.
+- **Studio-specific responsibilities.** Keep product intent, workflow,
+  compatible defaults and presentation at the Studio level. Apply shared
+  policy through its existing interfaces.
+- **Single Contract Principle.** Check the active contract and its
+  consumers first. Use the existing validation path and preserve names,
+  schemas and established behavior unless a migration is approved.
+- **Avoid premature abstraction.** Keep distinct concepts separate.
+  Propose shared ownership when current consumers use the same behavior
+  and contract. Keep speculative reuse and unrelated refactoring out of
+  the current change.
+
+Report affected locations, consumers, proposed ownership and impact to
+CPIS through Owner Leon when you find cross-Studio reuse opportunities,
+duplicated sources of truth, or misplaced Platform or Engine
+responsibilities. If a shared change needs approval, pause the affected
+work and continue independent authorized tasks. Record non-blocking
+findings in the existing task report.
+
 ### Active contract and responsibilities
 
 - The Single Contract Principle means using the active request and validation

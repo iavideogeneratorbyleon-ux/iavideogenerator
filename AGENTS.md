@@ -30,6 +30,18 @@ Do not reconstruct undocumented decisions from memory or treat a checkpoint as a
 
 ## Engineering rules
 
+- Before introducing or changing a value, UI component, contract, or
+  capability, check existing authorized shared sources and reuse them where
+  appropriate.
+- Report potential cross-Studio reuse, duplicated sources of truth, or
+  misplaced Platform/Engine responsibilities to CPIS through Owner Leon.
+  Include affected locations, consumers, proposed ownership, and impact.
+- Do not duplicate shared behavior, centralize unrelated concepts, or
+  refactor outside the authorized scope.
+- If a shared change needs approval, pause only the affected work and
+  continue independent authorized tasks. Record non-blocking findings in
+  the existing task report.
+
 - Use the existing EN/ES translation architecture. Keep both dictionaries
   and their typed keys in parity. Keep interface locale separate from
   production language.
