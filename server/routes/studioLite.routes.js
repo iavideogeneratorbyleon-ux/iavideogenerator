@@ -16,6 +16,7 @@ const {
   getStudioLiteVoices,
   resolvePresetKey,
 } = require('../config/globals');
+const { getAllowedPresetsForProduct } = require('../config/params/presetParams');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
 const { resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
@@ -116,12 +117,13 @@ function buildStudioLiteCatalog({
     PLAN_PRESET_POLICIES?.free_trial ||
     {};
 
+  const allowedPresets = getAllowedPresetsForProduct(planPolicy.allowedPresets, 'studio_lite');
   const allowedPresetsSet =
-    planPolicy.allowedPresets === 'all'
+    allowedPresets === 'all'
       ? null
       : new Set(
-        Array.isArray(planPolicy.allowedPresets)
-          ? planPolicy.allowedPresets
+        Array.isArray(allowedPresets)
+          ? allowedPresets
           : ['default']
       );
 

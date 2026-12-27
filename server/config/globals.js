@@ -406,7 +406,7 @@ const PRESET_DEFAULTS = {
   music: { ...MUSIC_DEFAULTS }
 };
 
-// Single source of truth for base presets (1c — userInputs.preset) — 16 presets
+// Single source of truth for base presets (1c — userInputs.preset)
 const PRESETS = {
   default: {
     key: 'default',
@@ -1079,6 +1079,85 @@ const PRESETS = {
     }
   }
 };
+
+// Studio Lite additions reuse established media and voice capabilities.
+Object.assign(PRESETS, {
+  how_to_tutorials: {
+    ...PRESETS.educational,
+    key: 'how_to_tutorials',
+    order: 16,
+    label: 'Guías y tutoriales',
+    studioLiteOnly: true,
+    scriptDirective: {
+      tone: 'practical, clear and instructional: state the outcome, demonstrate steps in dependency order and show how to check the result',
+      pacing: 'steady_explained',
+      hookStyle: 'show the task outcome and any supplied prerequisites',
+      ctaStyle: 'recap the result and suggest one relevant next action when requested'
+    },
+    visualDirective: {
+      ...PRESETS.educational.visualDirective,
+      compositionHint: 'keep the active step and its inputs in clear view; frame the result so it can be checked'
+    },
+    renderDirective: {
+      ...PRESETS.educational.renderDirective,
+      cameraMotion: 'explainer_pull'
+    },
+    musicDirective: {
+      ...PRESETS.educational.musicDirective,
+      category: 'how_to_tutorials'
+    }
+  },
+  documentary_informative: {
+    ...PRESETS.biographies,
+    key: 'documentary_informative',
+    order: 17,
+    label: 'Documental e informativo',
+    studioLiteOnly: true,
+    scriptDirective: {
+      tone: 'neutral and evidence-led: establish context, attribute supplied facts, distinguish uncertainty from evidence and avoid invented quotes or events',
+      pacing: 'measured_investigative',
+      hookStyle: 'pose a factual question or establish the subject and context',
+      ctaStyle: 'close with what the evidence supports and preserve meaningful uncertainty'
+    },
+    visualDirective: {
+      ...PRESETS.biographies.visualDirective,
+      compositionHint: 'use observational framing; distinguish illustrative reconstructions from evidence'
+    },
+    renderDirective: {
+      ...PRESETS.biographies.renderDirective,
+      cameraMotion: 'documentary_glide'
+    },
+    musicDirective: {
+      ...PRESETS.biographies.musicDirective,
+      category: 'documentary_informative'
+    }
+  },
+  marketing_promotional: {
+    ...PRESETS.corporate_pro,
+    key: 'marketing_promotional',
+    order: 18,
+    label: 'Marketing y promoción',
+    studioLiteOnly: true,
+    scriptDirective: {
+      tone: 'concise and benefit-led: connect an audience need to the supplied offer, support benefits with provided evidence and avoid invented claims or urgency',
+      pacing: PRESETS.viral_social.scriptDirective.pacing,
+      hookStyle: 'establish the audience need or the offer’s documented benefit',
+      ctaStyle: 'offer one clear next action when the selected narration structure calls for it'
+    },
+    visualDirective: {
+      ...PRESETS.corporate_pro.visualDirective,
+      compositionHint: 'keep the product or service recognizable and illustrate its supplied benefit with a clear focal point'
+    },
+    renderDirective: {
+      ...PRESETS.corporate_pro.renderDirective,
+      cameraMotion: 'smooth_drift'
+    },
+    musicDirective: {
+      ...PRESETS.corporate_pro.musicDirective,
+      category: 'marketing_promotional'
+    }
+  }
+});
 
 // Derived maps from PRESETS so legacy consumers keep working without duplication
 const BASE_PRESET_MODIFIERS = Object.fromEntries(

@@ -15,7 +15,10 @@
     "biographies": ["bio_archive", "bio_sand", "bio_box"],
     "finance_business": ["fin_crisp", "fin_emerald", "fin_pill"],
     "reviews_comparisons": ["rev_verdict", "rev_vs_box", "rev_amber"],
-    "minimalist": ["min_whisper", "min_serif", "min_soft_pill"]
+    "minimalist": ["min_whisper", "min_serif", "min_soft_pill"],
+    "how_to_tutorials": ["educational_cyan", "educational_pill", "min_soft_pill"],
+    "documentary_informative": ["bio_archive", "travel_field", "default_clean"],
+    "marketing_promotional": ["corp_executive", "viral_white", "rev_amber"]
   },
   "styles": {
     "default_clean": {"fontFamily": "Inter", "rgba": [248, 246, 242, 255], "outlineRgba": [10, 10, 12, 245], "boxRgba": [10, 10, 12, 0], "showBox": false},

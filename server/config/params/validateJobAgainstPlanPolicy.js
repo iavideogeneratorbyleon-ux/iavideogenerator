@@ -182,7 +182,7 @@ function findVoiceMeta({ voiceKey = null, voiceId = null } = {}) {
   return null;
 }
 
-function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null } = {}) {
+function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null, product = null } = {}) {
   const rawObj = jobInput && typeof jobInput === 'object' ? jobInput : {};
   const nestedSettings =
     rawObj.settings && typeof rawObj.settings === 'object'
@@ -381,9 +381,10 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null } = {}) {
     : null;
 
   if (normalizedPreset) {
+    const allowedPresets = presetParams.getAllowedPresetsForProduct(policy.allowedPresets, product);
     if (
       !isListAllowed(
-        policy.allowedPresets,
+        allowedPresets,
         normalizedPreset,
         normalizePresetKeySafe
       )
@@ -395,7 +396,7 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null } = {}) {
           `Preset '${normalizedPreset}' is not allowed for plan '${normalizedPlan}'.`,
           {
             requested: normalizedPreset,
-            allowed: policy.allowedPresets
+            allowed: allowedPresets
           }
         )
       );

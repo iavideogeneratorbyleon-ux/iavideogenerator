@@ -220,9 +220,11 @@ function resolveMotionType(
     return token;
   }
   const baseKey = resolvePresetKey(token);
+  const configuredMotion = PRESETS?.[baseKey]?.renderDirective?.cameraMotion;
   return (
     PRESETS?.[baseKey]?.motion ||
     BASE_PRESET_MOTION_MAP[baseKey] ||
+    (Object.hasOwn(CAMERA_MOTION_PROFILES, configuredMotion) ? configuredMotion : null) ||
     CAMERA_MOTION_PROFILES[baseKey]?.motion ||
     MOTION_DEFAULTS.defaultMotionType
   );

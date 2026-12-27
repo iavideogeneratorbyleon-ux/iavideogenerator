@@ -53,7 +53,6 @@ export interface PlanWizardPolicy {
   defaultCategoryId: string;
   variantsDisabled: boolean;
   variants: PlanOptionAccessRule<string>;
-  presets: PlanOptionAccessRule<string>;
   defaultPresetId: string;
   styleFormats: PlanOptionAccessRule<string>;
   defaultStyleFormatId: string;
@@ -239,11 +238,6 @@ export const GLOBAL_ADMIN_PLAN_CONFIG: GlobalAdminPlanConfig = {
       defaultCategoryId: 'educational_and_explanatory',
       variantsDisabled: true,
       variants: { mode: 'allowlist', allowed: [], locked: [] },
-      presets: {
-        mode: 'allowlist',
-        allowed: ['default', 'educational', 'minimalist'],
-        locked: [],
-      },
       defaultPresetId: 'educational',
       styleFormats: {
         mode: 'allowlist',
@@ -278,7 +272,6 @@ export const GLOBAL_ADMIN_PLAN_CONFIG: GlobalAdminPlanConfig = {
       defaultCategoryId: 'educational_and_explanatory',
       variantsDisabled: true,
       variants: { mode: 'allowlist', allowed: [], locked: [] },
-      presets: { mode: 'all', locked: [] },
       defaultPresetId: 'educational',
       styleFormats: { mode: 'all', locked: [] },
       defaultStyleFormatId: 'minimalist_flat',
@@ -309,7 +302,6 @@ export const GLOBAL_ADMIN_PLAN_CONFIG: GlobalAdminPlanConfig = {
       defaultCategoryId: 'educational_and_explanatory',
       variantsDisabled: true,
       variants: { mode: 'allowlist', allowed: [], locked: [] },
-      presets: { mode: 'all', locked: [] },
       defaultPresetId: 'cinematic',
       styleFormats: { mode: 'all', locked: [] },
       defaultStyleFormatId: 'realistic',
@@ -340,7 +332,6 @@ export const GLOBAL_ADMIN_PLAN_CONFIG: GlobalAdminPlanConfig = {
       defaultCategoryId: 'educational_and_explanatory',
       variantsDisabled: true,
       variants: { mode: 'allowlist', allowed: [], locked: [] },
-      presets: { mode: 'all', locked: [] },
       defaultPresetId: 'cinematic',
       styleFormats: { mode: 'all', locked: [] },
       defaultStyleFormatId: 'realistic',

@@ -36,7 +36,7 @@ const {
   resolvePlanPolicy
 } = require('../utils/sharedHelpers');
 const { renderWatermarkPng } = require('../utils/watermark');
-const { buildBaseVideoFilter } = require('../utils/cameraMotion');
+const { buildBaseVideoFilter, CAMERA_MOTION_PROFILES } = require('../utils/cameraMotion');
 
 ffmpeg.setFfmpegPath(ffmpegPath);
 ffmpeg.setFfprobePath(ffprobePath);
@@ -1012,8 +1012,17 @@ function resolveRenderConfig(masterPayload = {}) {
     ? resolveGlobalPresetKey(variantMeta.basePreset)
     : resolvedBasePresetKey;
 
+  const enginePreset = PRESETS[effectiveBasePreset];
+  const engineRender = enginePreset?.renderDirective;
   const presetKey = resolveRenderPresetKey(effectiveBasePreset);
-  const presetConfig = PRESET_CONFIGS[presetKey] || PRESET_CONFIGS.default;
+  const presetConfig = Object.hasOwn(CAMERA_MOTION_PROFILES, engineRender?.cameraMotion)
+    ? {
+        key: effectiveBasePreset,
+        label: enginePreset.label,
+        motion: engineRender.cameraMotion,
+        eqFilter: engineRender.eqFilter
+      }
+    : PRESET_CONFIGS[presetKey] || PRESET_CONFIGS.default;
 
   const rawVisualStyleCandidate =
     canonicalContext?.visualStyle ||

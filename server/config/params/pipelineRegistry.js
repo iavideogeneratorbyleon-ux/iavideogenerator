@@ -20,6 +20,7 @@ const {
   normalizeMediaMode: normalizeSharedMediaMode,
   getAspectDimensions
 } = require('../../utils/sharedHelpers');
+const { getAllowedPresetsForProduct } = require('./presetParams');
 
 const PIPELINE_DEFAULTS = {
   defaultPlanKey: GLOBAL_PIPELINE_DEFAULTS?.defaultPlanKey || 'free_trial',
@@ -335,12 +336,12 @@ function getPipelineCapabilities(
       ? policy.allowedDurationsSec.map((d) => Number(d)).filter(Number.isFinite)
       : [PIPELINE_DEFAULTS.defaultDurationSeconds];
 
-  const allPresetKeys = Object.keys(PRESETS || {});
+  const presetPolicyKeys = getAllowedPresetsForProduct(policy.allowedPresets, product);
   const allowedPresets =
-    policy.allowedPresets === 'all'
-      ? allPresetKeys
-      : Array.isArray(policy.allowedPresets) && policy.allowedPresets.length > 0
-        ? policy.allowedPresets.map((p) => resolvePresetKey(p))
+    presetPolicyKeys === 'all'
+      ? Object.keys(PRESETS || {})
+      : Array.isArray(presetPolicyKeys) && presetPolicyKeys.length > 0
+        ? presetPolicyKeys.map((p) => resolvePresetKey(p))
         : [PIPELINE_DEFAULTS.defaultPreset];
 
   const allVariantKeys = Object.keys(PRESET_VARIANTS || {});

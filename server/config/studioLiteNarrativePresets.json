@@ -1,0 +1,6 @@
+{
+  "informEducate": ["educational", "how_to_tutorials", "documentary_informative"],
+  "storiesEntertainment": ["storytelling", "cinematic", "horror_mystery", "humor_comedy"],
+  "inspireConnect": ["motivational", "travel_nature", "biographies"],
+  "businessSocialMedia": ["viral_social", "corporate_pro", "marketing_promotional", "reviews_comparisons"]
+}

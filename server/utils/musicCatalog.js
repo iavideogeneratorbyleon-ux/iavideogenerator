@@ -48,7 +48,8 @@ function buildPresetTracks({
     const num = String(i).padStart(2, '0');
     const key = `${preset}_${num}`;
     const def = trackDefs[i - 1] || {};
-    const fileName = `${folderName}/${MUSIC_CATALOG_DEFAULTS.trackFilePrefix}${num}${MUSIC_CATALOG_DEFAULTS.trackFileExtension}`;
+    const fileName = def.fileName ||
+      `${folderName}/${MUSIC_CATALOG_DEFAULTS.trackFilePrefix}${num}${MUSIC_CATALOG_DEFAULTS.trackFileExtension}`;
     const itemHasAudio =
       typeof def.hasAudio === 'boolean' ? def.hasAudio : Boolean(hasAudio);
 
@@ -306,6 +307,21 @@ const PRESET_DEFINITIONS = [
       { label: 'Pure White Pad', moods: ['minimalist', 'ambient', 'quiet', 'focus'] },
       { label: 'Balanced Metro Bed', moods: ['minimalist', 'steady', 'clean', 'direct'] }
     ]
+  }),
+  buildPresetTracks({
+    preset: 'how_to_tutorials',
+    count: 1,
+    trackDefs: [{ fileName: 'tech_modern.mp3', label: 'Tech Modern' }]
+  }),
+  buildPresetTracks({
+    preset: 'documentary_informative',
+    count: 1,
+    trackDefs: [{ fileName: 'cinematic_tension.mp3', label: 'Cinematic Tension' }]
+  }),
+  buildPresetTracks({
+    preset: 'marketing_promotional',
+    count: 1,
+    trackDefs: [{ fileName: 'upbeat_hype.mp3', label: 'Upbeat Hype' }]
   })
 ];
 

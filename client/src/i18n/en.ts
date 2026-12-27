@@ -186,6 +186,12 @@ export interface TranslationDictionary {
       reflectiveChronologicalLifeStoriesAndDefiningTurning: string;
       financeBusiness: string;
       pragmaticAnalyticalBreakdownsOfMarketsMoneyAnd: string;
+      howToTutorials: string;
+      howToTutorialsDescription: string;
+      documentaryInformative: string;
+      documentaryInformativeDescription: string;
+      marketingPromotional: string;
+      marketingPromotionalDescription: string;
       reviewsComparisons: string;
       candidStructuredVerdictsAndSideBySide: string;
       minimalist: string;
@@ -500,6 +506,14 @@ export interface TranslationDictionary {
     };
   };
   wizardContract: {
+    presetFamilies: {
+      informEducate: string;
+      storiesEntertainment: string;
+      inspireConnect: string;
+      businessSocialMedia: string;
+    };
+    chooseAvailableNarrativePreset: string;
+    savedNarrativePreset: string;
     ideaOrScriptRequired: string;
     defaultVideoTitle: string;
     pipelineConnectionError: string;
@@ -873,7 +887,7 @@ export const en: TranslationDictionary = {
     studioLiteWorkspaceWizard: {
       default: "Default",
       balancedClearAndEngagingPacingWithNatural: "Balanced, clear, and engaging pacing with natural framing.",
-      cinematic: "Cinematic",
+      cinematic: "Cinematic & Dramatic",
       dramaticEvocativeStorytellingWithCinemaLightingAnd: "Dramatic, evocative storytelling with cinema lighting and depth.",
       educationalExplanatory: "Educational & Explanatory",
       clearStructuredExplanationsDesignedForEasyLearning: "Clear, structured explanations designed for easy learning.",
@@ -895,10 +909,16 @@ export const en: TranslationDictionary = {
       eerieSuspensefulPacingWithMoodyShadowsAnd: "Eerie, suspenseful pacing with moody shadows and tension.",
       humorComedy: "Humor & Comedy",
       lightheartedWittyPlayfulDeliveryWithSnappyTiming: "Lighthearted, witty, playful delivery with snappy timing.",
-      biographiesPersonalHistory: "Biographies & Personal History",
+      biographiesPersonalHistory: "Biographies & Personal Stories",
       reflectiveChronologicalLifeStoriesAndDefiningTurning: "Reflective, chronological life stories and defining turning points.",
       financeBusiness: "Finance & Business",
       pragmaticAnalyticalBreakdownsOfMarketsMoneyAnd: "Pragmatic, analytical breakdowns of markets, money, and strategy.",
+      howToTutorials: "How-to & Tutorials",
+      howToTutorialsDescription: "Guides viewers through ordered steps and shows how to check the result.",
+      documentaryInformative: "Documentary & Informative",
+      documentaryInformativeDescription: "Explores a subject through context, attributed facts and observation.",
+      marketingPromotional: "Marketing & Promotional",
+      marketingPromotionalDescription: "Explains an offer and its supported benefits for a specific audience.",
       reviewsComparisons: "Reviews & Comparisons",
       candidStructuredVerdictsAndSideBySide: "Candid, structured verdicts and side-by-side product comparisons.",
       minimalist: "Minimalist",
@@ -1213,6 +1233,14 @@ export const en: TranslationDictionary = {
     },
   },
   wizardContract: {
+    presetFamilies: {
+      informEducate: "Inform & Educate",
+      storiesEntertainment: "Stories & Entertainment",
+      inspireConnect: "Inspire & Connect",
+      businessSocialMedia: "Business & Social Media",
+    },
+    chooseAvailableNarrativePreset: "Choose a narrative preset available for your plan.",
+    savedNarrativePreset: "Saved narrative preset",
     ideaOrScriptRequired: "Idea or script content is required to generate the video.",
     defaultVideoTitle: "Studio Lite Video",
     pipelineConnectionError: "Connection error with the pipeline server. Make sure the backend is running.",

@@ -256,6 +256,36 @@ const PRESET_LOCALIZED_TEXT: Record<
       es: getTranslations('es').uiText.studioLiteWorkspaceWizard.pragmaticAnalyticalBreakdownsOfMarketsMoneyAnd,
     },
   },
+  how_to_tutorials: {
+    label: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.howToTutorials,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.howToTutorials,
+    },
+    description: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.howToTutorialsDescription,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.howToTutorialsDescription,
+    },
+  },
+  documentary_informative: {
+    label: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.documentaryInformative,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.documentaryInformative,
+    },
+    description: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.documentaryInformativeDescription,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.documentaryInformativeDescription,
+    },
+  },
+  marketing_promotional: {
+    label: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.marketingPromotional,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.marketingPromotional,
+    },
+    description: {
+      en: getTranslations('en').uiText.studioLiteWorkspaceWizard.marketingPromotionalDescription,
+      es: getTranslations('es').uiText.studioLiteWorkspaceWizard.marketingPromotionalDescription,
+    },
+  },
   reviews_comparisons: {
     label: { en: getTranslations('en').uiText.studioLiteWorkspaceWizard.reviewsComparisons, es: getTranslations('es').uiText.studioLiteWorkspaceWizard.reviewsComparisons },
     description: {
@@ -303,6 +333,12 @@ interface RemoteCatalogState {
     allowedResolutions?: ResolutionOption[];
     musicSelection?: string;
   };
+}
+
+function isPresetAvailable(presetId: string, plan: PlanTier, catalog: RemoteCatalogState | null) {
+  return catalog?.plan === plan && catalog.presets?.some(
+    (preset) => preset.id === presetId && (preset.availableForPlan ?? !preset.isPaidOnly)
+  );
 }
 
 function resolveWizardPolicy(plan: PlanTier, catalog?: RemoteCatalogState | null): PlanWizardPolicy {
@@ -442,9 +478,6 @@ function sanitizeDraftForPolicy(
   const voiceList: VoiceOptionItem[] = catalogOverride?.voices?.length
     ? dedupeById(catalogOverride.voices)
     : [];
-  const presetList: PresetOptionItem[] = catalogOverride?.presets?.length
-    ? dedupeById(catalogOverride.presets)
-    : [];
 
   const requestedScriptMode =
     draft.mode === "custom_script" || (draft.mode as string) === "script";
@@ -472,21 +505,8 @@ function sanitizeDraftForPolicy(
   const activeCategoryDef =
     categoryList.find((c) => c.id === nextCategoryId) || defaultCatCandidate;
 
-  const rawPresetCandidate =
-    draft.presetId ||
-    activeCategoryDef?.basePreset ||
-    catalogOverride?.defaults?.preset ||
-    "default";
-  const matchedPreset = presetList.find((p) => p.id === rawPresetCandidate);
-  const presetEnabled = matchedPreset
-    ? typeof matchedPreset.availableForPlan === "boolean"
-      ? matchedPreset.availableForPlan
-      : !matchedPreset.isPaidOnly ||
-        isPolicyListAllowed(policy.presets, rawPresetCandidate)
-    : isPolicyListAllowed(policy.presets, rawPresetCandidate);
-  const nextPresetId = presetEnabled
-    ? rawPresetCandidate
-    : catalogOverride?.defaults?.preset || policy.defaultPresetId;
+  // Retain saved identifiers until the user explicitly replaces an unavailable preset.
+  const nextPresetId = draft.presetId || activeCategoryDef?.basePreset || policy.defaultPresetId;
 
   const mappedStyle = draft.visualFormatId;
   const matchedFormat = formatList.find((f) => f.id === mappedStyle);
@@ -954,45 +974,24 @@ function StudioLiteWorkspaceWizard({
       const matchedCategory =
         activeCategories.find((c) => c.basePreset === presetId) ||
         activeCategories.find((c) => c.id === presetId);
-      const hasRemoteFormats = Boolean(remoteCatalog?.formats?.length);
-
-      updateDraft((prev) => {
-        const targetCategoryId = matchedCategory?.id || prev.categoryId;
-        const defaultFmt =
-          activeFormats.find((f) => f.id === planPolicy.defaultStyleFormatId) ||
-          activeFormats[0];
-        const nextStyle =
-          defaultFmt &&
-          isFormatEnabledForCatalog(
-            defaultFmt,
-            planPolicy.styleFormats,
-            hasRemoteFormats
-          )
-            ? defaultFmt.id
-            : prev.visualFormatId;
-
-        return {
-          ...prev,
-          categoryId: targetCategoryId,
-          presetVariant: null,
-          presetId,
-          visualFormatId: nextStyle,
-          musicKey: "auto_mix",
-        };
-      });
+      updateDraft((prev) => ({
+        ...prev,
+        categoryId: matchedCategory?.id || prev.categoryId,
+        presetVariant: null,
+        presetId,
+      }));
     },
-    [
-      activeCategories,
-      activeFormats,
-      planPolicy.defaultStyleFormatId,
-      planPolicy.styleFormats,
-      remoteCatalog?.formats?.length,
-      updateDraft,
-    ]
+    [activeCategories, updateDraft]
   );
 
   const startGenerationFlow = useCallback(
     async (draftToRun: DraftWithOptions) => {
+      if (!isPresetAvailable(draftToRun.presetId, normalizedPlan, remoteCatalog)) {
+        updateDraft((prev) => ({ ...prev, currentStep: 2 }));
+        triggerValidationAlert(t.wizardContract.chooseAvailableNarrativePreset);
+        return;
+      }
+
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
         triggerValidationAlert(
@@ -1330,6 +1329,7 @@ function StudioLiteWorkspaceWizard({
       planPolicy.subtitleMode,
       remoteCatalog,
       triggerValidationAlert,
+      updateDraft,
       user,
     ]
   );
@@ -1338,6 +1338,7 @@ function StudioLiteWorkspaceWizard({
     if (
       isAuthenticated &&
       wizardState.pendingGenerateAfterAuth &&
+      remoteCatalog?.plan === normalizedPlan &&
       !isProcessing
     ) {
       const draftSnapshot = wizardState.draft as DraftWithOptions;
@@ -1350,7 +1351,7 @@ function StudioLiteWorkspaceWizard({
       setWizardState(clearedPendingState);
       void startGenerationFlow(draftSnapshot);
     }
-  }, [isAuthenticated, isProcessing, startGenerationFlow, wizardState]);
+  }, [isAuthenticated, isProcessing, normalizedPlan, remoteCatalog?.plan, startGenerationFlow, wizardState]);
 
   const currentStep = wizardState.draft.currentStep;
 
@@ -1377,6 +1378,13 @@ function StudioLiteWorkspaceWizard({
         t.wizardContract.contentRequiredToContinue,
         { step1Field: "prompt" }
       );
+      return;
+    }
+
+    if ((currentStep === 2 || currentStep === 5) &&
+        !isPresetAvailable(wizardState.draft.presetId, normalizedPlan, remoteCatalog)) {
+      if (currentStep !== 2) updateDraft((prev) => ({ ...prev, currentStep: 2 }));
+      triggerValidationAlert(t.wizardContract.chooseAvailableNarrativePreset);
       return;
     }
 
@@ -1427,10 +1435,7 @@ function StudioLiteWorkspaceWizard({
 
   const selectedVariant = activeVariants[0];
 
-  const selectedPreset =
-    activePresets.find((item) => item.id === wizardState.draft.presetId) ||
-    activePresets.find((item) => item.id === planPolicy.defaultPresetId) ||
-    activePresets[0];
+  const selectedPreset = activePresets.find((item) => item.id === wizardState.draft.presetId);
 
   const selectedFormat =
     activeFormats.find(
@@ -1446,8 +1451,13 @@ function StudioLiteWorkspaceWizard({
     ) ||
     activeVoices[0];
 
-  const activePresetLabels = selectedPreset?.label ??
-    PRESET_LOCALIZED_TEXT[wizardState.draft.presetId]?.label ?? PRESET_LOCALIZED_TEXT.default.label;
+  const savedPresetLabels = {
+    en: getTranslations("en").wizardContract.savedNarrativePreset,
+    es: getTranslations("es").wizardContract.savedNarrativePreset,
+  };
+  const activePresetLabels = wizardState.draft.presetId === "default"
+    ? savedPresetLabels
+    : selectedPreset?.label ?? PRESET_LOCALIZED_TEXT[wizardState.draft.presetId]?.label ?? savedPresetLabels;
   const activeFormatLabel = selectedFormat?.label[lang] || getCatalogText(
     lang, "visualFormats", wizardState.draft.visualFormatId, wizardState.draft.visualFormatId
   );
@@ -1520,6 +1530,7 @@ function StudioLiteWorkspaceWizard({
                 section={currentStep === 2 ? "preset" : "format"}
                 presets={activePresets}
                 presetId={wizardState.draft.presetId}
+                presetLabel={activePresetLabels[lang]}
                 selectedFormatId={wizardState.draft.visualFormatId}
                 planTier={normalizedPlan}
                 formats={activeFormats}

@@ -10,6 +10,7 @@ import {
   getPlanWizardPolicy,
   type PlanTier,
 } from "./wizardPlanConfig";
+import studioLiteNarrativePresets from "../../../../server/config/studioLiteNarrativePresets.json";
 import styles from "./WizardStep2.module.css";
 
 export type WizardStep2ErrorField = "presetId" | "selectedFormatId" | null;
@@ -24,6 +25,7 @@ interface WizardStep2Props {
   section: "preset" | "format";
   presets: PresetOptionItem[];
   presetId: string;
+  presetLabel: string;
   selectedFormatId: string;
   planTier: PlanTier;
   formats: CatalogFormatItem[];
@@ -58,6 +60,7 @@ function WizardStep2({
   section,
   presets,
   presetId,
+  presetLabel,
   selectedFormatId,
   planTier,
   formats,
@@ -87,12 +90,7 @@ function WizardStep2({
     });
   }, [errorField, errorNonce]);
 
-  const uniquePresets = presets.filter(
-    (item, idx, arr) =>
-      item?.id && arr.findIndex((p) => p.id === item.id) === idx
-  );
-
-  const activePreset = uniquePresets.find((p) => p.id === presetId);
+  const presetsById = new Map(presets.map((preset) => [preset.id, preset]));
   const activeFormat = formats.find((f) => f.id === selectedFormatId);
 
   return section === "preset" ? (
@@ -119,51 +117,63 @@ function WizardStep2({
               }
             />
           </h3>
-          {activePreset && (
-            <span className={styles.sectionSelection}>
-              {activePreset.label[lang]}
-            </span>
-          )}
+          <span className={styles.sectionSelection}>{presetLabel}</span>
         </div>
 
-        <div className={styles.presetsGrid}>
-          {uniquePresets.map((preset) => {
-            const catalogAvailable =
-              typeof preset.availableForPlan === "boolean"
-                ? preset.availableForPlan
-                : !preset.isPaidOnly;
-            const isSelected = presetId === preset.id;
-            const catalogTag = preset.trending
-              ? t.uiText.wizardStep2.trending
-              : preset.isNew
-              ? t.uiText.wizardStep2.new
-              : null;
+        <div className={styles.presetGroups}>
+          {(Object.keys(studioLiteNarrativePresets) as Array<keyof typeof studioLiteNarrativePresets>).map((family) => {
+            const options = studioLiteNarrativePresets[family].flatMap((id) => {
+              const option = presetsById.get(id);
+              return option ? [option] : [];
+            });
+            if (!options.length) return null;
 
             return (
-              <button
-                key={preset.id}
-                type="button"
-                disabled={!catalogAvailable}
-                onClick={() => onSelectPreset(preset.id)}
-                className={`${styles.presetCard} ${
-                  isSelected ? styles.optionCardSelected : ""
-                } ${!catalogAvailable ? styles.optionCardLocked : ""} ${
-                  errorField === "presetId" ? styles.cardErrorBorder : ""
-                }`}
-              >
-                <div className={styles.cardTopRow}>
-                  <span className={styles.cardTitle}>
-                    {!catalogAvailable ? "🔒 " : ""}
-                    {preset.label[lang]}
-                  </span>
-                  <span className={styles.cardBadge}>
-                    {catalogTag || preset.badge[lang]}
-                  </span>
+              <div key={family}>
+                <h4 className={styles.presetGroupHeading}>{t.wizardContract.presetFamilies[family]}</h4>
+                <div className={styles.presetsGrid}>
+                  {options.map((preset) => {
+                    const catalogAvailable =
+                      typeof preset.availableForPlan === "boolean"
+                        ? preset.availableForPlan
+                        : !preset.isPaidOnly;
+                    const isSelected = presetId === preset.id;
+                    const catalogTag = preset.trending
+                      ? t.uiText.wizardStep2.trending
+                      : preset.isNew
+                      ? t.uiText.wizardStep2.new
+                      : null;
+
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={!catalogAvailable}
+                        aria-pressed={isSelected}
+                        onClick={() => onSelectPreset(preset.id)}
+                        className={`${styles.presetCard} ${
+                          isSelected ? styles.optionCardSelected : ""
+                        } ${!catalogAvailable ? styles.optionCardLocked : ""} ${
+                          errorField === "presetId" ? styles.cardErrorBorder : ""
+                        }`}
+                      >
+                        <div className={styles.cardTopRow}>
+                          <span className={styles.cardTitle}>
+                            {!catalogAvailable ? "🔒 " : ""}
+                            {preset.label[lang]}
+                          </span>
+                          <span className={styles.cardBadge}>
+                            {catalogTag || preset.badge[lang]}
+                          </span>
+                        </div>
+                        {preset.description[lang] && (
+                          <p className={styles.presetDesc}>{preset.description[lang]}</p>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-                {preset.description[lang] && (
-                  <p className={styles.presetDesc}>{preset.description[lang]}</p>
-                )}
-              </button>
+              </div>
             );
           })}
         </div>

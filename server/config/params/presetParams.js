@@ -6,6 +6,20 @@ const {
   PRESET_DEFAULTS,
   resolvePresetKey
 } = require('../globals');
+const studioLiteNarrativePresets = require('../studioLiteNarrativePresets.json');
+
+function getAllowedPresetsForProduct(allowedPresets, product) {
+  if (product !== 'studio_lite') {
+    return allowedPresets === 'all'
+      ? Object.keys(PRESETS).filter((key) => !PRESETS[key].studioLiteOnly)
+      : allowedPresets;
+  }
+  if (!Array.isArray(allowedPresets)) return allowedPresets;
+  const supported = Object.values(studioLiteNarrativePresets).flat().filter(
+    (key) => Object.hasOwn(PRESETS, key) && PRESETS[key].enabled !== false
+  );
+  return [...new Set([...allowedPresets, ...supported])];
+}
 
 function normalizeVariantToken(rawVariant) {
   if (!rawVariant || typeof rawVariant !== 'string') return null;
@@ -152,6 +166,7 @@ module.exports = {
   normalizeVariantToken,
   resolvePresetVariant,
   getPresetVoiceBundle,
+  getAllowedPresetsForProduct,
   resolvePresetKey,
   resolvePresetParams
 };

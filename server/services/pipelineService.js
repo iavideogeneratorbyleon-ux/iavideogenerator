@@ -111,13 +111,39 @@ function resolveEffectiveMediaMode({
     : fallbackMode;
 }
 
+function applyStudioLitePresetDirection(resolved, settings, payload, product) {
+  const preset = PRESETS[settings.presetKey];
+  if (product !== 'studio_lite' || !preset?.studioLiteOnly) return resolved;
+
+  const voiceAndScript = resolved?.voiceAndScript;
+  const explicitTone = [payload.tone, payload.userInputs?.tone, payload.settings?.tone]
+    .find((value) => typeof value === 'string' && value.trim());
+  return {
+    ...resolved,
+    voiceAndScript: {
+      ...voiceAndScript,
+      script: {
+        ...preset.scriptDirective,
+        ...voiceAndScript?.script,
+        ...(explicitTone ? { tone: explicitTone } : {})
+      },
+      audioMix: {
+        baseMusicVolume: preset.musicDirective.baseVolume,
+        fadeOutSeconds: preset.musicDirective.fadeOutSeconds,
+        ...voiceAndScript?.audioMix
+      }
+    }
+  };
+}
+
 function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
     return pipelineRegistry.resolvePipelineParameters(payload, adminOverrides);
   }
   const built = buildJobSettings(payload, resolvePlanPolicy(payload.meta?.userPlan));
   if (built && typeof built === 'object' && built.settings) {
-    return built.settings;
+    const product = normalizeKey(payload.meta?.product || payload.product, {}, PRODUCTS, 'studio_lite');
+    return applyStudioLitePresetDirection(built.settings, built.settings, payload, product);
   }
   const meta = payload?.meta || {};
   const userInputs = payload?.userInputs || {};
@@ -533,7 +559,7 @@ function preparePipeline(masterPayload = {}) {
   );
 
   resolvedParams = {
-    ...resolvedParams,
+    ...applyStudioLitePresetDirection(resolvedParams, jobSettings, rawInput, normalizedProduct),
     subtitles: resolveSubtitleParams({
       preset: normalizedPreset,
       variant: normalizedPresetVariant,
@@ -692,7 +718,7 @@ function preparePipeline(masterPayload = {}) {
     capabilities: jobCapabilities,
     planPolicy,
     rawInput
-  });
+  }, { product: normalizedProduct });
 
   if (!planGuard.valid) {
     const guardIssues = Array.isArray(planGuard.violations)
