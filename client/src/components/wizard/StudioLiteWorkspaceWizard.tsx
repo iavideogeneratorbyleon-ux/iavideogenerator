@@ -449,6 +449,15 @@ function isCategoryEnabledForCatalog(
 
 const publicVisualFormats = new Set(Object.values(studioLiteVisualFormats.families).flat());
 
+function getStudioLiteVisualFormatText(language: "en" | "es", key: string, fallbackLabel: string) {
+  const localized = studioLiteVisualFormats.presentation[language];
+  if (Object.hasOwn(localized, key)) return localized[key as keyof typeof localized];
+  return {
+    label: getCatalogText(language, "visualFormats", key, fallbackLabel),
+    description: getCatalogText(language, "visualFormatDescriptions", key, ""),
+  };
+}
+
 function getVisualFormatError(draft: StudioLiteDraft, plan: PlanTier, catalog: RemoteCatalogState | null) {
   if (draft.visualFormatId === "3d_render" && !draft.visualFormatConfirmed) {
     return "confirmSaved3dRender";
@@ -757,25 +766,24 @@ function StudioLiteWorkspaceWizard({
                   publicVisualFormats.has(style.key) &&
                   (style.key !== "3d_render" || style.family === "animation_and_3d")
                 )
-                .map((style: { key: string; label?: string; trending?: boolean; isNew?: boolean; availableForPlan?: boolean }) => ({
-                  id: style.key,
-                  badge: {
-                    en: style.trending ? "Trending" : style.isNew ? "New" : "Style",
-                    es: style.trending ? "Tendencia" : style.isNew ? "Nuevo" : "Estilo",
-                  },
-                  label: {
-                    en: getCatalogText("en", "visualFormats", style.key, style.label || style.key),
-                    es: getCatalogText("es", "visualFormats", style.key, style.label || style.key),
-                  },
-                  description: {
-                    en: getCatalogText("en", "visualFormatDescriptions", style.key, ""),
-                    es: getCatalogText("es", "visualFormatDescriptions", style.key, ""),
-                  },
-                  isPaidOnly: style.availableForPlan === false,
-                  trending: Boolean(style.trending),
-                  isNew: Boolean(style.isNew),
-                  availableForPlan: style.availableForPlan === true,
-                }))
+                .map((style: { key: string; label?: string; trending?: boolean; isNew?: boolean; availableForPlan?: boolean }) => {
+                  const fallbackLabel = style.label || style.key;
+                  const en = getStudioLiteVisualFormatText("en", style.key, fallbackLabel);
+                  const es = getStudioLiteVisualFormatText("es", style.key, fallbackLabel);
+                  return {
+                    id: style.key,
+                    badge: {
+                      en: style.trending ? "Trending" : style.isNew ? "New" : "Style",
+                      es: style.trending ? "Tendencia" : style.isNew ? "Nuevo" : "Estilo",
+                    },
+                    label: { en: en.label, es: es.label },
+                    description: { en: en.description, es: es.description },
+                    isPaidOnly: style.availableForPlan === false,
+                    trending: Boolean(style.trending),
+                    isNew: Boolean(style.isNew),
+                    availableForPlan: style.availableForPlan === true,
+                  };
+                })
             )
           : undefined;
 
@@ -1450,9 +1458,9 @@ function StudioLiteWorkspaceWizard({
   const activePresetLabels = wizardState.draft.presetId === "default"
     ? savedPresetLabels
     : selectedPreset?.label ?? PRESET_LOCALIZED_TEXT[wizardState.draft.presetId]?.label ?? savedPresetLabels;
-  const activeFormatLabel = selectedFormat?.label[lang] || getCatalogText(
-    lang, "visualFormats", wizardState.draft.visualFormatId, wizardState.draft.visualFormatId
-  );
+  const activeFormatLabel = selectedFormat?.label[lang] || getStudioLiteVisualFormatText(
+    lang, wizardState.draft.visualFormatId, wizardState.draft.visualFormatId
+  ).label;
 
   const draftWithOpts = wizardState.draft as DraftWithOptions;
   const subtitlesEnabled =

@@ -130,6 +130,18 @@ function formatPayload(plan, preset, style) {
 }
 
 test('Studio Lite catalogs exactly 16 formats in four ordered families for every plan and locale', () => {
+  const approvedLabels = {
+    en: {
+      comic_book: 'Comic Book',
+      minimalist_flat: 'Minimalist & Flat Design',
+      '3d_cinematic': 'Cinematic 3D (CGI)'
+    },
+    es: {
+      comic_book: 'Cómic',
+      minimalist_flat: 'Diseño minimalista y plano',
+      '3d_cinematic': '3D cinematográfico (CGI)'
+    }
+  };
   assert.equal(new Set(expectedVisualStyles).size, 16);
   for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
     for (const language of ['en', 'es']) {
@@ -141,9 +153,14 @@ test('Studio Lite catalogs exactly 16 formats in four ordered families for every
       assert.equal(response.success, true);
       const formats = response.catalog.visualFormats.visualStyles;
       assert.deepEqual(formats.map(({ key }) => key), expectedVisualStyles);
-      for (const { key, family, availableForPlan } of formats) {
+      for (const format of formats) {
+        const { key, family, label, availableForPlan } = format;
+        assert.deepEqual(Object.keys(format).sort(), [
+          'allowTextInImage', 'availableForPlan', 'family', 'isNew', 'key', 'label', 'trending'
+        ]);
         assert.ok(expectedVisualFamilies[family].includes(key));
         assert.equal(availableForPlan, plan !== 'free_trial' || trialFormats.has(key));
+        assert.equal(label, approvedLabels[language][key] ?? VISUAL_STYLES[key].label);
       }
     }
   }

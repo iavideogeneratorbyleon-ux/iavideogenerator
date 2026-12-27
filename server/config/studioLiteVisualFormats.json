@@ -12,5 +12,35 @@
     "3d_stylized": "3d_animation",
     "comic": "comic_book",
     "flat_vector": "minimalist_flat"
+  },
+  "presentation": {
+    "en": {
+      "comic_book": {
+        "label": "Comic Book",
+        "description": "Comic-book illustration with bold ink outlines, saturated colors, and dramatic shading."
+      },
+      "minimalist_flat": {
+        "label": "Minimalist & Flat Design",
+        "description": "Clean, uncluttered design with flat colors and simple geometric shapes."
+      },
+      "3d_cinematic": {
+        "label": "Cinematic 3D (CGI)",
+        "description": "Cinematic CGI animation with volumetric lighting, detailed materials, and dramatic depth."
+      }
+    },
+    "es": {
+      "comic_book": {
+        "label": "Cómic",
+        "description": "Ilustración de cómic con contornos marcados, colores saturados y sombras dramáticas."
+      },
+      "minimalist_flat": {
+        "label": "Diseño minimalista y plano",
+        "description": "Diseño limpio y despejado con colores planos y formas geométricas simples."
+      },
+      "3d_cinematic": {
+        "label": "3D cinematográfico (CGI)",
+        "description": "Animación CGI cinematográfica con iluminación volumétrica, materiales detallados y profundidad dramática."
+      }
+    }
   }
 }

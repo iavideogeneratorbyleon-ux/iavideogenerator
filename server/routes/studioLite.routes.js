@@ -21,6 +21,7 @@ const {
   STUDIO_LITE_VISUAL_FORMATS,
   getStudioLiteAllowedVisualStyles
 } = require('../config/params/visualFormatParams');
+const { presentation: visualFormatPresentation } = require('../config/studioLiteVisualFormats.json');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
 const { resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
@@ -197,7 +198,7 @@ function buildStudioLiteCatalog({
     .map(({ style, family }) => ({
       key: style.key,
       family,
-      label: style.label,
+      label: visualFormatPresentation[normalizedLang][style.key]?.label ?? style.label,
       allowTextInImage: Boolean(style.allowTextInImage),
       trending: Boolean(style.trending),
       isNew: Boolean(style.isNew),
