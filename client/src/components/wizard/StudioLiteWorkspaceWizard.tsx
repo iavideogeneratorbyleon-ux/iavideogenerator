@@ -8,6 +8,7 @@ import WizardContainer, { type WizardStepNumber } from "./WizardContainer";
 import WizardProcessingStep from "./WizardProcessingStep";
 import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
+import studioLiteVisualFormats from "../../../../server/config/studioLiteVisualFormats.json";
 import WizardStep3, { isMediaModeLockedForPlan, MEDIA_MODE_OPTIONS } from "./WizardStep3";
 import { isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
 import WizardStep4, { type CatalogMusicOption } from "./WizardStep4";
@@ -16,6 +17,7 @@ import {
   PRESET_CATEGORY_ITEMS,
   PRESET_VARIANT_ITEMS,
   getPlanWizardPolicy,
+  getOptionAccessState,
   normalizePlanTier,
   toEngineMediaMode,
   type AllowedDurationSec,
@@ -445,18 +447,18 @@ function isCategoryEnabledForCatalog(
   return isPolicyListAllowed(policyCategories, cat.id);
 }
 
-function isFormatEnabledForCatalog(
-  fmt: VisualFormatItem,
-  policyFormats: unknown,
-  hasRemoteFormats: boolean
-): boolean {
-  if (typeof fmt.availableForPlan === "boolean") {
-    return fmt.availableForPlan;
+const publicVisualFormats = new Set(Object.values(studioLiteVisualFormats.families).flat());
+
+function getVisualFormatError(draft: StudioLiteDraft, plan: PlanTier, catalog: RemoteCatalogState | null) {
+  if (draft.visualFormatId === "3d_render" && !draft.visualFormatConfirmed) {
+    return "confirmSaved3dRender";
   }
-  if (hasRemoteFormats) {
-    return !fmt.isPaidOnly;
+  const format = catalog?.plan === plan && catalog.formats?.find(({ id }) => id === draft.visualFormatId);
+  if (!format || format.availableForPlan !== true ||
+      !getOptionAccessState(getPlanWizardPolicy(plan).styleFormats, format.id).enabled) {
+    return "chooseAvailableVisualFormat";
   }
-  return isPolicyListAllowed(policyFormats, fmt.id);
+  return null;
 }
 
 function sanitizeDraftForPolicy(
@@ -467,14 +469,10 @@ function sanitizeDraftForPolicy(
 ): DraftWithOptions {
   const policy = resolveWizardPolicy(planTier, catalogOverride);
   const hasRemoteCategories = Boolean(catalogOverride?.categories?.length);
-  const hasRemoteFormats = Boolean(catalogOverride?.formats?.length);
 
   const categoryList: CatalogCategoryDef[] = hasRemoteCategories
     ? dedupeById(catalogOverride!.categories!)
     : PRESET_CATEGORY_ITEMS;
-  const formatList: VisualFormatItem[] = hasRemoteFormats
-    ? dedupeById(catalogOverride!.formats!)
-    : [];
   const voiceList: VoiceOptionItem[] = catalogOverride?.voices?.length
     ? dedupeById(catalogOverride.voices)
     : [];
@@ -507,24 +505,6 @@ function sanitizeDraftForPolicy(
 
   // Retain saved identifiers until the user explicitly replaces an unavailable preset.
   const nextPresetId = draft.presetId || activeCategoryDef?.basePreset || policy.defaultPresetId;
-
-  const mappedStyle = draft.visualFormatId;
-  const matchedFormat = formatList.find((f) => f.id === mappedStyle);
-  const formatEnabled = matchedFormat
-    ? isFormatEnabledForCatalog(
-        matchedFormat,
-        policy.styleFormats,
-        hasRemoteFormats
-      )
-    : false;
-  const defaultStyleCandidate =
-    catalogOverride?.defaults?.visualStyle &&
-    formatList.some((f) => f.id === catalogOverride.defaults?.visualStyle)
-      ? catalogOverride.defaults.visualStyle
-      : policy.defaultStyleFormatId;
-  const nextVisualFormatId = formatEnabled || (!hasRemoteFormats && mappedStyle)
-    ? mappedStyle
-    : defaultStyleCandidate;
 
   const nextNarrationMode: WizardNarrationMode =
     draft.narrationMode &&
@@ -593,7 +573,6 @@ function sanitizeDraftForPolicy(
     categoryId: nextCategoryId,
     presetVariant: null,
     presetId: nextPresetId,
-    visualFormatId: nextVisualFormatId,
     narrationMode: nextNarrationMode,
     customNarrationHook: nextCustomNarrationHook,
     customOutroCta: nextCustomOutroCta,
@@ -773,31 +752,30 @@ function StudioLiteWorkspaceWizard({
           catData.visualFormats?.visualStyles
         )
           ? dedupeById(
-              catData.visualFormats.visualStyles.map((s: any) => ({
-                id: s.key,
-                badge: {
-                  en: s.trending ? "Trending" : s.isNew ? "New" : "Style",
-                  es: s.trending ? "Tendencia" : s.isNew ? "Nuevo" : "Estilo",
-                },
-                label: {
-                  en: getCatalogText("en", "visualFormats", s.key, s.label || s.key),
-                  es: getCatalogText("es", "visualFormats", s.key, s.label || s.key),
-                },
-                description: {
-                  en: getCatalogText("en", "visualFormatDescriptions", s.key, ""),
-                  es: getCatalogText("es", "visualFormatDescriptions", s.key, ""),
-                },
-                isPaidOnly:
-                  typeof s.availableForPlan === "boolean"
-                    ? !s.availableForPlan
-                    : undefined,
-                trending: Boolean(s.trending),
-                isNew: Boolean(s.isNew),
-                availableForPlan:
-                  typeof s.availableForPlan === "boolean"
-                    ? s.availableForPlan
-                    : true,
-              }))
+              catData.visualFormats.visualStyles
+                .filter((style: { key: string; family?: string }) =>
+                  publicVisualFormats.has(style.key) &&
+                  (style.key !== "3d_render" || style.family === "animation_and_3d")
+                )
+                .map((style: { key: string; label?: string; trending?: boolean; isNew?: boolean; availableForPlan?: boolean }) => ({
+                  id: style.key,
+                  badge: {
+                    en: style.trending ? "Trending" : style.isNew ? "New" : "Style",
+                    es: style.trending ? "Tendencia" : style.isNew ? "Nuevo" : "Estilo",
+                  },
+                  label: {
+                    en: getCatalogText("en", "visualFormats", style.key, style.label || style.key),
+                    es: getCatalogText("es", "visualFormats", style.key, style.label || style.key),
+                  },
+                  description: {
+                    en: getCatalogText("en", "visualFormatDescriptions", style.key, ""),
+                    es: getCatalogText("es", "visualFormatDescriptions", style.key, ""),
+                  },
+                  isPaidOnly: style.availableForPlan === false,
+                  trending: Boolean(style.trending),
+                  isNew: Boolean(style.isNew),
+                  availableForPlan: style.availableForPlan === true,
+                }))
             )
           : undefined;
 
@@ -989,6 +967,13 @@ function StudioLiteWorkspaceWizard({
       if (!isPresetAvailable(draftToRun.presetId, normalizedPlan, remoteCatalog)) {
         updateDraft((prev) => ({ ...prev, currentStep: 2 }));
         triggerValidationAlert(t.wizardContract.chooseAvailableNarrativePreset);
+        return;
+      }
+
+      const formatError = getVisualFormatError(draftToRun, normalizedPlan, remoteCatalog);
+      if (formatError) {
+        updateDraft((prev) => ({ ...prev, currentStep: 3 }));
+        triggerValidationAlert(t.wizardContract[formatError]);
         return;
       }
 
@@ -1388,6 +1373,15 @@ function StudioLiteWorkspaceWizard({
       return;
     }
 
+    if (currentStep === 3 || currentStep === 5) {
+      const formatError = getVisualFormatError(wizardState.draft, normalizedPlan, remoteCatalog);
+      if (formatError) {
+        if (currentStep !== 3) updateDraft((prev) => ({ ...prev, currentStep: 3 }));
+        triggerValidationAlert(t.wizardContract[formatError]);
+        return;
+      }
+    }
+
     if (currentStep < 5) {
       clearValidationAlert();
       const nextStep = (currentStep + 1) as WizardStepNumber;
@@ -1440,9 +1434,7 @@ function StudioLiteWorkspaceWizard({
   const selectedFormat =
     activeFormats.find(
       (item) => item.id === wizardState.draft.visualFormatId
-    ) ||
-    activeFormats.find((item) => item.id === planPolicy.defaultStyleFormatId) ||
-    activeFormats[0];
+    );
 
   const selectedVoice =
     activeVoices.find((item) => item.id === wizardState.draft.voice) ||
@@ -1532,11 +1524,13 @@ function StudioLiteWorkspaceWizard({
                 presetId={wizardState.draft.presetId}
                 presetLabel={activePresetLabels[lang]}
                 selectedFormatId={wizardState.draft.visualFormatId}
+                needsFormatConfirmation={wizardState.draft.visualFormatId === "3d_render" &&
+                  !wizardState.draft.visualFormatConfirmed}
                 planTier={normalizedPlan}
                 formats={activeFormats}
                 onSelectPreset={handlePresetSelect}
                 onSelectFormat={(visualFormatId) =>
-                  updateDraft((prev) => ({ ...prev, visualFormatId }))
+                  updateDraft((prev) => ({ ...prev, visualFormatId, visualFormatConfirmed: true }))
                 }
               />
             )}

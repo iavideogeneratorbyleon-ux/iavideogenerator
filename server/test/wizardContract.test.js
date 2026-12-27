@@ -7,11 +7,14 @@ for (const name of ['llmService', 'audioService', 'visualService', 'musicService
   require.cache[filename] = { id: filename, filename, loaded: true, exports: {} };
 }
 
-const { preparePipeline } = require('../services/pipelineService');
+const { preparePipeline, resolveParametersSafe } = require('../services/pipelineService');
 const { resolveRenderConfig } = require('../services/renderService');
 const { resolveMotionType } = require('../utils/cameraMotion');
 const { groups, styles } = require('../config/studioLiteSubtitles.json');
-const { VOICE_CATALOG } = require('../config/globals');
+const { VISUAL_STYLES, VOICE_CATALOG } = require('../config/globals');
+const narrativeFamilies = require('../config/studioLiteNarrativePresets.json');
+const { validateJobAgainstPlanPolicy } = require('../config/params/validateJobAgainstPlanPolicy');
+const catalogRoute = require('../routes/studioLite.routes').stack.find(layer => layer.route?.path === '/catalog').route;
 
 function payload({ plan = 'pro', mode = 'custom_script', duration = 90,
   ratio = '16:9', preset = 'educational', style = 'minimalist_flat',
@@ -103,4 +106,119 @@ test('camera motion stays local and paid clips are unavailable on all plans', ()
     if (plan === 'free_trial') assert.throws(motion, { code: 'PLAN_POLICY_VIOLATION' });
     else assert.equal(motion().jobSettings.mediaMode, 'motion_image');
   }
+});
+
+
+const expectedVisualFamilies = {
+  photography_and_cinematography: ['realistic', 'cinematic_film', 'retro_vintage'],
+  animation_and_3d: ['3d_animation', '3d_cinematic', '3d_render', 'isometric_3d'],
+  animation_and_illustration_2d: ['anime', 'manga', 'comic_book', 'cartoon_2d'],
+  graphic_design_and_artistic_illustration: [
+    'minimalist_flat', 'motion_infographic', 'editorial_conceptual',
+    'watercolor_painting', 'surreal_editorial'
+  ]
+};
+const trialFormats = new Set(['realistic', 'cartoon_2d', 'minimalist_flat']);
+const expectedVisualStyles = Object.values(expectedVisualFamilies).flat();
+const formatDenied = { code: 'PLAN_POLICY_VIOLATION', statusCode: 403 };
+
+function formatPayload(plan, preset, style) {
+  return payload({
+    plan, preset, style, mode: 'idea', duration: 30, ratio: '9:16',
+    scene: 'static_only', captions: 'auto'
+  });
+}
+
+test('Studio Lite catalogs exactly 16 formats in four ordered families for every plan and locale', () => {
+  assert.equal(new Set(expectedVisualStyles).size, 16);
+  for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
+    for (const language of ['en', 'es']) {
+      let response;
+      catalogRoute.stack[0].handle({ query: { plan, language } }, {
+        status(code) { assert.equal(code, 200); return this; },
+        json(body) { response = body; }
+      });
+      assert.equal(response.success, true);
+      const formats = response.catalog.visualFormats.visualStyles;
+      assert.deepEqual(formats.map(({ key }) => key), expectedVisualStyles);
+      for (const { key, family, availableForPlan } of formats) {
+        assert.ok(expectedVisualFamilies[family].includes(key));
+        assert.equal(availableForPlan, plan !== 'free_trial' || trialFormats.has(key));
+      }
+    }
+  }
+});
+
+test('Studio Lite admits all eligible visual format and narrative preset combinations', () => {
+  let admitted = 0;
+  let denied = 0;
+  for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
+    for (const preset of Object.values(narrativeFamilies).flat()) {
+      for (const style of expectedVisualStyles) {
+        const input = formatPayload(plan, preset, style);
+        if (plan === 'free_trial' && !trialFormats.has(style)) {
+          assert.throws(() => preparePipeline(input), formatDenied);
+          denied++;
+          continue;
+        }
+        const prepared = preparePipeline(input);
+        assert.equal(prepared.jobSettings.presetKey, preset);
+        assert.equal(prepared.jobSettings.visualStyle, style);
+        assert.equal(prepared.currentPayload.userInputs.visualStyle, style);
+        assert.equal(prepared.currentPayload.canonicalContext.visualStyle, style);
+        assert.equal(prepared.resolvedParams.visualStyle, style);
+        assert.equal(prepared.resolvedParams.visualFormat?.style?.key, style === '3d_render' ? style : undefined);
+        assert.equal(resolveRenderConfig(prepared.currentPayload).visualStyle, style);
+        admitted++;
+      }
+    }
+  }
+  assert.equal(admitted, 714);
+  assert.equal(denied, 182);
+});
+
+test('Studio Lite resolves aliases and distinct 3D formats without changing historical render settings', () => {
+  for (const [alias, canonical] of Object.entries({
+    '3d_stylized': '3d_animation', comic: 'comic_book', flat_vector: 'minimalist_flat'
+  })) {
+    const input = formatPayload('pro', 'educational', alias);
+    const prepared = preparePipeline(input);
+    assert.equal(prepared.jobSettings.visualStyle, canonical);
+    assert.equal(resolveParametersSafe(input).visualStyle, canonical);
+    assert.equal(resolveRenderConfig(prepared.currentPayload).visualStyle, canonical);
+  }
+  for (const style of ['3d_render', '3d_cinematic']) {
+    const input = formatPayload('pro', 'educational', style);
+    assert.equal(resolveParametersSafe(input).visualStyle, style);
+    const prepared = preparePipeline(input);
+    assert.equal(prepared.currentPayload.canonicalContext.visualStyle, style);
+    assert.equal(prepared.jobSettings.styleAnchor, VISUAL_STYLES[style].styleAnchor);
+    if (style === '3d_render') {
+      assert.deepEqual(prepared.resolvedParams.visualFormat.style, VISUAL_STYLES[style]);
+    }
+  }
+  const historical = formatPayload('pro', 'educational', '3d_render');
+  historical.meta.product = 'memories';
+  const legacy = preparePipeline(historical);
+  assert.equal(legacy.currentPayload.canonicalContext.visualStyle, '3d_cinematic');
+  assert.equal(resolveRenderConfig(legacy.currentPayload).visualStyle, '3d_cinematic');
+  const oldStudioLite = {
+    ...legacy.currentPayload,
+    canonicalContext: { ...legacy.currentPayload.canonicalContext, product: 'studio_lite' }
+  };
+  assert.equal(resolveRenderConfig(oldStudioLite).visualStyle, '3d_cinematic');
+});
+
+test('Studio Lite denies invalid explicit formats before a default can replace the selection', () => {
+  for (const style of ['invalid_format', '', false]) {
+    const input = formatPayload('pro', 'educational', style);
+    assert.throws(() => preparePipeline(input), formatDenied);
+    assert.throws(() => resolveParametersSafe(input), formatDenied);
+    assert.equal(validateJobAgainstPlanPolicy({ visualStyle: style, plan: 'pro' }, {
+      product: 'studio_lite'
+    }).errors.some(violation => violation.field === 'visualStyle'), true);
+  }
+  const denied = formatPayload('free_trial', 'educational', '3d_render');
+  assert.throws(() => resolveParametersSafe(denied), formatDenied);
+  assert.equal(preparePipeline(formatPayload('free_trial', 'educational', 'flat_vector')).jobSettings.visualStyle, 'minimalist_flat');
 });

@@ -11,6 +11,7 @@ const {
   resolvePresetKey,
   resolvePresetVariant
 } = require('../globals');
+const { families, aliases } = require('../studioLiteVisualFormats.json');
 const {
   normalizeKey,
   normalizeMediaMode: normalizeSharedMediaMode
@@ -147,6 +148,26 @@ const VISUAL_MEDIA_MODES = buildVisualMediaModes(
   ALL_MEDIA_MODES,
   GLOBALS?.VISUAL_MEDIA_MODES
 );
+
+const STUDIO_LITE_VISUAL_FORMATS = Object.freeze(Object.entries(families).flatMap(
+  ([family, styles]) => styles.map(key => Object.freeze({ key, family }))
+));
+const studioLiteStyleKeys = new Set(STUDIO_LITE_VISUAL_FORMATS.map(({ key }) => key));
+const studioLiteInputAliases = { ...VISUAL_STYLE_ALIASES, '3d_render': '3d_render' };
+
+function resolveStudioLiteVisualStyleKey(rawStyle) {
+  const key = normalizeKey(rawStyle, studioLiteInputAliases, VISUAL_STYLE_CATALOG, null);
+  const canonical = Object.hasOwn(aliases, key) ? aliases[key] : key;
+  return studioLiteStyleKeys.has(canonical) ? canonical : null;
+}
+
+function getStudioLiteAllowedVisualStyles(policy) {
+  const allowed = policy.allowedVisualStyles;
+  return STUDIO_LITE_VISUAL_FORMATS.map(({ key }) => key).filter(
+    key => VISUAL_STYLE_CATALOG[key] && VISUAL_STYLE_CATALOG[key].enabled !== false &&
+      (allowed === 'all' || (Array.isArray(allowed) && allowed.includes(key)))
+  );
+}
 
 function normalizeVisualStyleKey(
   rawStyle = VISUAL_FORMAT_DEFAULTS.defaultVisualStyle
@@ -313,6 +334,9 @@ function resolveSceneMediaType(
 module.exports = {
   VISUAL_STYLE_ALIASES,
   VISUAL_STYLE_CATALOG,
+  STUDIO_LITE_VISUAL_FORMATS,
+  getStudioLiteAllowedVisualStyles,
+  resolveStudioLiteVisualStyleKey,
   VISUAL_MEDIA_MODES,
   normalizeVisualStyleKey,
   normalizeVisualMediaModeKey,

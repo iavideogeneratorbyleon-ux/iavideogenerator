@@ -513,6 +513,14 @@ export interface TranslationDictionary {
       businessSocialMedia: string;
     };
     chooseAvailableNarrativePreset: string;
+    visualFormatFamilies: {
+      photography_and_cinematography: string;
+      animation_and_3d: string;
+      animation_and_illustration_2d: string;
+      graphic_design_and_artistic_illustration: string;
+    };
+    chooseAvailableVisualFormat: string;
+    confirmSaved3dRender: string;
     savedNarrativePreset: string;
     ideaOrScriptRequired: string;
     defaultVideoTitle: string;
@@ -1240,6 +1248,14 @@ export const en: TranslationDictionary = {
       businessSocialMedia: "Business & Social Media",
     },
     chooseAvailableNarrativePreset: "Choose a narrative preset available for your plan.",
+    visualFormatFamilies: {
+      photography_and_cinematography: "Photography & Cinematography",
+      animation_and_3d: "Animation & 3D",
+      animation_and_illustration_2d: "2D Animation & Illustration",
+      graphic_design_and_artistic_illustration: "Graphic Design & Artistic Illustration",
+    },
+    chooseAvailableVisualFormat: "Choose a visual format available for your plan.",
+    confirmSaved3dRender: "Confirm your saved visual format. 3D Render and Cinematic 3D are now separate choices.",
     savedNarrativePreset: "Saved narrative preset",
     ideaOrScriptRequired: "Idea or script content is required to generate the video.",
     defaultVideoTitle: "Studio Lite Video",

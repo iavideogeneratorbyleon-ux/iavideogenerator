@@ -1036,11 +1036,11 @@ function resolveRenderConfig(masterPayload = {}) {
       ? rawVisualStyleCandidate.key || rawVisualStyleCandidate.id || ''
       : rawVisualStyleCandidate;
 
-  const normalizedVisualStyleKey = styleInput
-    ? typeof normalizeVisualStyleKey === 'function'
-      ? normalizeVisualStyleKey(styleInput)
-      : String(styleInput).trim().toLowerCase()
-    : null;
+  const useResolvedStyle = canonicalContext.product === 'studio_lite' &&
+    resolvedVisualFormat.style?.key === canonicalContext.visualStyle && Boolean(canonicalContext.visualStyle);
+  const normalizedVisualStyleKey = useResolvedStyle
+    ? canonicalContext.visualStyle
+    : styleInput ? normalizeVisualStyleKey(styleInput) : null;
 
   const visualStyleConfig =
     (normalizedVisualStyleKey && VISUAL_STYLES[normalizedVisualStyleKey]) || null;

@@ -14,6 +14,7 @@ const { normalizeKey, resolveUserInputMode } = require('../../utils/sharedHelper
 const presetParams = require('./presetParams');
 const {
   normalizeVisualStyleKey,
+  resolveStudioLiteVisualStyleKey,
   normalizeVisualMediaModeKey
 } = require('./visualFormatParams');
 
@@ -290,24 +291,21 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null, product =
   }
 
   // 4. Visual style validation
-  const visualStyleCandidate =
-    rawObj.visualStyle || nestedSettings.visualStyle;
-  if (visualStyleCandidate) {
-    const normalizedStyle = normalizeVisualStyleKey(visualStyleCandidate);
-    if (
-      !isListAllowed(
-        policy.allowedVisualStyles,
-        normalizedStyle,
-        normalizeVisualStyleKey
-      )
-    ) {
+  const isStudioLite = product === 'studio_lite';
+  const normalizeStyle = isStudioLite ? resolveStudioLiteVisualStyleKey : normalizeVisualStyleKey;
+  const visualStyleCandidate = isStudioLite
+    ? rawObj.visualStyle ?? nestedSettings.visualStyle
+    : rawObj.visualStyle || nestedSettings.visualStyle;
+  if (isStudioLite ? visualStyleCandidate != null : visualStyleCandidate) {
+    const normalizedStyle = normalizeStyle(visualStyleCandidate);
+    if (!normalizedStyle || !isListAllowed(policy.allowedVisualStyles, normalizedStyle, normalizeStyle)) {
       errors.push(
         createValidationError(
           'PLAN_VISUAL_STYLE_NOT_ALLOWED',
           'visualStyle',
-          `Visual style '${normalizedStyle}' is not allowed for plan '${normalizedPlan}'.`,
+          `Visual style '${normalizedStyle ?? visualStyleCandidate}' is not allowed for plan '${normalizedPlan}'.`,
           {
-            requested: normalizedStyle,
+            requested: normalizedStyle ?? visualStyleCandidate,
             allowed: policy.allowedVisualStyles
           }
         )

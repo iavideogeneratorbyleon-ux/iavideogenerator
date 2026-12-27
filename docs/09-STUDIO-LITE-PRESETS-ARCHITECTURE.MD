@@ -34,9 +34,22 @@ Paid target eligibility includes all sixteen. Approved catalog merges:
 3D Animation includes Stylized 3D Animation, Comic Book unifies Comic and
 Western Comic Book, and Minimalist & Flat Design consolidates Minimalist
 Editorial and Flat Design / Vector Illustration. These are label and
-catalog decisions. Plan and draft migrations remain outstanding.
-Memories reuses the shared format catalog subject to treatment, consent
-and its own eligibility.
+catalog decisions. Studio Lite groups the existing Engine definitions through
+`server/config/studioLiteVisualFormats.json` and uses the existing plan
+allowlist. The Wizard and Engine preserve compatible explicit selections
+and require a replacement for unavailable or unknown formats.
+
+Studio Lite drafts map `3d_stylized` to `3d_animation`, `comic` to
+`comic_book`, and `flat_vector` to `minimalist_flat`. New selections
+resolve `3d_render` and `3d_cinematic` independently. A saved draft with
+an unconfirmed `3d_render` selection requires a new choice. Its stored ID
+alone cannot establish whether the user intended 3D Render or the historical
+effective Cinematic 3D. Effective settings in existing production records
+retain their original interpretation.
+
+The Studio Lite public catalog does not change the Engine definitions or
+eligibility for other products. Memories can reuse the definitions subject
+to treatment, consent and its own eligibility.
 
 ## 3. Subtitle choices — approved target
 

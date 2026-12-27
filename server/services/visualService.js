@@ -292,13 +292,11 @@ function resolveVariantForVisual(rawVariant) {
   return null;
 }
 
-function getStyleEntry(styleKey, resolvedStyle = null) {
-  const normalizedKey =
-    typeof normalizeVisualStyleKey === 'function'
-      ? normalizeVisualStyleKey(
-          styleKey || resolvedStyle?.key || DEFAULT_VISUAL_STYLE
-        )
-      : String(styleKey || resolvedStyle?.key || DEFAULT_VISUAL_STYLE).trim();
+function getStyleEntry(styleKey, resolvedStyle = null, useResolvedStyle = false) {
+  if (useResolvedStyle) return resolvedStyle;
+  const normalizedKey = normalizeVisualStyleKey(
+    styleKey || resolvedStyle?.key || DEFAULT_VISUAL_STYLE
+  );
   const fromGlobals =
     VISUAL_STYLES[normalizedKey] || VISUAL_STYLES[DEFAULT_VISUAL_STYLE] || {};
   return {
@@ -335,6 +333,7 @@ function buildSceneImagePrompt(
     negativeStyleGuard = '',
     presetKey = 'default',
     resolvedStyle = null,
+    useResolvedStyle = false,
     resolvedFormat = null,
     mediaType = 'static_image',
     compactRetry = false
@@ -342,7 +341,8 @@ function buildSceneImagePrompt(
 ) {
   const styleEntry = getStyleEntry(
     resolvedStyle?.key || VISUAL_STYLES[presetKey]?.key || DEFAULT_VISUAL_STYLE,
-    resolvedStyle
+    resolvedStyle,
+    useResolvedStyle
   );
   const effectiveStyleAnchor =
     styleAnchor || styleEntry.styleAnchor || styleEntry.promptAnchor || '';
@@ -684,7 +684,9 @@ async function generateAllScenesVisuals(rawPayload) {
     resolvedStyle?.key ||
     variantDef?.visualStyle ||
     DEFAULT_VISUAL_STYLE;
-  const styleEntry = getStyleEntry(visualStyleKey, resolvedStyle);
+  const useResolvedStyle = canonicalContext.product === 'studio_lite' &&
+    resolvedStyle?.key === canonicalContext.visualStyle && Boolean(resolvedStyle?.key);
+  const styleEntry = getStyleEntry(visualStyleKey, resolvedStyle, useResolvedStyle);
   const visualStyle = styleEntry.key;
 
   const resolution =
@@ -866,6 +868,7 @@ async function generateAllScenesVisuals(rawPayload) {
           negativeStyleGuard,
           presetKey: normalizedPreset,
           resolvedStyle: styleEntry,
+          useResolvedStyle,
           resolvedFormat: {
             ...(resolvedFormat || {}),
             width,
@@ -1023,6 +1026,7 @@ async function generateAllScenesVisuals(rawPayload) {
       negativeStyleGuard,
       presetKey: normalizedPreset,
       resolvedStyle: styleEntry,
+      useResolvedStyle,
       resolvedFormat: {
         ...(resolvedFormat || {}),
         width,
@@ -1039,6 +1043,7 @@ async function generateAllScenesVisuals(rawPayload) {
       negativeStyleGuard,
       presetKey: normalizedPreset,
       resolvedStyle: styleEntry,
+      useResolvedStyle,
       resolvedFormat: {
         ...(resolvedFormat || {}),
         width,

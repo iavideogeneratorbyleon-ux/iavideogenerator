@@ -17,6 +17,10 @@ const {
   resolvePresetKey,
 } = require('../config/globals');
 const { getAllowedPresetsForProduct } = require('../config/params/presetParams');
+const {
+  STUDIO_LITE_VISUAL_FORMATS,
+  getStudioLiteAllowedVisualStyles
+} = require('../config/params/visualFormatParams');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
 const { resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
@@ -136,14 +140,7 @@ function buildStudioLiteCatalog({
           : []
       );
 
-  const allowedVisualStylesSet =
-    planPolicy.allowedVisualStyles === 'all'
-      ? null
-      : new Set(
-        Array.isArray(planPolicy.allowedVisualStyles)
-          ? planPolicy.allowedVisualStyles
-          : ['minimalist_flat']
-      );
+  const allowedVisualStylesSet = new Set(getStudioLiteAllowedVisualStyles(planPolicy));
 
   const allowedMediaModesSet =
     planPolicy.allowedMediaModes === 'all'
@@ -194,17 +191,17 @@ function buildStudioLiteCatalog({
 
   const presetVariants = [];
 
-  const visualStyles = Object.values(VISUAL_STYLES || {})
-    .filter((style) => includeDisabled || style.enabled !== false)
-    .map((style) => ({
+  const visualStyles = STUDIO_LITE_VISUAL_FORMATS
+    .map(({ key, family }) => ({ style: VISUAL_STYLES[key], family }))
+    .filter(({ style }) => style && (includeDisabled || style.enabled !== false))
+    .map(({ style, family }) => ({
       key: style.key,
+      family,
       label: style.label,
       allowTextInImage: Boolean(style.allowTextInImage),
       trending: Boolean(style.trending),
       isNew: Boolean(style.isNew),
-      availableForPlan: allowedVisualStylesSet
-        ? allowedVisualStylesSet.has(style.key)
-        : true
+      availableForPlan: allowedVisualStylesSet.has(style.key)
     }));
 
   const mediaModes = (ALL_MEDIA_MODES || [])
@@ -454,7 +451,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
         '9:16',
       preset: resolvedPreset,
       ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
-      ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+      ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
       ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
       voiceId:
         body.userInputs?.voiceId ||
@@ -488,7 +485,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
           'es',
         preset: resolvedPreset,
         ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
-        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
         ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
         targetDurationSeconds:
           body.meta?.targetDurationSeconds ??
@@ -516,7 +513,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
         ...(body.videoConfig || {}),
         preset: resolvedPreset,
         ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
-        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
         ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
         resolution:
           body.videoConfig?.resolution ||
@@ -539,7 +536,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       visualConfig: {
         ...(body.visualConfig || {}),
         aspectRatio: userInputs.aspectRatio,
-        ...(resolvedVisualStyle ? { visualStyle: resolvedVisualStyle } : {}),
+        ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
         ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {})
       },
       voiceConfig: {

@@ -1,0 +1,16 @@
+{
+  "families": {
+    "photography_and_cinematography": ["realistic", "cinematic_film", "retro_vintage"],
+    "animation_and_3d": ["3d_animation", "3d_cinematic", "3d_render", "isometric_3d"],
+    "animation_and_illustration_2d": ["anime", "manga", "comic_book", "cartoon_2d"],
+    "graphic_design_and_artistic_illustration": [
+      "minimalist_flat", "motion_infographic", "editorial_conceptual",
+      "watercolor_painting", "surreal_editorial"
+    ]
+  },
+  "aliases": {
+    "3d_stylized": "3d_animation",
+    "comic": "comic_book",
+    "flat_vector": "minimalist_flat"
+  }
+}

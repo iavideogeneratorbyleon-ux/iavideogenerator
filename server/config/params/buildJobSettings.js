@@ -6,6 +6,7 @@ const {
   PRESET_CATEGORIES,
   PRESET_VARIANTS,
   PLAN_PRESET_POLICIES,
+  PLAN_POLICIES,
   VISUAL_STYLES,
   CUSTOM_HOOK_MAX_LENGTH_BY_PLAN,
   NARRATION_DEFAULTS,
@@ -16,6 +17,11 @@ const {
   getAspectDimensions,
   resolveUserInputMode
 } = require('../../utils/sharedHelpers');
+
+const {
+  getStudioLiteAllowedVisualStyles,
+  resolveStudioLiteVisualStyleKey
+} = require('./visualFormatParams');
 
 const GLOBAL_JOB_SETTINGS =
   GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
@@ -439,7 +445,9 @@ function resolvePresetAndVariantForPlan({
   };
 }
 
-function buildJobSettings(rawInput = {}, planPolicy = {}) {
+function buildJobSettings(rawInput = {}, planPolicy = {}, {
+  product = rawInput?.meta?.product || rawInput?.product
+} = {}) {
   const safeRawInput = rawInput && typeof rawInput === 'object' ? rawInput : {};
   const safePlanPolicy =
     planPolicy && typeof planPolicy === 'object' ? planPolicy : {};
@@ -497,8 +505,12 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
         ? safePlanPolicy.allowedMediaModes
         : [JOB_SETTINGS_DEFAULTS.defaultMediaMode];
 
-  const allowedVisualStyles =
-    safePlanPolicy.allowedVisualStyles === 'all'
+  const isStudioLite = product === 'studio_lite';
+  const allowedVisualStyles = isStudioLite
+    ? getStudioLiteAllowedVisualStyles(safePlanPolicy.allowedVisualStyles === undefined
+      ? PLAN_POLICIES[planApplied] || PLAN_POLICIES.free_trial
+      : safePlanPolicy)
+    : safePlanPolicy.allowedVisualStyles === 'all'
       ? Object.keys(VISUAL_STYLES || {})
       : safePlanPolicy.allowedVisualStyles || Object.keys(VISUAL_STYLES || {});
 
@@ -584,16 +596,26 @@ function buildJobSettings(rawInput = {}, planPolicy = {}) {
       overridesApplied
     });
 
-  const rawVisualStyle = pickFirst(
+  const visualStyleInputs = [
     safeRawInput.visualStyle,
     userInputs.visualStyle,
     videoConfig.visualStyle,
     incomingSettings.visualStyle,
-    meta.visualStyle,
-    variantVisualStyle
-  );
-  const visualStyle = allowedVisualStyles.includes(rawVisualStyle)
-    ? rawVisualStyle
+    meta.visualStyle
+  ];
+  const rawVisualStyle = isStudioLite
+    ? visualStyleInputs.find(value => value !== undefined && value !== null)
+    : pickFirst(...visualStyleInputs, variantVisualStyle);
+  const requestedVisualStyle = isStudioLite
+    ? resolveStudioLiteVisualStyleKey(rawVisualStyle ?? JOB_SETTINGS_DEFAULTS.defaultVisualStyle)
+    : rawVisualStyle;
+  if (isStudioLite && !allowedVisualStyles.includes(requestedVisualStyle)) {
+    throw Object.assign(new Error('Visual format is unavailable for this Studio Lite plan.'), {
+      code: 'PLAN_POLICY_VIOLATION', statusCode: 403
+    });
+  }
+  const visualStyle = allowedVisualStyles.includes(requestedVisualStyle)
+    ? requestedVisualStyle
     : JOB_SETTINGS_DEFAULTS.defaultVisualStyle;
   if (rawVisualStyle && rawVisualStyle !== visualStyle) {
     overridesApplied.push(`visualStyle: ${rawVisualStyle} -> ${visualStyle}`);

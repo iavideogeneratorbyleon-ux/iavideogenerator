@@ -17,7 +17,8 @@ const {
 } = require('../config/globals');
 const {
   normalizeVisualStyleKey,
-  normalizeVisualMediaModeKey
+  normalizeVisualMediaModeKey,
+  VISUAL_STYLE_CATALOG
 } = require('../config/params/visualFormatParams');
 const { normalizeKey, resolvePlanPolicy, resolveUserInputMode } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
@@ -140,9 +141,9 @@ function resolveParametersSafe(payload = {}, adminOverrides = {}) {
   if (typeof pipelineRegistry.resolvePipelineParameters === 'function') {
     return pipelineRegistry.resolvePipelineParameters(payload, adminOverrides);
   }
-  const built = buildJobSettings(payload, resolvePlanPolicy(payload.meta?.userPlan));
+  const product = normalizeKey(payload.meta?.product || payload.product, {}, PRODUCTS, 'studio_lite');
+  const built = buildJobSettings(payload, resolvePlanPolicy(payload.meta?.userPlan), { product });
   if (built && typeof built === 'object' && built.settings) {
-    const product = normalizeKey(payload.meta?.product || payload.product, {}, PRODUCTS, 'studio_lite');
     return applyStudioLitePresetDirection(built.settings, built.settings, payload, product);
   }
   const meta = payload?.meta || {};
@@ -489,7 +490,7 @@ function preparePipeline(masterPayload = {}) {
     settings: rawJobSettings,
     capabilities: jobCapabilities,
     diagnostics: jobDiagnostics
-  } = buildJobSettings(rawInput, planPolicy);
+  } = buildJobSettings(rawInput, planPolicy, { product: normalizedProduct });
 
   const effectiveMediaMode = resolveEffectiveMediaMode({
     rawInput,
@@ -544,10 +545,9 @@ function preparePipeline(masterPayload = {}) {
     jobSettings?.visualStyle ||
     resolvedParams?.visualFormat?.style?.key ||
     'minimalist_flat';
-  const normalizedVisualStyle =
-    typeof normalizeVisualStyleKey === 'function'
-      ? normalizeVisualStyleKey(rawVisualStyle)
-      : rawVisualStyle;
+  const normalizedVisualStyle = normalizedProduct === 'studio_lite'
+    ? jobSettings.visualStyle
+    : normalizeVisualStyleKey(rawVisualStyle);
   const normalizedMediaMode = effectiveMediaMode;
 
   const resolvedAspectRatio = normalizeAspectRatio(
@@ -560,6 +560,12 @@ function preparePipeline(masterPayload = {}) {
 
   resolvedParams = {
     ...applyStudioLitePresetDirection(resolvedParams, jobSettings, rawInput, normalizedProduct),
+    // This snapshot distinguishes a newly prepared 3D Render job from legacy
+    // requests that used the same raw ID but rendered as Cinematic 3D.
+    ...(normalizedProduct === 'studio_lite' &&
+        (normalizedVisualStyle === '3d_render' || resolvedParams?.visualFormat?.style) ? {
+      visualFormat: { ...resolvedParams?.visualFormat, style: VISUAL_STYLE_CATALOG[normalizedVisualStyle] }
+    } : {}),
     subtitles: resolveSubtitleParams({
       preset: normalizedPreset,
       variant: normalizedPresetVariant,
@@ -683,6 +689,7 @@ function preparePipeline(masterPayload = {}) {
     userInputs: {
       ...(normalizedBase.userInputs || {}),
       ...(jobSettings?.userInputs || {}),
+      ...(normalizedProduct === 'studio_lite' ? { visualStyle: normalizedVisualStyle } : {}),
       preset: normalizedPreset,
       ...(normalizedPresetVariant ? { presetVariant: normalizedPresetVariant } : {}),
       mode: jobSettings.mode,

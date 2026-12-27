@@ -11,6 +11,7 @@ import {
   type PlanTier,
 } from "./wizardPlanConfig";
 import studioLiteNarrativePresets from "../../../../server/config/studioLiteNarrativePresets.json";
+import studioLiteVisualFormats from "../../../../server/config/studioLiteVisualFormats.json";
 import styles from "./WizardStep2.module.css";
 
 export type WizardStep2ErrorField = "presetId" | "selectedFormatId" | null;
@@ -27,6 +28,7 @@ interface WizardStep2Props {
   presetId: string;
   presetLabel: string;
   selectedFormatId: string;
+  needsFormatConfirmation?: boolean;
   planTier: PlanTier;
   formats: CatalogFormatItem[];
   errorField?: WizardStep2ErrorField;
@@ -34,6 +36,19 @@ interface WizardStep2Props {
   onSelectPreset: (presetId: string) => void;
   onSelectFormat: (formatId: string) => void;
 }
+
+const formatPreviews: Record<string, string> = {
+  realistic: "realistic",
+  cinematic_film: "cinematic_film",
+  retro_vintage: "retro_vintage",
+  "3d_animation": "3d_animation",
+  "3d_render": "3d_render",
+  anime: "anime",
+  comic_book: "comic",
+  cartoon_2d: "cartoon_2d",
+  minimalist_flat: "minimalist_flat",
+  surreal_editorial: "surreal_editorial",
+};
 
 function Step2CardImage({
   id,
@@ -62,6 +77,7 @@ function WizardStep2({
   presetId,
   presetLabel,
   selectedFormatId,
+  needsFormatConfirmation = false,
   planTier,
   formats,
   errorField = null,
@@ -91,7 +107,8 @@ function WizardStep2({
   }, [errorField, errorNonce]);
 
   const presetsById = new Map(presets.map((preset) => [preset.id, preset]));
-  const activeFormat = formats.find((f) => f.id === selectedFormatId);
+  const formatsById = new Map(formats.map((format) => [format.id, format]));
+  const activeFormat = needsFormatConfirmation ? undefined : formatsById.get(selectedFormatId);
 
   return section === "preset" ? (
     <div className={styles.stepStack}>
@@ -210,54 +227,58 @@ function WizardStep2({
           )}
         </div>
 
-        <div className={styles.formatsGrid}>
-          {formats.map((fmt) => {
-            const policyAccess = getOptionAccessState(
-              policy.styleFormats,
-              fmt.id,
-              fmt.isPaidOnly
-            );
-            const catalogAvailable =
-              typeof fmt.availableForPlan === "boolean"
-                ? fmt.availableForPlan
-                : true;
-            const access = {
-              enabled: policyAccess.enabled && catalogAvailable,
-              locked: policyAccess.locked || !catalogAvailable,
-            };
-            const isSelected = selectedFormatId === fmt.id;
-            const catalogTag = fmt.trending
-              ? t.uiText.wizardStep2.trending
-              : fmt.isNew
-              ? t.uiText.wizardStep2.new
-              : null;
+        {needsFormatConfirmation && (
+          <p role="status" className={styles.formatDesc}>{t.wizardContract.confirmSaved3dRender}</p>
+        )}
+
+        <div className={styles.presetGroups}>
+          {(Object.keys(studioLiteVisualFormats.families) as Array<keyof typeof studioLiteVisualFormats.families>).map((family) => {
+            const options = studioLiteVisualFormats.families[family].flatMap((id) => {
+              const option = formatsById.get(id);
+              return option ? [option] : [];
+            });
+            if (!options.length) return null;
 
             return (
-              <button
-                key={fmt.id}
-                type="button"
-                disabled={!access.enabled}
-                onClick={() => onSelectFormat(fmt.id)}
-                className={`${styles.formatCard} ${
-                  isSelected ? styles.optionCardSelected : ""
-                } ${access.locked ? styles.optionCardLocked : ""} ${
-                  errorField === "selectedFormatId" ? styles.cardErrorBorder : ""
-                }`}
-              >
-                <Step2CardImage id={fmt.id} label={fmt.label[lang]} />
-                <div className={styles.cardTopRow}>
-                  <span className={styles.cardTitle}>
-                    {access.locked ? "🔒 " : ""}
-                    {fmt.label[lang]}
-                  </span>
-                  <span className={styles.cardBadge}>
-                    {catalogTag || fmt.badge[lang]}
-                  </span>
+              <div key={family}>
+                <h4 className={styles.presetGroupHeading}>{t.wizardContract.visualFormatFamilies[family]}</h4>
+                <div className={styles.formatsGrid}>
+                  {options.map((format) => {
+                    const policyAccess = getOptionAccessState(policy.styleFormats, format.id, format.isPaidOnly);
+                    const enabled = policyAccess.enabled && format.availableForPlan === true;
+                    const selected = !needsFormatConfirmation && selectedFormatId === format.id;
+                    const preview = formatPreviews[format.id];
+                    const badge = format.trending
+                      ? t.uiText.wizardStep2.trending
+                      : format.isNew ? t.uiText.wizardStep2.new : format.badge[lang];
+
+                    return (
+                      <button
+                        key={format.id}
+                        type="button"
+                        disabled={!enabled}
+                        aria-pressed={selected}
+                        onClick={() => onSelectFormat(format.id)}
+                        className={[
+                          styles.formatCard,
+                          selected && styles.optionCardSelected,
+                          !enabled && styles.optionCardLocked,
+                          errorField === "selectedFormatId" && styles.cardErrorBorder,
+                        ].filter(Boolean).join(" ")}
+                      >
+                        {preview && <Step2CardImage id={preview} label={format.label[lang]} />}
+                        <div className={styles.cardTopRow}>
+                          <span className={styles.cardTitle}>{!enabled ? "🔒 " : ""}{format.label[lang]}</span>
+                          <span className={styles.cardBadge}>{badge}</span>
+                        </div>
+                        {format.description[lang] && (
+                          <p className={styles.formatDesc}>{format.description[lang]}</p>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-                {fmt.description[lang] && (
-                  <p className={styles.formatDesc}>{fmt.description[lang]}</p>
-                )}
-              </button>
+              </div>
             );
           })}
         </div>

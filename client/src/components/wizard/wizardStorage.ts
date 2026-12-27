@@ -1,4 +1,5 @@
 //wizardStorage
+import studioLiteVisualFormats from '../../../../server/config/studioLiteVisualFormats.json';
 import { type WizardStepNumber } from './WizardContainer';
 import {
   type AllowedDurationSec,
@@ -26,6 +27,7 @@ export interface StudioLiteDraft {
   presetVariant: string | null;
   presetId: string;
   visualFormatId: string;
+  visualFormatConfirmed?: boolean;
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
   customOutroCta: string;
@@ -44,6 +46,7 @@ export interface PersistedWizardState {
 }
 
 const STORAGE_KEY = 'cempa_studio_lite_wizard_v2';
+const visualFormatAliases = studioLiteVisualFormats.aliases;
 
 export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   currentStep: 1,
@@ -119,9 +122,17 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
     }
 
     const parsed = JSON.parse(raw) as Partial<PersistedWizardState>;
+    const savedFormat = parsed.draft?.visualFormatId;
+    const visualFormatId = typeof savedFormat === 'string'
+      ? Object.hasOwn(visualFormatAliases, savedFormat)
+        ? visualFormatAliases[savedFormat as keyof typeof visualFormatAliases]
+        : savedFormat
+      : savedFormat == null ? DEFAULT_WIZARD_DRAFT.visualFormatId : '';
     const mergedDraft: StudioLiteDraft = {
       ...DEFAULT_WIZARD_DRAFT,
       ...(parsed.draft ?? {}),
+      visualFormatId,
+      visualFormatConfirmed: parsed.draft?.visualFormatConfirmed === true,
       presetVariant: null,
       contentLanguage: parsed.draft?.contentLanguage === 'es' || parsed.draft?.contentLanguage === 'en'
         ? parsed.draft.contentLanguage
