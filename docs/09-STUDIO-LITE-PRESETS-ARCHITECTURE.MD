@@ -66,14 +66,19 @@ The Wizard and Engine use the same catalog to resolve the preset palette.
 Existing paid style IDs retain their original styling. Trial users with an
 ineligible saved style must choose Default or No Subtitles.
 
-Keyword Highlight uses matching narrative emphasis phrases already provided
-in the script. Word-by-word uses scene-local Scribe timing or existing TTS
-character alignment. The Wizard illustrates the treatments with sample
-text and timing. Rendering preserves the actual narration and highlights
-only verified intervals for Word-by-word. Missing timing, unmatched
-keyword emphasis, or an overlay failure prevents delivery of an enabled
-Studio Lite subtitle render. Other products retain their existing
-rendering and fallback behavior.
+Keyword Highlight uses script emphasis that still matches the final narration
+after any Custom Hook or Custom CTA replacement. Individual scenes may have
+plain captions. If the production has no applicable emphasis, it stops before
+audio generation. Word-by-word requires complete scene-local Scribe timing
+or existing TTS character alignment that matches the narration.
+
+After audio generation, both treatments verify that the measured speech
+and configured ending buffer fit the approved duration before visual
+dispatch. Scene allocation may move padding while preserving speech,
+the ending buffer and the approved total. Incomplete Word-by-word timing,
+duration conflicts, and enabled overlay failures prevent delivery.
+The Wizard illustrates the treatments with sample text and timing.
+Other products retain their existing rendering and fallback behavior.
 
 ## 4. Variant retirement and compatibility
 

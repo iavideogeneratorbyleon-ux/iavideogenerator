@@ -27,7 +27,8 @@ const { generateStructuredScript } = require('./llmService');
 const { generateAllScenesAudio } = require('./audioService');
 const { generateAllScenesVisuals } = require('./visualService');
 const musicService = require('./musicService');
-const { renderFinalVideo } = require('./renderService');
+const { renderFinalVideo, prepareSubtitleTimeline } = require('./renderService');
+const { requireProductionEmphasis } = require('../utils/subtitleTiming');
 const {
   initJobUsage,
   recordStepUsage,
@@ -846,6 +847,9 @@ async function runCompletePipeline(prepared) {
     latencyMs: Date.now() - llmStart
   });
 
+  const subtitleTreatment = resolvedParams.subtitles?.treatment;
+  if (subtitleTreatment === 'keyword') requireProductionEmphasis(generatedScenes);
+
   // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs
   console.log(`2️⃣ Ejecutando ElevenLabs (Síntesis de voz)...`);
   const audioStart = Date.now();
@@ -880,6 +884,9 @@ async function runCompletePipeline(prepared) {
     visualStyle: jobSettings.visualStyle,
     mediaMode: jobSettings.mediaMode
   };
+
+  const subtitleTimeline = subtitleTreatment === 'word' || subtitleTreatment === 'keyword'
+    ? await prepareSubtitleTimeline(currentPayload) : null;
 
   // 3. Paso Visual: Generar imágenes, clips o movimiento silencioso
   console.log(
@@ -978,7 +985,7 @@ async function runCompletePipeline(prepared) {
   // 5. Paso de FFmpeg: Renderizado de video final
   console.log(`5️⃣ Ejecutando FFmpeg (Renderizado de video final)...`);
   const renderStart = Date.now();
-  let renderResult = await renderFinalVideo(currentPayload);
+  let renderResult = await renderFinalVideo(currentPayload, subtitleTimeline);
   const actualDuration = Number(
     renderResult?.actualDurationSeconds ??
       renderResult?.durationSeconds ??

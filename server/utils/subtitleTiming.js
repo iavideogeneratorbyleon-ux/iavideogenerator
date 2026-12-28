@@ -45,14 +45,49 @@ function readAlignmentWords(alignment) {
   return readTimedWords(words);
 }
 
+function normalizeWord(text) {
+  return text.normalize('NFC').toLowerCase().replace(/^\p{P}+|\p{P}+$/gu, '');
+}
+
+function narrationWords(text) {
+  return String(text ?? '').replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/).filter(Boolean);
+}
+
+function matchNarrationTiming(narration, timing, duration) {
+  const displayed = narrationWords(narration);
+  const spoken = readTimedWords(timing, duration);
+  if (!displayed.length || spoken.length !== displayed.length ||
+      displayed.some((text, index) => normalizeWord(text) !== normalizeWord(spoken[index].text))) return [];
+  return spoken.map((word, index) => ({ ...word, text: displayed[index] }));
+}
+
+function findNarrationEmphasis(narration, candidates) {
+  const words = narrationWords(narration).map(normalizeWord).filter(Boolean);
+  if (!Array.isArray(candidates)) return [];
+  return candidates.filter(candidate => {
+    if (typeof candidate !== 'string' || !candidate.trim()) return false;
+    const phrase = candidate.trim().split(/\s+/).map(normalizeWord).filter(Boolean);
+    return phrase.length && words.some((_, start) =>
+      phrase.every((word, offset) => words[start + offset] === word));
+  });
+}
+
+function requireProductionEmphasis(scenes) {
+  if (!scenes.some(scene =>
+    findNarrationEmphasis(scene.voiceoverText, scene.voiceDirection?.emphasisPhrases).length)) {
+    throw Object.assign(new Error('Keyword Highlight requires applicable emphasis in the finalized narration'), {
+      code: 'SUBTITLE_KEYWORDS_UNAVAILABLE'
+    });
+  }
+}
+
 function highlightKeywordCues(cues, emphasisPhrases) {
-  const normalize = text => text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
   const phrases = (Array.isArray(emphasisPhrases) ? emphasisPhrases : [])
     .filter(phrase => typeof phrase === 'string')
-    .map(phrase => phrase.trim().split(/\s+/).map(normalize).filter(Boolean))
+    .map(phrase => phrase.trim().split(/\s+/).map(normalizeWord).filter(Boolean))
     .filter(phrase => phrase.length > 0);
   const tokens = cues.flatMap((cue, cueIndex) => cue.text.trim().split(/\s+/)
-    .map((word, index) => ({ word: normalize(word), cueIndex, index })));
+    .map((word, index) => ({ word: normalizeWord(word), cueIndex, index }))).filter(token => token.word);
   const result = cues.map(cue => ({ ...cue, highlight: [] }));
   for (let i = 0; i < tokens.length; i++) {
     for (const phrase of phrases) {
@@ -65,4 +100,7 @@ function highlightKeywordCues(cues, emphasisPhrases) {
   return result;
 }
 
-module.exports = { readTimedWords, readAlignmentWords, highlightKeywordCues };
+module.exports = {
+  readTimedWords, readAlignmentWords, matchNarrationTiming, findNarrationEmphasis,
+  requireProductionEmphasis, highlightKeywordCues
+};

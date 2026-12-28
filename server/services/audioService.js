@@ -1049,6 +1049,7 @@ function computeSceneSpeed({
 async function generateSceneAudio({
   text,
   cleanSubtitleText = '',
+  retainAlignmentTiming = false,
   voiceId,
   jobId,
   sceneNumber,
@@ -1207,6 +1208,8 @@ async function generateSceneAudio({
         : subtitleSegments,
     words: scribeData.words,
     timedWords: scribeData.timedWords?.length ? scribeData.timedWords : alignmentWords,
+    ...(retainAlignmentTiming && scribeData.timedWords?.length && alignmentWords.length
+      ? { alignmentTimedWords: alignmentWords } : {}),
     subtitleSource:
       scribeData.segments && scribeData.segments.length
         ? 'scribe_v3'
@@ -1490,6 +1493,7 @@ async function generateAllScenesAudio(rawPayload) {
     const audioResult = await generateSceneAudioWithRetry({
       text: sourceText,
       cleanSubtitleText,
+      retainAlignmentTiming: ['word', 'keyword'].includes(masterPayload.resolvedParams?.subtitles?.treatment),
       voiceId: resolvedVoice.voiceId,
       modelId,
       sttModelId,

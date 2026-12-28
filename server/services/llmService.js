@@ -1,5 +1,6 @@
 // server/services/llmService.js
 require('dotenv').config();
+const { findNarrationEmphasis } = require('../utils/subtitleTiming');
 const {
   LLM_DEFAULTS: GLOBAL_LLM_DEFAULTS,
   NARRATION_DEFAULTS,
@@ -1121,18 +1122,22 @@ ${
         scene.voiceoverText || scene.spokenText || ''
       );
 
-      if (isFirstScene && openingMode === 'custom' && openingText) {
-        cleanVoiceoverText = openingText;
-      }
-      if (isLastScene && closingMode === 'custom' && closingText) {
-        cleanVoiceoverText = closingText;
+      const customOpening = isFirstScene && openingMode === 'custom' ? openingText : '';
+      const customClosing = isLastScene && closingMode === 'custom' ? closingText : '';
+      if (studioLite && customOpening && customClosing) {
+        cleanVoiceoverText = `${customOpening} ${customClosing}`;
+      } else {
+        cleanVoiceoverText = customClosing || customOpening || cleanVoiceoverText;
       }
 
-      const normalizedDirection = normalizeVoiceDirection(
-        scene.voiceDirection,
-        resolvedRole
-      );
-      const rawSpokenCandidate = String(scene.spokenText || '').trim();
+      const normalizedDirection = normalizeVoiceDirection(scene.voiceDirection, resolvedRole);
+      if (studioLite && resolvedParams.subtitles?.treatment === 'keyword') {
+        normalizedDirection.emphasisPhrases = findNarrationEmphasis(
+          cleanVoiceoverText, scene.voiceDirection?.emphasisPhrases
+        );
+      }
+      const rawSpokenCandidate = studioLite && (customOpening || customClosing)
+        ? '' : String(scene.spokenText || '').trim();
       const finalSpokenText = supportsTags
         ? rawSpokenCandidate &&
           !(isFirstScene && openingMode === 'custom' && openingText) &&

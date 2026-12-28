@@ -148,7 +148,10 @@ async function generateWithCredits(req, masterPayload, entryPoint) {
       { writeConcern: { w: 'majority' } }
     );
     if (staged.matchedCount !== 1) throw reject(503, 'JOB_REVIEW_REQUIRED');
-  } catch {
+  } catch (error) {
+    if (typeof error?.code === 'string' && error.code.startsWith('SUBTITLE_')) {
+      console.error('[Generation] Subtitle validation failed', { jobId, code: error.code });
+    }
     // A provider or the result write may have succeeded before the failure was observed.
     // Only transition jobs still generating, leaving a committed result available for replay.
     await Video.updateOne(

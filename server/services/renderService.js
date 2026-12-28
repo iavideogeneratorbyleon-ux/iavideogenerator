@@ -3,7 +3,9 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { readTimedWords, highlightKeywordCues } = require('../utils/subtitleTiming');
+const {
+  readTimedWords, matchNarrationTiming, requireProductionEmphasis, highlightKeywordCues
+} = require('../utils/subtitleTiming');
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('ffmpeg-static');
 const ffprobePath = require('ffprobe-static').path;
@@ -916,16 +918,80 @@ function renderSubtitleSegmentPng({
   return pngPath;
 }
 
-function getAudioDuration(filePath) {
+function getAudioDuration(filePath, required = false) {
   return new Promise((resolve, reject) => {
     ffmpeg.ffprobe(filePath, (err, metadata) => {
       if (err) return reject(err);
-      resolve(
-        Number(metadata?.format?.duration) ||
-          RENDER_DEFAULTS.defaultAudioDurationSeconds
-      );
+      const seconds = Number(metadata?.format?.duration);
+      if (required && (!Number.isFinite(seconds) || seconds <= 0 ||
+          !metadata?.streams?.some(stream => stream.codec_type === 'audio'))) {
+        return reject(new Error('Audio duration could not be measured'));
+      }
+      resolve(seconds || RENDER_DEFAULTS.defaultAudioDurationSeconds);
     });
   });
+}
+
+function getSceneAudioPath(scene) {
+  const url = scene?.audio?.audioUrl || scene?.audio?.url || scene?.audio?.fileUrl || scene?.audioUrl;
+  return url ? path.join(PUBLIC_DIR, String(url).replace(/^\/+/, '')) : null;
+}
+
+function timingError(code, detail) {
+  return Object.assign(new Error(detail), { code });
+}
+
+function audioIdentity(file) {
+  const { dev, ino, size, mtimeMs } = fs.statSync(file);
+  return [dev, ino, size, mtimeMs].join(':');
+}
+
+async function prepareSubtitleTimeline(payload, config = resolveRenderConfig(payload)) {
+  const scenes = payload.llmDirective?.structuredScript?.scenes ??
+    payload.structuredScript?.scenes ?? payload.scenes ?? [];
+  const { fps, targetDurationSeconds, endingBufferSeconds } = config;
+  const target = targetDurationSeconds * fps;
+  const totalFrames = Math.round(target);
+  if (!scenes.length || !Number.isFinite(target) || target <= 0 ||
+      Math.abs(target - totalFrames) > 1e-7) {
+    throw timingError('SUBTITLE_DURATION_UNAVAILABLE', 'The approved duration must fit the composition frame grid');
+  }
+  const entries = [];
+  for (const [index, scene] of scenes.entries()) {
+    const audioPath = getSceneAudioPath(scene);
+    let identity;
+    let seconds;
+    try {
+      if (!audioPath?.startsWith(path.join(PUBLIC_DIR, 'audio') + path.sep)) throw new Error('Invalid audio path');
+      identity = audioIdentity(audioPath);
+      seconds = await getAudioDuration(audioPath, true);
+      if (identity !== audioIdentity(audioPath)) throw new Error('Audio changed during measurement');
+    } catch {
+      throw timingError('SUBTITLE_TIMING_UNAVAILABLE', 'Scene audio duration could not be verified');
+    }
+    const narration = scene.voiceoverText ?? '';
+    let words = matchNarrationTiming(narration, scene.audio?.timedWords, seconds);
+    if (!words.length) words = matchNarrationTiming(narration, scene.audio?.alignmentTimedWords, seconds);
+    if (!words.length && config.subtitles.resolvedParams.treatment === 'word') {
+      throw timingError('SUBTITLE_TIMING_UNAVAILABLE', 'Word-by-word requires complete, valid timing for the finalized scene narration');
+    }
+    const buffer = index === scenes.length - 1 ? endingBufferSeconds : 0;
+    const minFrames = Math.ceil(Math.max(0.5, seconds + buffer) * fps);
+    entries.push({ audioPath, identity, seconds, narration, words, minFrames, sceneNumber: scene.sceneNumber });
+  }
+  const requiredFrames = entries.reduce((sum, entry) => sum + entry.minFrames, 0);
+  if (requiredFrames > totalFrames) {
+    throw timingError('SUBTITLE_DURATION_UNAVAILABLE', 'Measured narration and the ending buffer exceed the approved duration');
+  }
+  let minimum = 0;
+  let previousEnd = 0;
+  for (const entry of entries) {
+    minimum += entry.minFrames;
+    const end = minimum + Math.floor((totalFrames - requiredFrames) * minimum / requiredFrames);
+    entry.duration = (end - previousEnd) / fps;
+    previousEnd = end;
+  }
+  return { fps, targetDurationSeconds, endingBufferSeconds, entries };
 }
 
 function normalizeSceneDurationsToTarget(
@@ -1287,7 +1353,8 @@ function splitSubtitleChunks(
 function buildTimedChunks({
   text,
   duration,
-  maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerLine
+  maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerLine,
+  minCueDuration = 0.6
 }) {
   const chunks = splitSubtitleChunks(text, maxWords);
   if (!chunks.length) return [];
@@ -1303,7 +1370,7 @@ function buildTimedChunks({
     const isLast = idx === chunks.length - 1;
     const chunkDuration = isLast
       ? Math.max(0.5, duration - currentTime)
-      : Math.max(0.6, (wordCount / Math.max(1, totalWords)) * duration);
+      : Math.max(minCueDuration, (wordCount / Math.max(1, totalWords)) * duration);
 
     const start = currentTime;
     const end = isLast
@@ -1418,6 +1485,7 @@ function resolveSceneSubtitleSegments({
   emphasisPhrases,
   text,
   duration,
+  audioDuration = duration,
   subtitleParams = null
 }) {
   const syncCfg = subtitleParams?.sync || {};
@@ -1443,17 +1511,9 @@ function resolveSceneSubtitleSegments({
     }));
   }
   if (subtitleParams?.treatment === 'keyword') {
-    const synced = buildSyncedWordBlocks(words, duration, { maxWords, maxPauseSec });
-    const cues = synced.length ? synced : Array.isArray(subtitleSegments) && subtitleSegments.length
-      ? subtitleSegments
-      : buildTimedChunks({ text, duration, maxWords });
-    const highlighted = highlightKeywordCues(cues, emphasisPhrases);
-    if (!highlighted.some(cue => cue.highlight.length)) {
-      throw Object.assign(new Error('Keyword Highlight requires matched narrative emphasis'), {
-        code: 'SUBTITLE_KEYWORDS_UNAVAILABLE'
-      });
-    }
-    return highlighted;
+    const synced = buildSyncedWordBlocks(timedWords, audioDuration, { maxWords, maxPauseSec });
+    const cues = synced.length ? synced : buildTimedChunks({ text, duration: audioDuration, maxWords, minCueDuration: 0 });
+    return highlightKeywordCues(cues, emphasisPhrases);
   }
   if (Array.isArray(words) && words.length > 0) {
     const synced = buildSyncedWordBlocks(words, duration, { maxWords, maxPauseSec });
@@ -1699,6 +1759,7 @@ async function renderSceneClip({
   subtitleSegments = [],
   subtitleWords = [],
   subtitleTimedWords = [],
+  subtitleAudioDuration,
   subtitleEmphasisPhrases,
   sfxAsset = null,
   sceneIndex,
@@ -1778,6 +1839,7 @@ async function renderSceneClip({
           emphasisPhrases: subtitleEmphasisPhrases,
           text: subtitleText,
           duration,
+          audioDuration: subtitleAudioDuration,
           subtitleParams: params
         })
       : [];
@@ -1877,7 +1939,7 @@ function concatSceneClips({ clipPaths, outputVideoPath, jobId }) {
   });
 }
 
-async function renderFinalVideo(rawPayload) {
+async function renderFinalVideo(rawPayload, subtitleTimeline = null) {
   const masterPayload = ensurePayloadResolvedParams(
     rawPayload?.payload || rawPayload?.data || rawPayload || {}
   );
@@ -1901,6 +1963,15 @@ async function renderFinalVideo(rawPayload) {
     `job_${Date.now()}`;
 
   const renderConfig = resolveRenderConfig(masterPayload);
+  const treatment = renderConfig.subtitles.resolvedParams.treatment;
+  if (renderConfig.subtitles.enabled && treatment === 'keyword') requireProductionEmphasis(scenes);
+  const timeline = renderConfig.subtitles.enabled && (treatment === 'word' || treatment === 'keyword')
+    ? subtitleTimeline ?? await prepareSubtitleTimeline(masterPayload, renderConfig) : null;
+  if (timeline && (timeline.entries.length !== scenes.length || timeline.fps !== renderConfig.fps ||
+      timeline.targetDurationSeconds !== renderConfig.targetDurationSeconds ||
+      timeline.endingBufferSeconds !== renderConfig.endingBufferSeconds)) {
+    throw timingError('SUBTITLE_TIMING_UNAVAILABLE', 'Audio or composition changed after subtitle validation');
+  }
   const { width, height } = getTargetDimensions(
     renderConfig.aspectRatio,
     renderConfig.resolution,
@@ -1923,12 +1994,13 @@ async function renderFinalVideo(rawPayload) {
       scene?.visual?.fileUrl ||
       scene?.imageUrl ||
       null;
-    const relAudio =
-      scene?.audio?.audioUrl ||
-      scene?.audio?.url ||
-      scene?.audio?.fileUrl ||
-      scene?.audioUrl ||
-      null;
+    const audioPath = getSceneAudioPath(scene);
+    const timing = timeline?.entries[i];
+    if (timing && (timing.sceneNumber !== scene.sceneNumber || timing.audioPath !== audioPath ||
+        timing.narration !== scene.voiceoverText || !audioPath || !fs.existsSync(audioPath) ||
+        timing.identity !== audioIdentity(audioPath))) {
+      throw timingError('SUBTITLE_TIMING_UNAVAILABLE', 'Scene audio or narration changed after subtitle validation');
+    }
 
     const clipCandidatePath = resolveClipCandidatePath(
       scene,
@@ -1952,13 +2024,9 @@ async function renderFinalVideo(rawPayload) {
       ? path.join(PUBLIC_DIR, String(relImage).replace(/^\/+/, ''))
       : null;
     const hasValidImageOnDisk = Boolean(imagePath && fs.existsSync(imagePath));
-    const audioPath = relAudio
-      ? path.join(PUBLIC_DIR, String(relAudio).replace(/^\/+/, ''))
-      : null;
-
-    if (!relAudio || (!hasValidClipOnDisk && !hasValidImageOnDisk)) {
+    if (!audioPath || (!hasValidClipOnDisk && !hasValidImageOnDisk)) {
       throw new Error(
-        `Faltan archivos visuales o audio en la escena ${scene?.sceneNumber} (audio: ${relAudio}, clip: ${clipCandidatePath}, imagen: ${relImage}).`
+        `Faltan archivos visuales o audio en la escena ${scene?.sceneNumber} (audio: ${audioPath}, clip: ${clipCandidatePath}, imagen: ${relImage}).`
       );
     }
 
@@ -1979,7 +2047,7 @@ async function renderFinalVideo(rawPayload) {
       renderConfig.sfxDirective
     );
 
-    const audioDuration = await getAudioDuration(audioPath);
+    const audioDuration = timing?.seconds ?? await getAudioDuration(audioPath);
     const rawSceneDuration = isLastScene
       ? Number((audioDuration + renderConfig.endingBufferSeconds).toFixed(2))
       : Number(audioDuration.toFixed(2));
@@ -1993,19 +2061,21 @@ async function renderFinalVideo(rawPayload) {
       audioPath,
       sfxAsset,
       rawSceneDuration,
-      sceneDuration: rawSceneDuration
+      timing,
+      sceneDuration: timing?.duration ?? rawSceneDuration
     });
   }
 
-  const normalizedScenes = normalizeSceneDurationsToTarget(
+  const normalizedScenes = timeline ? rawPreparedScenes : normalizeSceneDurationsToTarget(
     rawPreparedScenes,
     renderConfig.targetDurationSeconds
   );
 
   let cursorSec = 0;
   const preparedScenes = normalizedScenes.map((item) => {
-    const globalStartSec = Number(cursorSec.toFixed(2));
-    const globalEndSec = Number((globalStartSec + item.sceneDuration).toFixed(2));
+    const globalStartSec = timeline ? cursorSec : Number(cursorSec.toFixed(2));
+    const end = globalStartSec + item.sceneDuration;
+    const globalEndSec = timeline ? end : Number(end.toFixed(2));
     cursorSec = globalEndSec;
     return {
       ...item,
@@ -2036,13 +2106,16 @@ async function renderFinalVideo(rawPayload) {
       subtitleSegments:
         item.scene?.audio?.subtitleSegments || item.scene?.subtitleSegments || [],
       subtitleWords: item.scene?.audio?.words || item.scene?.words || [],
-      subtitleTimedWords: item.scene?.audio?.timedWords || [],
+      subtitleTimedWords: item.timing?.words ?? [],
+      subtitleAudioDuration: item.timing?.seconds,
       subtitleEmphasisPhrases: item.scene?.voiceDirection?.emphasisPhrases,
       sfxAsset: item.sfxAsset,
       sceneIndex: i,
       jobId,
       sceneNumber: item.scene.sceneNumber,
-      padAudioSeconds: item.isLastScene ? renderConfig.endingBufferSeconds : 0,
+      padAudioSeconds: item.timing
+        ? Math.max(0, Number((item.sceneDuration - item.timing.seconds).toFixed(6)))
+        : item.isLastScene ? renderConfig.endingBufferSeconds : 0,
       globalStartSec: item.globalStartSec,
       globalEndSec: item.globalEndSec,
       totalVideoDuration
@@ -2139,6 +2212,7 @@ async function renderFinalVideo(rawPayload) {
 
 module.exports = {
   renderFinalVideo,
+  prepareSubtitleTimeline,
   resolveRenderConfig,
   getTargetDimensions,
   PRESET_CONFIGS
