@@ -12,6 +12,7 @@ const {
 } = require('../globals');
 const { normalizeKey, resolveUserInputMode } = require('../../utils/sharedHelpers');
 const presetParams = require('./presetParams');
+const { resolveStudioLiteVoiceSelection } = require('./voiceAndScriptParams');
 const {
   normalizeVisualStyleKey,
   resolveStudioLiteVisualStyleKey,
@@ -500,7 +501,15 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null, product =
   // 7. Voice tier validation
   const voiceKeyCandidate = rawObj.voiceKey || null;
   const voiceIdCandidate = rawObj.voiceId || nestedSettings.voiceId || null;
-  if (voiceKeyCandidate || voiceIdCandidate) {
+  if (isStudioLite) {
+    try {
+      resolveStudioLiteVoiceSelection(rawObj.rawInput ?? rawObj, normalizedPlan);
+    } catch (error) {
+      const issue = error.violations?.[0];
+      if (!issue) throw error;
+      errors.push(createValidationError(issue.code, issue.field, issue.reason));
+    }
+  } else if (voiceKeyCandidate || voiceIdCandidate) {
     const voiceMeta = findVoiceMeta({
       voiceKey: voiceKeyCandidate,
       voiceId: voiceIdCandidate

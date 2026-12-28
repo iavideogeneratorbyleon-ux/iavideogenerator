@@ -24,6 +24,7 @@ const {
   requireStudioLiteMediaMode
 } = require('./visualFormatParams');
 
+const { resolveStudioLiteVoiceSelection } = require('./voiceAndScriptParams');
 const { selectStudioLiteSubtitles } = require('../../utils/studioLiteSubtitleSelection');
 
 const GLOBAL_JOB_SETTINGS =
@@ -648,7 +649,10 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     overridesApplied.push(`mediaMode: ${rawMediaMode} -> ${mediaMode}`);
   }
 
-  const resolvedLanguage = pickFirst(
+  const studioLiteVoice = product === 'studio_lite'
+    ? resolveStudioLiteVoiceSelection(safeRawInput, safePlanPolicy.key || 'free_trial')
+    : null;
+  const resolvedLanguage = studioLiteVoice?.language ?? pickFirst(
     safeRawInput.language,
     userInputs.language,
     incomingSettings.language,
@@ -656,7 +660,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     voiceConfig.language,
     JOB_SETTINGS_DEFAULTS.defaultLanguage
   );
-  const resolvedVoiceId =
+  const resolvedVoiceId = studioLiteVoice?.id ||
     pickFirst(
       safeRawInput.voiceId,
       userInputs.voiceId,
@@ -804,6 +808,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       ) || DEFAULTS.defaultFps,
     durationSeconds,
     voiceId: resolvedVoiceId,
+    ...(studioLiteVoice ? { voiceKey: studioLiteVoice.key } : {}),
     tone: pickFirst(
       safeRawInput.tone,
       userInputs.tone,

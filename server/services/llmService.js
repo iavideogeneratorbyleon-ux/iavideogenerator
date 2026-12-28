@@ -676,11 +676,15 @@ async function generateStructuredScript(rawPayload) {
     }
   );
 
-  const targetLanguage = resolveRequestedLanguage(masterPayload, resolvedParams);
+  const studioLite = (masterPayload.canonicalContext?.product || meta.product ||
+    masterPayload.product || 'studio_lite') === 'studio_lite';
+  const targetLanguage = canonicalContext.voice?.language ||
+    resolveRequestedLanguage(masterPayload, resolvedParams);
   const languageLabel =
     targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
-  const languageDirectiveText =
-    targetLanguage === 'es'
+  const languageDirectiveText = studioLite && effectiveMode === 'custom_script'
+    ? 'The user confirmed the production language. Preserve the submitted narration verbatim without translation.'
+    : targetLanguage === 'es'
       ? 'Write 100% of all spoken/editorial narration in natural, idiomatic Spanish ("es"). Do NOT write narration in English.'
       : 'Write 100% of all spoken/editorial narration in natural, idiomatic English ("en").';
 
@@ -725,8 +729,6 @@ async function generateStructuredScript(rawPayload) {
     visualFormatCfg?.mediaMode?.key ||
     LLM_DEFAULTS.defaultMediaMode;
 
-  const studioLite = (masterPayload.canonicalContext?.product || meta.product ||
-    masterPayload.product || 'studio_lite') === 'studio_lite';
   const studioLiteMediaDirective = effectiveMediaModeKey === 'mixed'
     ? 'Use motion_image only where movement adds narrative value and static_image elsewhere.'
     : effectiveMediaModeKey === 'motion_image'
@@ -766,7 +768,7 @@ async function generateStructuredScript(rawPayload) {
   const resolvedVoice = resolveVoiceFromCatalog(
     meta,
     userInputs,
-    resolvedParams.voiceAndScript?.voice
+    canonicalContext.voice || resolvedParams.voiceAndScript?.voice
   );
   const voiceConfig = resolvedVoice
     ? {
@@ -897,12 +899,16 @@ MANDATORY RULES:
      * "energyShift": one of "steady", "slight_up", or "slight_down".
 8. ${
      effectiveMode === 'custom_script'
-       ? 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
+       ? studioLite
+         ? 'CUSTOM_SCRIPT MODE: Split the exact user script into timed scenes. Preserve every word in order. Do not translate, summarize, paraphrase or add narration. Include any explicitly approved custom opening and closing at the corresponding boundaries.'
+         : 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
        : 'IDEA MODE: Craft a cohesive, engaging script organically from the user’s idea, letting Gemini AI author the opening hook and closing lines naturally.'
    }
 9. LANGUAGE RULES:
    - ${languageDirectiveText}
-   - Spoken/editorial fields ("title", "hook.text", "cta.text", and every scene's "voiceoverText", "spokenText", and "imageDescription") MUST be written naturally in ${languageLabel}.
+   - ${studioLite && effectiveMode === 'custom_script'
+     ? `Use ${languageLabel} for new editorial metadata. Keep the submitted narration as written.`
+     : `Spoken/editorial fields ("title", "hook.text", "cta.text", and every scene's "voiceoverText", "spokenText", and "imageDescription") MUST be written naturally in ${languageLabel}.`}
    - AI visual generation fields ("characterAndStyleBible" and every scene's "visualPrompt") MUST ALWAYS be written in clear, detailed ENGLISH regardless of the spoken language.`;
 
   const userPrompt = `

@@ -25,6 +25,7 @@ const {
 } = require('../config/params/visualFormatParams');
 const { presentation: visualFormatPresentation } = require('../config/studioLiteVisualFormats.json');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
+const { resolveStudioLiteVoiceSelection } = require('../config/params/voiceAndScriptParams');
 const { resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
@@ -346,6 +347,8 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       body, PLAN_POLICIES[normalizeCatalogPlan(req.identity.plan)]
     );
 
+    const selectedVoice = resolveStudioLiteVoiceSelection(body, req.identity.plan);
+
     const resolvedContentPurpose =
       body.userInputs?.contentPurpose ??
       body.contentPurpose ??
@@ -440,11 +443,8 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
       ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
       ...(resolvedMediaMode ? { mediaMode: resolvedMediaMode } : {}),
-      voiceId:
-        body.userInputs?.voiceId ||
-        body.voiceConfig?.voiceId ||
-        body.voice?.voiceId ||
-        process.env.ELEVENLABS_DEFAULT_VOICE_ID
+      voiceId: selectedVoice.id,
+      language: selectedVoice.language
     };
 
     const masterPayload = {
@@ -464,12 +464,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
         jobId,
         product: 'studio_lite',
         userPlan: req.identity.plan,
-        language:
-          body.meta?.language ||
-          body.userInputs?.language ||
-          body.settings?.language ||
-          body.llmDirective?.language ||
-          'es',
+        language: selectedVoice.language,
         preset: resolvedPreset,
         ...(resolvedPresetVariant ? { presetVariant: resolvedPresetVariant } : {}),
         ...(resolvedVisualStyle !== null ? { visualStyle: resolvedVisualStyle } : {}),
@@ -528,7 +523,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       },
       voiceConfig: {
         ...(body.voiceConfig || {}),
-        voiceId: userInputs.voiceId
+        voiceId: selectedVoice.id
       }
     };
 

@@ -55,6 +55,9 @@ export interface PresetMusicTrack {
 interface WizardStep4Props {
   section: "audio" | "narration";
   voice: string;
+  productionLanguage: "en" | "es";
+  isCustomScript: boolean;
+  onProductionLanguageChange: (language: "en" | "es") => void;
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
   customOutroCta: string;
@@ -63,7 +66,6 @@ interface WizardStep4Props {
   selectedMusicKey?: string;
   musicOptions?: CatalogMusicOption[];
   planTier: PlanTier;
-  promptText: string;
   voices: CatalogVoiceOption[];
   errorField?: WizardStep4ErrorField;
   errorNonce?: number;
@@ -75,14 +77,6 @@ interface WizardStep4Props {
 }
 
 const API_BASE_URL = import.meta.env?.VITE_API_URL || "http://localhost:3030";
-const VOICE_PREVIEW_ENDPOINT =
-  import.meta.env?.VITE_VOICE_PREVIEW_ENDPOINT || "/api/voice/preview";
-
-const SAMPLE_VOICE_TEXT: Record<"es" | "en", string> = {
-  es: getTranslations('es').uiText.wizardStep4.helloThisIsAQuickSampleOf,
-  en: getTranslations('en').uiText.wizardStep4.helloThisIsAQuickSampleOf,
-};
-
 const NARRATION_OPTIONS: Array<{
   id: WizardNarrationMode;
   badge: { en: string; es: string };
@@ -236,6 +230,9 @@ function VoiceAvatarImage({ voiceId, alt }: { voiceId: string; alt: string }) {
 function WizardStep4({
   section,
   voice,
+  productionLanguage,
+  isCustomScript,
+  onProductionLanguageChange,
   narrationMode,
   customNarrationHook,
   customOutroCta,
@@ -244,7 +241,6 @@ function WizardStep4({
   selectedMusicKey = "auto_mix",
   musicOptions,
   planTier,
-  promptText,
   voices,
   errorField = null,
   errorNonce = 0,
@@ -286,17 +282,13 @@ function WizardStep4({
   );
   const [audioNotice, setAudioNotice] = useState<string>("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
+  const [pendingLanguage, setPendingLanguage] = useState<"en" | "es" | null>(null);
 
   const stopCurrentAudio = () => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
       audioRef.current = null;
-    }
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
     }
   };
 
@@ -305,12 +297,6 @@ function WizardStep4({
       stopCurrentAudio();
     };
   }, []);
-
-  const orderedVoices = useMemo(() => {
-    const langVoices = voices.filter((v) => v.language === lang);
-    const otherVoices = voices.filter((v) => v.language !== lang);
-    return [...langVoices, ...otherVoices];
-  }, [lang, voices]);
 
   const { autoMixOption, presetTracks, noMusicOption } = useMemo(() => {
     const catalogTracks = Array.isArray(musicOptions)
@@ -397,15 +383,24 @@ function WizardStep4({
     audioRef.current = audio;
 
     audio.onended = () => {
+      if (audioRef.current !== audio) return;
       stopCurrentAudio();
       onFinished();
     };
     audio.onerror = () => {
+      if (audioRef.current !== audio) return;
       stopCurrentAudio();
       onFailed();
     };
 
-    await audio.play();
+    try {
+      await audio.play();
+    } catch {
+      if (audioRef.current === audio) {
+        stopCurrentAudio();
+        onFailed();
+      }
+    }
   };
 
   const handlePlayVoicePreview = async (
@@ -429,92 +424,12 @@ function WizardStep4({
 
     const staticPreviewUrl = getStaticVoicePreviewUrl(voiceItem.id);
 
-    try {
-      await playAudioFromSrc(
-        staticPreviewUrl,
-        () => setPreviewingVoiceId(null),
-        async () => {
-          try {
-            const token = localStorage.getItem("cempa_token");
-            const headers: Record<string, string> = {
-              "Content-Type": "application/json",
-            };
-            if (token) {
-              headers.Authorization = `Bearer ${token}`;
-            }
-
-            const customSnippet = promptText.trim().slice(0, 140);
-            const sampleText =
-              customSnippet.length >= 12
-                ? customSnippet
-                : SAMPLE_VOICE_TEXT[voiceItem.language];
-
-            const response = await fetch(
-              `${API_BASE_URL}${VOICE_PREVIEW_ENDPOINT}`,
-              {
-                method: "POST",
-                headers,
-                body: JSON.stringify({
-                  voiceId: voiceItem.voiceId,
-                  voiceKey: voiceItem.id,
-                  voiceName: voiceItem.voiceName,
-                  language: voiceItem.language,
-                  text: sampleText,
-                }),
-              }
-            );
-
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status}`);
-            }
-
-            const contentType = response.headers.get("content-type") || "";
-            let audioSrc = "";
-
-            if (contentType.includes("application/json")) {
-              const data = await response.json();
-              audioSrc =
-                data?.audioUrl ||
-                data?.url ||
-                (data?.audioBase64
-                  ? `data:audio/mpeg;base64,${data.audioBase64}`
-                  : "");
-            } else {
-              const blob = await response.blob();
-              objectUrlRef.current = URL.createObjectURL(blob);
-              audioSrc = objectUrlRef.current;
-            }
-
-            if (!audioSrc) {
-              throw new Error("Empty audio preview");
-            }
-
-            await playAudioFromSrc(
-              audioSrc,
-              () => setPreviewingVoiceId(null),
-              () => {
-                setPreviewingVoiceId(null);
-                setAudioNotice(
-                  t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
-                );
-              }
-            );
-          } catch {
-            stopCurrentAudio();
-            setPreviewingVoiceId(null);
-            setAudioNotice(
-              t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
-            );
-          }
-        }
-      );
-    } catch {
-      stopCurrentAudio();
+    await playAudioFromSrc(staticPreviewUrl, () => setPreviewingVoiceId(null), () => {
       setPreviewingVoiceId(null);
-      setAudioNotice(
-        t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace('{0}', () => String(voiceItem.voiceName))
-      );
-    }
+      setAudioNotice(t.uiText.wizardStep4.sampleForIsNotAvailableYet.replace(
+        "{0}", () => voiceItem.voiceName
+      ));
+    });
   };
 
   const handleToggleMusicPreview = async (
@@ -585,14 +500,45 @@ function WizardStep4({
           </h3>
         </div>
 
+        <div className={styles.productionLanguage}>
+          <label>
+            {t.uiText.wizardStep4.productionLanguage}
+            <select value={pendingLanguage ?? productionLanguage} onChange={(event) => {
+              const next = event.target.value === "es" ? "es" : "en";
+              if (next === productionLanguage) {
+                setPendingLanguage(null);
+              } else if (isCustomScript) {
+                setPendingLanguage(next);
+              } else {
+                stopCurrentAudio();
+                setPreviewingVoiceId(null);
+                onProductionLanguageChange(next);
+              }
+            }}>
+              <option value="en">{t.uiText.wizardStep4.productionEnglish}</option>
+              <option value="es">{t.uiText.wizardStep4.productionSpanish}</option>
+            </select>
+          </label>
+          {pendingLanguage && (
+            <div>
+              <p>{t.uiText.wizardStep4.confirmScriptLanguage}</p>
+              <button type="button" onClick={() => {
+                stopCurrentAudio();
+                setPreviewingVoiceId(null);
+                onProductionLanguageChange(pendingLanguage);
+                setPendingLanguage(null);
+              }}>{t.uiText.wizardStep4.confirmLanguage}</button>
+              <button type="button" onClick={() => setPendingLanguage(null)}>
+                {t.uiText.wizardStep4.keepLanguage}
+              </button>
+            </div>
+          )}
+        </div>
         <div className={styles.voiceGrid}>
-          {orderedVoices.map((item) => {
+          {voices.filter(item => item.language === productionLanguage).map((item) => {
             const planAllowsVoice =
               item.tier === "free" || policy.allowProVoices;
-            const catalogAvailable =
-              typeof item.availableForPlan === "boolean"
-                ? item.availableForPlan
-                : true;
+            const catalogAvailable = item.availableForPlan === true;
             const isAllowed = planAllowsVoice && catalogAvailable;
             const isSelected = voice === item.id;
             const isPlaying = previewingVoiceId === item.id;

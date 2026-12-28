@@ -622,6 +622,7 @@ function applyVoiceDirectionToScene({
   voiceSettings,
   modelId,
   supportsTagsOverride = null,
+  preserveWording = false,
   preset = 'default',
   sceneRole = 'body'
 }) {
@@ -629,7 +630,8 @@ function applyVoiceDirectionToScene({
     typeof supportsTagsOverride === 'boolean'
       ? supportsTagsOverride
       : modelSupportsAudioTags(modelId);
-  let spokenText = normalizeTextForSpeech(text, { preserveTags });
+  let spokenText = preserveWording ? sanitizeAudioTagsInText(text, { preserveTags }) :
+    normalizeTextForSpeech(text, { preserveTags });
   const nextSettings = { ...voiceSettings };
 
   if (!voiceDirection || typeof voiceDirection !== 'object') {
@@ -1050,6 +1052,7 @@ async function generateSceneAudio({
   text,
   cleanSubtitleText = '',
   retainAlignmentTiming = false,
+  preserveWording = false,
   voiceId,
   jobId,
   sceneNumber,
@@ -1102,6 +1105,7 @@ async function generateSceneAudio({
       voiceSettings: baseSafeVoiceSettings,
       modelId: resolvedModelId,
       supportsTagsOverride: supportsTags,
+      preserveWording,
       preset,
       sceneRole
     });
@@ -1378,7 +1382,7 @@ async function generateAllScenesAudio(rawPayload) {
   const resolvedVoice = resolveVoiceId({
     requestedVoiceId,
     userPlan,
-    resolvedVoiceObj,
+    resolvedVoiceObj: canonicalContext.voice || resolvedVoiceObj,
     language:
       canonicalContext?.language ||
       resolvedVoiceAndScript?.language ||
@@ -1494,6 +1498,7 @@ async function generateAllScenesAudio(rawPayload) {
       text: sourceText,
       cleanSubtitleText,
       retainAlignmentTiming: ['word', 'keyword'].includes(masterPayload.resolvedParams?.subtitles?.treatment),
+      preserveWording: canonicalContext.product === 'studio_lite' && settings.mode === 'custom_script',
       voiceId: resolvedVoice.voiceId,
       modelId,
       sttModelId,

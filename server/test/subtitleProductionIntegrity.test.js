@@ -53,12 +53,12 @@ const { preparePipeline, runCompletePipeline } = require('../services/pipelineSe
 const { generateStructuredScript } = require('../services/llmService');
 const { requireProductionEmphasis, matchNarrationTiming } = require('../utils/subtitleTiming');
 
-function prepared(language, hook, cta, styleKey = 'keyword_highlight', supportsAudioTags = false) {
+function prepared(language, hook, cta, styleKey = 'keyword_highlight', supportsAudioTags = false, rawContent = 'Fixture narration') {
   const result = preparePipeline({
     durationSec: 30, aspectRatio: '9:16', visualStyle: 'realistic', mediaMode: 'static_only',
     narrationMode: 'custom', customNarrationHook: hook, customOutroCta: cta,
     meta: { jobId: 'job_p07_corrective', userPlan: 'pro', product: 'studio_lite' },
-    userInputs: { rawContent: 'Fixture narration', mode: 'custom_script', preset: 'educational', language },
+    userInputs: { rawContent, mode: 'custom_script', preset: 'educational', language },
     settings: { subtitles: { enabled: true, styleKey } }
   });
   const params = result.currentPayload.resolvedParams;
@@ -116,6 +116,8 @@ test('semantic and speech guards run before dependent provider stages', async (t
     { code: 'SUBTITLE_KEYWORDS_UNAVAILABLE' });
   assert.deepEqual(events, ['script']);
 
+  scriptedScenes = [scene('hook', 'Stale opening.', []), scene('body', 'Fixture narration', []),
+    scene('cta', 'Stale closing.', [])];
   timelineFailure = Object.assign(new Error('Fixture timing rejected'), { code: 'SUBTITLE_TIMING_UNAVAILABLE' });
   events = [];
   await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.', 'word_by_word')),
@@ -127,9 +129,18 @@ test('semantic and speech guards run before dependent provider stages', async (t
   scriptedScenes = [scene('hook', 'Stale opening.', []),
     scene('body', 'A coastal habitat shelters birds.', ['coastal habitat']),
     scene('cta', 'Stale closing.', [])];
-  await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.')),
-    error => error === stopAtVisual);
+  await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.',
+    'keyword_highlight', false, 'A coastal habitat shelters birds.')), error => error === stopAtVisual);
   assert.deepEqual(events, ['script', 'audio', 'timeline', 'visual']);
+});
+
+test('a rewritten or translated Studio Lite Custom Script is rejected before voice synthesis', async () => {
+  events = [];
+  scriptedScenes = [scene('hook', 'Stale opening.', []), scene('body', 'The meaning was rewritten.', []),
+    scene('cta', 'Stale closing.', [])];
+  await assert.rejects(runCompletePipeline(prepared('es', 'Hola.', 'Gracias.',
+    'auto', false, 'El 50% cambió.')), { code: 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED' });
+  assert.deepEqual(events, ['script']);
 });
 
 test('speech timing requires complete scene-local coverage and preserves the displayed narration', () => {

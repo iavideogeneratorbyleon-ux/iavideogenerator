@@ -60,7 +60,7 @@ export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   customNarrationHook: '',
   customOutroCta: '',
   aspectRatio: '9:16',
-  voice: 'en_voice_1',
+  voice: '',
   durationSec: 30,
   subtitlesEnabled: true,
   subtitleStyle: 'auto',
@@ -126,6 +126,7 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
       ...DEFAULT_WIZARD_DRAFT,
       ...(parsed.draft ?? {}),
       visualFormatId,
+      voice: typeof parsed.draft?.voice === 'string' ? parsed.draft.voice : '',
       visualFormatConfirmed: parsed.draft?.visualFormatConfirmed === true,
       presetVariant: null,
       contentLanguage: parsed.draft?.contentLanguage === 'es' || parsed.draft?.contentLanguage === 'en'

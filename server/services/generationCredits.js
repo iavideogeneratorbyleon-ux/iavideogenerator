@@ -149,6 +149,9 @@ async function generateWithCredits(req, masterPayload, entryPoint) {
     );
     if (staged.matchedCount !== 1) throw reject(503, 'JOB_REVIEW_REQUIRED');
   } catch (error) {
+    if (error?.code === 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED') {
+      console.error('[Generation] Custom Script validation failed', { jobId, code: error.code });
+    }
     if (typeof error?.code === 'string' && error.code.startsWith('SUBTITLE_')) {
       console.error('[Generation] Subtitle validation failed', { jobId, code: error.code });
     }

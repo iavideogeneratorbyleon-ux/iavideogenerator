@@ -10,6 +10,7 @@ const {
   PRESETS,
   PRESET_VARIANTS,
   AI_MODELS,
+  VOICE_CATALOG,
   resolveAiModelId,
   resolveVoiceModelId,
   resolvePresetKey,
@@ -631,6 +632,8 @@ function preparePipeline(masterPayload = {}) {
     .trim()
     .replace(/^models\//, '');
 
+  const studioLiteVoice = normalizedProduct === 'studio_lite'
+    ? { key: jobSettings.voiceKey, ...VOICE_CATALOG[jobSettings.voiceKey] } : null;
   const canonicalContext = {
     jobId,
     product: normalizedProduct,
@@ -646,6 +649,7 @@ function preparePipeline(masterPayload = {}) {
     targetDurationSeconds,
     targetScenesCount,
     maxMotionImagesPerVideo,
+    ...(studioLiteVoice ? { voice: studioLiteVoice, language: studioLiteVoice.language } : {}),
     models: {
       llm: resolvedLlmModelId,
       image: resolvedImageModelId,
@@ -691,6 +695,10 @@ function preparePipeline(masterPayload = {}) {
       : {}),
     voiceConfig: {
       ...(normalizedBase.voiceConfig || {}),
+      ...(studioLiteVoice ? {
+        key: studioLiteVoice.key, voiceKey: studioLiteVoice.key, voiceId: studioLiteVoice.id,
+        voiceName: studioLiteVoice.voiceName, language: studioLiteVoice.language
+      } : {}),
       modelId: defaultVoiceModelId
     },
     resolvedParams,
@@ -780,6 +788,28 @@ function preparePipeline(masterPayload = {}) {
   };
 }
 
+function requireOriginalStudioLiteScript(settings, sourceScript, scenes) {
+  const comparable = text => String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const original = comparable(sourceScript);
+  const opening = settings.narration.opening.mode === 'custom' ? comparable(settings.narration.opening.text) : '';
+  const closing = settings.narration.closing.mode === 'custom' ? comparable(settings.narration.closing.text) : '';
+  const narration = comparable(scenes.map(scene => scene.voiceoverText).join(' '));
+  const spoken = comparable(scenes.map(scene =>
+    String(scene.spokenText || scene.voiceoverText || '').replace(/\[[^\]]*\]/g, ' ')
+  ).join(' '));
+  const additions = [
+    opening && original !== opening && !original.startsWith(opening + ' ') ? opening : '',
+    original,
+    closing && original !== closing && !original.endsWith(' ' + closing) ? closing : ''
+  ];
+  const expected = additions.filter(Boolean).join(' ');
+  if (!original || spoken !== narration || narration !== expected) {
+    throw Object.assign(new Error('Final narration changed the submitted Custom Script'), {
+      code: 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED'
+    });
+  }
+}
+
 async function runCompletePipeline(prepared) {
   const {
     jobId, rawInput, adminOverrides, jobSettings, jobCapabilities,
@@ -806,6 +836,7 @@ async function runCompletePipeline(prepared) {
   // 1. Paso de IA: Generar guion estructurado con Gemini
   console.log(`1️⃣ Ejecutando Gemini (Generación de guion)...`);
   const llmStart = Date.now();
+  const sourceScript = currentPayload.userInputs?.rawContent;
   currentPayload = ensureResolvedParams(
     await generateStructuredScript(currentPayload),
     adminOverrides
@@ -849,6 +880,9 @@ async function runCompletePipeline(prepared) {
 
   const subtitleTreatment = resolvedParams.subtitles?.treatment;
   if (subtitleTreatment === 'keyword') requireProductionEmphasis(generatedScenes);
+  if (normalizedProduct === 'studio_lite' && jobSettings.mode === 'custom_script') {
+    requireOriginalStudioLiteScript(jobSettings, sourceScript, generatedScenes);
+  }
 
   // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs
   console.log(`2️⃣ Ejecutando ElevenLabs (Síntesis de voz)...`);

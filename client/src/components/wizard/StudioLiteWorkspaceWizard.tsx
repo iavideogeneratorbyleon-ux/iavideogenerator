@@ -311,6 +311,7 @@ interface RemoteCatalogState {
   variants?: CatalogVariantDef[];
   formats?: VisualFormatItem[];
   voices?: VoiceOptionItem[];
+  voiceLanguage?: "en" | "es";
   presets?: PresetOptionItem[];
   musicOptions?: CatalogMusicOption[];
   mediaModes?: Record<string, Pick<CatalogMediaModeOption, 'availableForPlan' | 'operationallyAvailable'>>;
@@ -465,7 +466,6 @@ function getVisualFormatError(draft: StudioLiteDraft, plan: PlanTier, catalog: R
 function sanitizeDraftForPolicy(
   draft: DraftWithOptions,
   planTier: PlanTier,
-  lang: "es" | "en",
   catalogOverride?: RemoteCatalogState | null
 ): DraftWithOptions {
   const policy = resolveWizardPolicy(planTier, catalogOverride);
@@ -474,14 +474,9 @@ function sanitizeDraftForPolicy(
   const categoryList: CatalogCategoryDef[] = hasRemoteCategories
     ? dedupeById(catalogOverride!.categories!)
     : PRESET_CATEGORY_ITEMS;
-  const voiceList: VoiceOptionItem[] = catalogOverride?.voices?.length
-    ? dedupeById(catalogOverride.voices)
-    : [];
-
   const requestedScriptMode =
     draft.mode === "custom_script" || (draft.mode as string) === "script";
-  const nextMode: WizardInputMode =
-    requestedScriptMode && policy.allowCustomScript ? "custom_script" : "idea";
+  const nextMode: WizardInputMode = requestedScriptMode ? "custom_script" : "idea";
 
   const defaultCatCandidate =
     categoryList.find((c) => c.id === policy.defaultCategoryId) ||
@@ -540,16 +535,6 @@ function sanitizeDraftForPolicy(
       ? draft.resolution
       : policy.defaultResolution;
 
-  const matchedVoice = voiceList.find((v) => v.id === draft.voice);
-  const allowProVoices = policy.allowProVoices;
-  const fallbackVoiceId = lang === "es" ? "es_voice_1" : "en_voice_1";
-  const voiceAllowed = matchedVoice
-    ? typeof matchedVoice.availableForPlan === "boolean"
-      ? matchedVoice.availableForPlan
-      : matchedVoice.tier === "free" || allowProVoices
-    : false;
-  const nextVoice = voiceAllowed ? matchedVoice!.id : voiceList.length ? fallbackVoiceId : draft.voice || fallbackVoiceId;
-
   const subtitlesEnabled =
     typeof draft.subtitlesEnabled === "boolean"
       ? draft.subtitlesEnabled
@@ -575,7 +560,6 @@ function sanitizeDraftForPolicy(
     aspectRatio: nextAspectRatio,
     durationSec: nextDurationSec,
     resolution: nextResolution,
-    voice: nextVoice,
     subtitlesEnabled,
     subtitleStyle,
     mediaMode,
@@ -611,19 +595,22 @@ function StudioLiteWorkspaceWizard({
     ? dedupeById(remoteCatalog.formats)
     : [];
 
-  const activeVoices: VoiceOptionItem[] = remoteCatalog?.voices?.length
-    ? dedupeById(remoteCatalog.voices)
-    : [];
-
   const activePresets: PresetOptionItem[] = remoteCatalog?.presets?.length
     ? dedupeById(remoteCatalog.presets)
     : [];
 
   const [wizardState, setWizardState] = useState<PersistedWizardState>(() => {
     const stored = loadWizardState(initialPrompt);
-    return { ...stored, draft: { ...stored.draft, contentLanguage: stored.draft.contentLanguage ?? language } };
+    const savedVoiceLang = /^(en|es)_voice_[1-8]$/.exec(stored.draft.voice)?.[1];
+    const initialLanguage = savedVoiceLang === "es" || savedVoiceLang === "en" ? savedVoiceLang : language;
+    return { ...stored, draft: { ...stored.draft, contentLanguage: stored.draft.contentLanguage ?? initialLanguage } };
   });
   const contentLanguage = wizardState.draft.contentLanguage ?? "en";
+  const activeVoices = remoteCatalog?.plan === normalizedPlan && remoteCatalog.voiceLanguage === contentLanguage
+    ? remoteCatalog.voices ?? [] : [];
+  const selectedVoice = activeVoices.find(item =>
+    item.id === wizardState.draft.voice || item.voiceId === wizardState.draft.voice
+  );
 
   const activePresetForCatalog = wizardState.draft.presetId || "default";
 
@@ -778,9 +765,13 @@ function StudioLiteWorkspaceWizard({
           catData.voices
         )
           ? dedupeById(
-              catData.voices.map((vc: any) => ({
-                id: vc.key || vc.id,
-                voiceId: vc.id || "",
+              catData.voices.filter((vc: any) =>
+                typeof vc?.key === "string" && vc.key &&
+                typeof vc.id === "string" && vc.id && vc.language === contentLanguage &&
+                (vc.tier === "free" || vc.tier === "pro")
+              ).map((vc: any) => ({
+                id: vc.key,
+                voiceId: vc.id,
                 voiceName: vc.voiceName || vc.name || vc.key,
                 language: (vc.language === "es" ? "es" : "en") as "es" | "en",
                 profile: vc.profile || "flexible_dynamic",
@@ -791,10 +782,7 @@ function StudioLiteWorkspaceWizard({
                 },
                 trending: Boolean(vc.trending),
                 isNew: Boolean(vc.isNew),
-                availableForPlan:
-                  typeof vc.availableForPlan === "boolean"
-                    ? vc.availableForPlan
-                    : true,
+                availableForPlan: vc.availableForPlan === true,
               }))
             )
           : undefined;
@@ -872,6 +860,7 @@ function StudioLiteWorkspaceWizard({
           variants: [],
           formats: mappedFormats,
           voices: mappedVoices,
+          voiceLanguage: catData.language === "en" || catData.language === "es" ? catData.language : undefined,
           presets: mappedPresets,
           musicOptions: mappedMusicOptions,
           mediaModes: Array.isArray(catData.visualFormats?.mediaModes)
@@ -901,7 +890,7 @@ function StudioLiteWorkspaceWizard({
       setWizardState((prev) => {
         const editedDraft = updater(prev.draft as DraftWithOptions);
         const nextDraft = isSessionChecking ? editedDraft
-          : sanitizeDraftForPolicy(editedDraft, normalizedPlan, contentLanguage, remoteCatalog);
+          : sanitizeDraftForPolicy(editedDraft, normalizedPlan, remoteCatalog);
         const nextState: PersistedWizardState = {
           ...prev,
           draft: nextDraft,
@@ -912,7 +901,7 @@ function StudioLiteWorkspaceWizard({
       });
       clearValidationAlert();
     },
-    [clearValidationAlert, contentLanguage, isSessionChecking, normalizedPlan, remoteCatalog]
+    [clearValidationAlert, isSessionChecking, normalizedPlan, remoteCatalog]
   );
 
   useEffect(() => {
@@ -921,7 +910,6 @@ function StudioLiteWorkspaceWizard({
       const sanitized = sanitizeDraftForPolicy(
         prev.draft as DraftWithOptions,
         normalizedPlan,
-        contentLanguage,
         remoteCatalog
       );
       const nextState: PersistedWizardState = {
@@ -932,7 +920,7 @@ function StudioLiteWorkspaceWizard({
       saveWizardState(nextState);
       return nextState;
     });
-  }, [contentLanguage, isAuthenticated, isSessionChecking, normalizedPlan, remoteCatalog]);
+  }, [isAuthenticated, isSessionChecking, normalizedPlan, remoteCatalog]);
 
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim().length > 0) {
@@ -998,6 +986,21 @@ function StudioLiteWorkspaceWizard({
         return;
       }
 
+      const chosenVoice = activeVoices.find(item =>
+        item.id === draftToRun.voice || item.voiceId === draftToRun.voice
+      );
+      if (!chosenVoice?.availableForPlan || chosenVoice.language !== draftToRun.contentLanguage ||
+          (chosenVoice.tier === "pro" && !planPolicy.allowProVoices)) {
+        updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.wizardStep4.chooseAvailableVoice);
+        return;
+      }
+      if (draftToRun.mode === "custom_script" && !planPolicy.allowCustomScript) {
+        updateDraft(prev => ({ ...prev, currentStep: 1 }));
+        triggerValidationAlert(t.uiText.wizardStep4.customScriptPlanUnavailable);
+        return;
+      }
+
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
         triggerValidationAlert(
@@ -1028,11 +1031,6 @@ function StudioLiteWorkspaceWizard({
         planPolicy.allowedResolutions.includes(draftToRun.resolution)
           ? draftToRun.resolution
           : planPolicy.defaultResolution || "720p";
-
-      const chosenVoice =
-        activeVoices.find((v) => v.id === draftToRun.voice) ||
-        activeVoices.find((v) => v.language === contentLanguage && v.tier === "free") ||
-        activeVoices[0];
 
       const subtitlesEnabled = resolvedSubtitleStyle !== "none";
 
@@ -1085,7 +1083,7 @@ function StudioLiteWorkspaceWizard({
           aspectRatio: draftToRun.aspectRatio,
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
-          voice: chosenVoice?.id || draftToRun.voice,
+          voice: chosenVoice.id,
           musicKey: musicPayload.musicKey,
           music: musicPayload.music,
           musicConfig: musicPayload.musicConfig,
@@ -1161,11 +1159,11 @@ function StudioLiteWorkspaceWizard({
             subtitleStyle: resolvedSubtitleStyle,
           },
           voiceConfig: {
-            key: chosenVoice?.id || draftToRun.voice,
-            voiceKey: chosenVoice?.id || draftToRun.voice,
-            voiceId: chosenVoice?.voiceId || "",
-            voiceName: chosenVoice?.voiceName || draftToRun.voice,
-            language: chosenVoice?.language || contentLanguage,
+            key: chosenVoice.id,
+            voiceKey: chosenVoice.id,
+            voiceId: chosenVoice.voiceId,
+            voiceName: chosenVoice.voiceName,
+            language: chosenVoice.language,
           },
         };
 
@@ -1250,7 +1248,7 @@ function StudioLiteWorkspaceWizard({
           draft: sanitizeDraftForPolicy(
             {
               ...freshInitial.draft,
-              contentLanguage: language,
+              contentLanguage,
               currentStep: 1,
               prompt: "",
               presetVariant: null,
@@ -1259,7 +1257,6 @@ function StudioLiteWorkspaceWizard({
               musicKey: "auto_mix",
             } as DraftWithOptions,
             normalizedPlan,
-            language,
             remoteCatalog
           ),
           pendingGenerateAfterAuth: false,
@@ -1284,7 +1281,7 @@ function StudioLiteWorkspaceWizard({
           aspectRatio: draftToRun.aspectRatio,
           resolution: resolvedResolution,
           durationSec: draftToRun.durationSec,
-          voice: chosenVoice?.id || draftToRun.voice,
+          voice: chosenVoice.id,
           subtitlesEnabled,
           subtitleStyle: resolvedSubtitleStyle,
           creditsRemaining: updatedCredits,
@@ -1311,6 +1308,8 @@ function StudioLiteWorkspaceWizard({
       onRequireAuth,
       clearSession,
       t,
+      planPolicy.allowCustomScript,
+      planPolicy.allowProVoices,
       planPolicy.allowedAspectRatios,
       planPolicy.allowedDurationsSec,
       planPolicy.allowedResolutions,
@@ -1328,6 +1327,7 @@ function StudioLiteWorkspaceWizard({
       isAuthenticated &&
       wizardState.pendingGenerateAfterAuth &&
       remoteCatalog?.plan === normalizedPlan &&
+      remoteCatalog.voiceLanguage === contentLanguage &&
       !isProcessing
     ) {
       const draftSnapshot = wizardState.draft as DraftWithOptions;
@@ -1340,7 +1340,8 @@ function StudioLiteWorkspaceWizard({
       setWizardState(clearedPendingState);
       void startGenerationFlow(draftSnapshot);
     }
-  }, [isAuthenticated, isProcessing, normalizedPlan, remoteCatalog?.plan, startGenerationFlow, wizardState]);
+  }, [contentLanguage, isAuthenticated, isProcessing, normalizedPlan, remoteCatalog,
+    startGenerationFlow, wizardState]);
 
   const currentStep = wizardState.draft.currentStep;
 
@@ -1405,6 +1406,22 @@ function StudioLiteWorkspaceWizard({
       }
     }
 
+    if (currentStep === 4 || currentStep === 5) {
+      if (!selectedVoice?.availableForPlan ||
+          (selectedVoice.tier === "pro" && !planPolicy.allowProVoices)) {
+        if (currentStep !== 4) updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.wizardStep4.chooseAvailableVoice);
+        return;
+      }
+    }
+
+    if ((currentStep === 1 || currentStep === 5) &&
+        wizardState.draft.mode === "custom_script" && !planPolicy.allowCustomScript) {
+      if (currentStep !== 1) updateDraft(prev => ({ ...prev, currentStep: 1 }));
+      triggerValidationAlert(t.uiText.wizardStep4.customScriptPlanUnavailable);
+      return;
+    }
+
     if (currentStep < 5) {
       clearValidationAlert();
       const nextStep = (currentStep + 1) as WizardStepNumber;
@@ -1458,13 +1475,6 @@ function StudioLiteWorkspaceWizard({
     activeFormats.find(
       (item) => item.id === wizardState.draft.visualFormatId
     );
-
-  const selectedVoice =
-    activeVoices.find((item) => item.id === wizardState.draft.voice) ||
-    activeVoices.find(
-      (item) => item.language === contentLanguage && item.tier === "free"
-    ) ||
-    activeVoices[0];
 
   const savedPresetLabels = {
     en: getTranslations("en").wizardContract.savedNarrativePreset,
@@ -1560,7 +1570,12 @@ function StudioLiteWorkspaceWizard({
             {(currentStep === 2 || currentStep === 4) && (
               <WizardStep4
                 section={currentStep === 2 ? "narration" : "audio"}
-                voice={wizardState.draft.voice}
+                voice={selectedVoice?.id ?? wizardState.draft.voice}
+                productionLanguage={contentLanguage}
+                isCustomScript={wizardState.draft.mode === "custom_script"}
+                onProductionLanguageChange={(contentLanguage) =>
+                  updateDraft(prev => ({ ...prev, contentLanguage }))
+                }
                 narrationMode={wizardState.draft.narrationMode}
                 customNarrationHook={wizardState.draft.customNarrationHook}
                 customOutroCta={wizardState.draft.customOutroCta}
@@ -1569,7 +1584,6 @@ function StudioLiteWorkspaceWizard({
                 selectedMusicKey={selectedMusicKey}
                 musicOptions={remoteCatalog?.musicOptions}
                 planTier={normalizedPlan}
-                promptText={wizardState.draft.prompt}
                 voices={activeVoices}
                 onVoiceChange={(voice) =>
                   updateDraft((prev) => ({ ...prev, voice }))

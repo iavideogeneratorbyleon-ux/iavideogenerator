@@ -5,6 +5,7 @@ const {
   AUDIO_MIX_DEFAULTS: GLOBAL_AUDIO_MIX,
   SFX_DEFAULTS: GLOBAL_SFX,
   VOICE_CATALOG,
+  getStudioLiteVoices,
   VOICE_PRESET_OVERRIDES,
   SAFETY_LIMITS,
   PLAN_POLICIES
@@ -195,6 +196,52 @@ function getMaxDurationForPlan(planKey) {
   }
   const allowed = getAllowedDurationsForPlan(normalizedPlan);
   return Math.max(...allowed, VOICE_AND_SCRIPT_DEFAULTS.defaultDurationSeconds);
+}
+
+function resolveStudioLiteVoiceSelection(input, plan) {
+  const scopes = [input, input.meta, input.userInputs, input.settings, input.voiceConfig,
+    input.voice, input.videoConfig, input.config, input.llmDirective, input.llmDirective?.voiceConfig]
+    .filter(scope => scope && typeof scope === 'object');
+  const invalid = (field, reason, code = 'STUDIO_LITE_VOICE_INVALID') => {
+    throw Object.assign(new Error(reason), {
+      code: 'PLAN_POLICY_VIOLATION', statusCode: 403, violations: [{ field, code, reason }]
+    });
+  };
+
+  const requestedLanguages = scopes.map(scope => scope.language).filter(value => value != null);
+  const parseLanguage = value => {
+    if (typeof value !== 'string') return null;
+    const key = value.trim().toLowerCase().replace('_', '-');
+    return /^(en|es)(?:-[a-z]{2})?$/.test(key) ? key.slice(0, 2) : null;
+  };
+  const languages = requestedLanguages.map(parseLanguage);
+  if (languages.includes(null) || new Set(languages).size > 1) {
+    invalid('language', 'Select one supported production language.', 'STUDIO_LITE_LANGUAGE_INVALID');
+  }
+
+  const identifiers = scopes.flatMap(scope => [scope.voiceKey, scope.voiceId, scope.voiceSlot,
+    typeof scope.voice === 'object' && scope === input ? undefined : scope.voice]);
+  if (Array.isArray(input.voice)) invalid('voiceKey', 'Select one valid Studio Lite voice.');
+  identifiers.push(input.voiceConfig?.key, input.voice?.key);
+  const catalog = [...getStudioLiteVoices('en', plan), ...getStudioLiteVoices('es', plan)];
+  let selected;
+  for (const value of identifiers.filter(value => value != null)) {
+    const id = typeof value === 'string' ? value.trim() : '';
+    const match = id && catalog.find(item => item.key === id || item.id === id);
+    if (!match || (selected && selected.key !== match.key)) {
+      invalid('voiceKey', 'Select one valid Studio Lite voice.');
+    }
+    selected = match;
+  }
+  const language = languages[0] || selected?.language || VOICE_AND_SCRIPT_DEFAULTS.defaultLanguage;
+  if (selected && selected.language !== language) {
+    invalid('voiceKey', 'The selected voice does not match the production language.');
+  }
+  selected ??= catalog.find(item => item.language === language && item.enabled !== false && item.availableForPlan);
+  if (!selected || selected.enabled === false || !selected.availableForPlan || !selected.id) {
+    invalid('voiceKey', 'The selected voice is unavailable for the authenticated plan.', 'PLAN_VOICE_NOT_ALLOWED');
+  }
+  return selected;
 }
 
 function resolveVoiceId({
@@ -548,6 +595,7 @@ function resolveVoiceAndScriptParams({
 }
 
 module.exports = {
+  resolveStudioLiteVoiceSelection,
   VOICE_AND_SCRIPT_DEFAULTS,
   resolveVoiceId,
   resolveVoiceSettings,

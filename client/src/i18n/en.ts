@@ -304,6 +304,14 @@ export interface TranslationDictionary {
       chooseNarrationVoicePresetBackgroundMusicAnd: string;
       text1NarrationVoice: string;
       narrationVoice: string;
+      productionLanguage: string;
+      productionEnglish: string;
+      productionSpanish: string;
+      confirmScriptLanguage: string;
+      confirmLanguage: string;
+      keepLanguage: string;
+      chooseAvailableVoice: string;
+      customScriptPlanUnavailable: string;
       pickYourNarratorAndUseListenTo: string;
       trending: string;
       new: string;
@@ -1055,6 +1063,14 @@ export const en: TranslationDictionary = {
       chooseNarrationVoicePresetBackgroundMusicAnd: "Choose narration voice, preset background music, and narrative structure.",
       text1NarrationVoice: "1. Narration voice",
       narrationVoice: "Narration voice",
+      productionLanguage: "Production language",
+      productionEnglish: "English",
+      productionSpanish: "Spanish",
+      confirmScriptLanguage: "Keep the script as written and confirm that it is in the selected language.",
+      confirmLanguage: "Confirm language",
+      keepLanguage: "Keep current language",
+      chooseAvailableVoice: "Choose a voice available for your plan and production language.",
+      customScriptPlanUnavailable: "Custom Script is unavailable on this plan. Your script is still in your draft.",
       pickYourNarratorAndUseListenTo: "Pick your narrator and use Listen to sample a short clip before generating.",
       trending: "Trending",
       new: "New",
