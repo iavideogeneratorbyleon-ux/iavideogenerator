@@ -17,7 +17,10 @@ const {
   resolvePresetKey
 } = require('../config/globals');
 const { buildJobSettings } = require('../config/params/buildJobSettings');
-const { resolveSceneMediaType } = require('../config/params/visualFormatParams');
+const {
+  resolveSceneMediaType,
+  resolveStudioLiteSceneMediaType
+} = require('../config/params/visualFormatParams');
 const {
   clampNumber,
   normalizeKey,
@@ -721,6 +724,13 @@ async function generateStructuredScript(rawPayload) {
     visualFormatCfg?.mediaMode?.key ||
     LLM_DEFAULTS.defaultMediaMode;
 
+  const studioLite = (masterPayload.canonicalContext?.product || meta.product ||
+    masterPayload.product || 'studio_lite') === 'studio_lite';
+  const studioLiteMediaDirective = effectiveMediaModeKey === 'mixed'
+    ? 'Use motion_image only where movement adds narrative value and static_image elsewhere.'
+    : effectiveMediaModeKey === 'motion_image'
+      ? 'Use motion_image for scenes intended for silent image animation.'
+      : 'Use static_image for every scene.';
   const mediaModeCfg = {
     ...(visualFormatCfg?.mediaMode || {}),
     key: effectiveMediaModeKey
@@ -842,7 +852,7 @@ MANDATORY RULES:
    - Tag every middle scene with "role": "body".
 4. FORMAT, VISUAL & CHARACTER CONSISTENCY:
    - Target aspect ratio: ${formatCfg?.aspectRatio || LLM_DEFAULTS.defaultAspectRatio}.${formatCfg?.promptFraming ? `\n   - Format framing rule: ${formatCfg.promptFraming}` : ''}
-   - Visual media mode: "${effectiveMediaModeKey}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear, silent camera or subject motion in "visualPrompt" (no audio or sound cues); when "static_image", focus on a strong composition ready for subtle silent camera motion.
+   - Visual media mode: "${effectiveMediaModeKey}". When a scene has "mediaType": "video_clip" or "motion_image", describe clear, silent camera or subject motion in "visualPrompt" (no audio or sound cues); when "static_image", focus on a strong composition ready for subtle silent camera motion.${studioLite ? ` ${studioLiteMediaDirective} Do not request generated video clips.` : ''}
    - Define in "characterAndStyleBible" the unified visual aesthetic and exact recurring character identity (name, age range, facial features, hair, build/proportions, base expression, and recurring props/environment) so the entire video feels cohesive.${
      visualStyle
        ? `\n   - MANDATORY VISUAL STYLE: "${visualStyle.label}" (${visualStyle.styleAnchor || visualStyle.promptAnchor}). Apply this exact style across "characterAndStyleBible" and every scene's "visualPrompt".${
@@ -1096,8 +1106,9 @@ ${
         resolvedRole = 'body';
       }
 
-      const resolvedMediaType =
-        effectiveMediaModeKey === 'video_clip' ||
+      const resolvedMediaType = studioLite
+        ? resolveStudioLiteSceneMediaType(effectiveMediaModeKey, resolvedRole, scene.mediaType)
+        : effectiveMediaModeKey === 'video_clip' ||
         effectiveMediaModeKey === 'short_video_clips'
           ? 'video_clip'
           : resolveSceneMediaType(

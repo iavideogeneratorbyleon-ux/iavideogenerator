@@ -6,9 +6,9 @@ import { getStudioLiteSubtitleOption, getStudioLiteSubtitleOptions, isStudioLite
 import { type SubtitleStyleOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
   getPlanWizardPolicy,
+  getWizardMediaModeIssue,
   type PlanTier,
   type WizardMediaMode,
-  type WizardPlanKey,
 } from "./wizardPlanConfig";
 import step4Styles from "./WizardStep4.module.css";
 import styles from "./WizardStep3.module.css";
@@ -20,7 +20,7 @@ export interface CatalogMediaModeOption {
   badge: { en: string; es: string };
   label: { en: string; es: string };
   description: { en: string; es: string };
-  requiresPaidPlan?: boolean;
+  operationallyAvailable?: boolean;
   trending?: boolean;
   isNew?: boolean;
   availableForPlan?: boolean;
@@ -45,7 +45,7 @@ interface WizardStep3Props {
   presetId?: string;
   presetLabel: string;
   visualFormatLabel?: string;
-  mediaMode?: WizardMediaMode;
+  mediaMode?: string;
   mediaModeOptions?: CatalogMediaModeOption[];
   subtitlesEnabled: boolean;
   subtitleStyle: string;
@@ -59,24 +59,31 @@ interface WizardStep3Props {
 
 export const MEDIA_MODE_OPTIONS: CatalogMediaModeOption[] = [
   {
-    id: "image_motion",
+    id: "static_only",
     badge: { en: getTranslations('en').uiText.wizardStep3.imageMotion, es: getTranslations('es').uiText.wizardStep3.imageMotion },
     label: { en: getTranslations('en').uiText.wizardStep3.imageCameraMotion, es: getTranslations('es').uiText.wizardStep3.imageCameraMotion },
     description: {
       en: getTranslations('en').uiText.wizardStep3.highDetailImagesWithSmoothCameraMotion,
       es: getTranslations('es').uiText.wizardStep3.highDetailImagesWithSmoothCameraMotion,
     },
-    requiresPaidPlan: false,
   },
   {
-    id: "motion",
+    id: "motion_image",
     badge: { en: getTranslations('en').uiText.wizardStep3.motion, es: getTranslations('es').uiText.wizardStep3.motion },
     label: { en: getTranslations('en').uiText.wizardStep3.motionScenes, es: getTranslations('es').uiText.wizardStep3.motionScenes },
     description: {
       en: getTranslations('en').uiText.wizardStep3.animatedSceneMotionWithoutNativeClipAudio,
       es: getTranslations('es').uiText.wizardStep3.animatedSceneMotionWithoutNativeClipAudio,
     },
-    requiresPaidPlan: true,
+  },
+  {
+    id: "mixed",
+    badge: { en: getTranslations('en').uiText.wizardStep3.hybrid, es: getTranslations('es').uiText.wizardStep3.hybrid },
+    label: { en: getTranslations('en').uiText.wizardStep3.hybridMediaMix, es: getTranslations('es').uiText.wizardStep3.hybridMediaMix },
+    description: {
+      en: getTranslations('en').uiText.wizardStep3.hybridMediaDescription,
+      es: getTranslations('es').uiText.wizardStep3.hybridMediaDescription,
+    },
   },
   {
     id: "short_video_clips",
@@ -86,18 +93,8 @@ export const MEDIA_MODE_OPTIONS: CatalogMediaModeOption[] = [
       en: getTranslations('en').uiText.wizardStep3.generatesShortVideoClipsPerSceneInstead,
       es: getTranslations('es').uiText.wizardStep3.generatesShortVideoClipsPerSceneInstead,
     },
-    requiresPaidPlan: true,
   },
 ];
-
-export const isMediaModeLockedForPlan = (
-  modeId: WizardMediaMode,
-  planKey: PlanTier | WizardPlanKey,
-  catalogAvailable?: boolean
-): boolean => {
-  if (modeId === "short_video_clips" || catalogAvailable === false) return true;
-  return planKey === "free_trial" && modeId !== "image_motion";
-};
 
 const NO_SUBTITLES_OPTION: CatalogSubtitleStyleOption = {
   id: "none",
@@ -157,15 +154,8 @@ function WizardStep3({
     });
   }, [errorField, errorNonce]);
 
-  const activeMediaModes = (mediaModeOptions?.length ? mediaModeOptions : MEDIA_MODE_OPTIONS)
-    .filter(({ id }) => id !== "short_video_clips");
-
-  const effectiveMediaMode: WizardMediaMode =
-    planTier === "free_trial" ? "image_motion" : mediaMode ?? "image_motion";
-
-  const activeModeItem = activeMediaModes.find(
-    (item) => item.id === effectiveMediaMode
-  );
+  const activeMediaModes = mediaModeOptions ?? MEDIA_MODE_OPTIONS;
+  const activeModeItem = activeMediaModes.find(item => item.id === mediaMode);
 
   const presetStyleOptions = useMemo(() => getStudioLiteSubtitleOptions(presetId), [presetId]);
   const explicitStyle = isStudioLiteSubtitleStyle(subtitleStyle)
@@ -231,12 +221,11 @@ function WizardStep3({
 
         <div className={styles.mediaGrid}>
           {activeMediaModes.map((item) => {
-            const isLocked = isMediaModeLockedForPlan(
-              item.id,
-              planTier,
-              item.availableForPlan
-            );
-            const isSelected = effectiveMediaMode === item.id && !isLocked;
+            const issue = getWizardMediaModeIssue(item.id, planTier, item);
+            const isLocked = issue !== null;
+            const isSelected = mediaMode === item.id;
+            const status = issue === "plan" ? t.uiText.wizardStep3.paidPlanRequired :
+              issue === "unavailable" ? t.uiText.wizardStep3.temporarilyUnavailable : null;
             const catalogTag = item.trending
               ? t.wizardContract.step3Text11
               : item.isNew
@@ -248,6 +237,7 @@ function WizardStep3({
                 key={item.id}
                 type="button"
                 disabled={isLocked}
+                aria-pressed={isSelected}
                 onClick={() => {
                   if (!isLocked) {
                     onMediaModeChange?.(item.id);
@@ -265,7 +255,7 @@ function WizardStep3({
                     {item.label[lang]}
                   </span>
                   <span className={styles.cardBadge}>
-                    {catalogTag || item.badge[lang]}
+                    {status || catalogTag || item.badge[lang]}
                   </span>
                 </div>
                 <p className={styles.cardDesc}>{item.description[lang]}</p>

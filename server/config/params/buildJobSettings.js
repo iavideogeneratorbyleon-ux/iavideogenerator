@@ -20,7 +20,8 @@ const {
 
 const {
   getStudioLiteAllowedVisualStyles,
-  resolveStudioLiteVisualStyleKey
+  resolveStudioLiteVisualStyleKey,
+  requireStudioLiteMediaMode
 } = require('./visualFormatParams');
 
 const GLOBAL_JOB_SETTINGS =
@@ -634,9 +635,9 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
   const normalizedCandidateMode = rawMediaMode
     ? normalizeMediaMode(rawMediaMode, JOB_SETTINGS_DEFAULTS.defaultMediaMode)
     : undefined;
-  const mediaMode =
-    normalizedCandidateMode &&
-    allowedMediaModes.includes(normalizedCandidateMode)
+  const mediaMode = product === 'studio_lite'
+    ? requireStudioLiteMediaMode(safeRawInput, safePlanPolicy)
+    : normalizedCandidateMode && allowedMediaModes.includes(normalizedCandidateMode)
       ? normalizedCandidateMode
       : (safePlanPolicy.defaultMediaMode ??
         allowedMediaModes[0] ??

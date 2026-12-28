@@ -252,6 +252,12 @@ export interface TranslationDictionary {
       motion: string;
       motionScenes: string;
       animatedSceneMotionWithoutNativeClipAudio: string;
+      hybrid: string;
+      hybridMediaMix: string;
+      hybridMediaDescription: string;
+      paidPlanRequired: string;
+      temporarilyUnavailable: string;
+      chooseAvailableMediaMode: string;
       clips: string;
       shortVideoClipsOnly: string;
       generatesShortVideoClipsPerSceneInstead: string;
@@ -987,8 +993,14 @@ export const en: TranslationDictionary = {
       motion: "Motion",
       motionScenes: "Motion Scenes",
       animatedSceneMotionWithoutNativeClipAudio: "Animated scene motion without native clip audio.",
+      hybrid: "Hybrid",
+      hybridMediaMix: "Hybrid Media Mix",
+      hybridMediaDescription: "Combines camera motion with silent image animation where it adds narrative value.",
+      paidPlanRequired: "Paid plan required",
+      temporarilyUnavailable: "Temporarily unavailable",
+      chooseAvailableMediaMode: "Choose a Scene Visual Mode available on your plan.",
       clips: "Clips",
-      shortVideoClipsOnly: "Short Video Clips Only",
+      shortVideoClipsOnly: "Short Video Clips",
       generatesShortVideoClipsPerSceneInstead: "Generates short video clips per scene instead of static or motion images.",
       noSubtitles: "No Subtitles",
       renderTheVideoCleanlyWithoutBurningOn: "Render the video cleanly without burning on-screen captions.",

@@ -6,6 +6,7 @@ import { type LegalDocType } from '../terms-modal/TermsModal';
 import { type WizardStepNumber } from './WizardContainer';
 import { type ResolutionOption, type PlanTier } from './wizardPlanConfig';
 import { type StudioLiteDraft } from './wizardStorage';
+import { MEDIA_MODE_OPTIONS } from './WizardStep3';
 import styles from './WizardStep5.module.css';
 
 export type WizardStep5ErrorField = 'terms' | 'aiDisclaimer' | null;
@@ -108,12 +109,8 @@ function WizardStep5({
         }${draft.customOutroCta ? ` · CTA: "${draft.customOutroCta}"` : ''}`
       : t.wizardContract.reviewText27;
 
-  const mediaModeSummary =
-    draft.mediaMode === 'short_video_clips'
-      ? t.wizardContract.reviewText28
-      : draft.mediaMode === 'image_motion'
-      ? t.wizardContract.reviewText29
-      : t.wizardContract.reviewText30;
+  const mediaModeSummary = MEDIA_MODE_OPTIONS.find(option => option.id === draft.mediaMode)?.label[language]
+    ?? t.uiText.wizardStep3.chooseAvailableMediaMode;
 
   const subtitlesSummary = !subtitlesEnabled || subtitleStyle === 'none'
     ? t.wizardContract.disabled

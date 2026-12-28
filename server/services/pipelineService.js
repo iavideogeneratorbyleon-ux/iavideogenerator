@@ -18,7 +18,8 @@ const {
 const {
   normalizeVisualStyleKey,
   normalizeVisualMediaModeKey,
-  VISUAL_STYLE_CATALOG
+  VISUAL_STYLE_CATALOG,
+  resolveStudioLiteMotionLimit
 } = require('../config/params/visualFormatParams');
 const { normalizeKey, resolvePlanPolicy, resolveUserInputMode } = require('../utils/sharedHelpers');
 const pipelineRegistry = require('../config/params/pipelineRegistry');
@@ -492,11 +493,9 @@ function preparePipeline(masterPayload = {}) {
     diagnostics: jobDiagnostics
   } = buildJobSettings(rawInput, planPolicy, { product: normalizedProduct });
 
-  const effectiveMediaMode = resolveEffectiveMediaMode({
-    rawInput,
-    jobSettings: rawJobSettings,
-    resolvedParams
-  });
+  const effectiveMediaMode = normalizedProduct === 'studio_lite'
+    ? rawJobSettings.mediaMode
+    : resolveEffectiveMediaMode({ rawInput, jobSettings: rawJobSettings, resolvedParams });
 
   if (VIDEO_CLIP_MODES.has(effectiveMediaMode) ||
       rawInput.mediaGeneration?.useShortVideoClipsService) {
@@ -516,8 +515,9 @@ function preparePipeline(masterPayload = {}) {
 
   const targetScenesCount =
     resolveTargetSceneCountForDuration(targetDurationSeconds);
-  const maxMotionImagesPerVideo =
-    typeof pipelineRegistry?.resolveMaxMotionImagesPerVideo === 'function'
+  const maxMotionImagesPerVideo = normalizedProduct === 'studio_lite'
+    ? resolveStudioLiteMotionLimit(planPolicy, adminOverrides.maxMotionByPlan?.[normalizedPlan])
+    : typeof pipelineRegistry?.resolveMaxMotionImagesPerVideo === 'function'
       ? pipelineRegistry.resolveMaxMotionImagesPerVideo(
           normalizedPlan,
           adminOverrides?.maxMotionByPlan
@@ -562,9 +562,17 @@ function preparePipeline(masterPayload = {}) {
     ...applyStudioLitePresetDirection(resolvedParams, jobSettings, rawInput, normalizedProduct),
     // This snapshot distinguishes a newly prepared 3D Render job from legacy
     // requests that used the same raw ID but rendered as Cinematic 3D.
-    ...(normalizedProduct === 'studio_lite' &&
-        (normalizedVisualStyle === '3d_render' || resolvedParams?.visualFormat?.style) ? {
-      visualFormat: { ...resolvedParams?.visualFormat, style: VISUAL_STYLE_CATALOG[normalizedVisualStyle] }
+    ...(normalizedProduct === 'studio_lite' ? {
+      visualFormat: {
+        ...resolvedParams?.visualFormat,
+        ...(normalizedVisualStyle === '3d_render' || resolvedParams?.visualFormat?.style
+          ? { style: VISUAL_STYLE_CATALOG[normalizedVisualStyle] }
+          : {}),
+        mediaMode: {
+          ...resolvedParams?.visualFormat?.mediaMode,
+          key: normalizedMediaMode
+        }
+      }
     } : {}),
     subtitles: resolveSubtitleParams({
       preset: normalizedPreset,
@@ -714,8 +722,9 @@ function preparePipeline(masterPayload = {}) {
 
   const planGuard = validateJobAgainstPlanPolicy({
     ...jobSettings,
-    mediaMode: rawInput.mediaMode ?? rawInput.videoConfig?.mediaMode ??
-      rawInput.userInputs?.mediaMode ?? rawInput.meta?.mediaMode ?? jobSettings.mediaMode,
+    mediaMode: normalizedProduct === 'studio_lite' ? jobSettings.mediaMode :
+      rawInput.mediaMode ?? rawInput.videoConfig?.mediaMode ??
+        rawInput.userInputs?.mediaMode ?? rawInput.meta?.mediaMode ?? jobSettings.mediaMode,
     durationSeconds: rawInput.durationSec ?? rawInput.videoConfig?.durationSeconds ?? jobSettings.durationSeconds,
     aspectRatio: rawInput.aspectRatio ?? rawInput.videoConfig?.aspectRatio ?? jobSettings.aspectRatio,
     mode: resolveUserInputMode(rawInput.userInputs?.mode ?? rawInput.mode ?? jobSettings.mode),

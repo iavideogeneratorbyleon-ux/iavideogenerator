@@ -18,12 +18,16 @@ const pipelineRegistry = require('../config/params/pipelineRegistry');
 const { buildJobSettings } = require('../config/params/buildJobSettings');
 const {
   normalizeVisualStyleKey,
-  normalizeVisualMediaModeKey
+  normalizeVisualMediaModeKey,
+  requireStudioLiteMediaMode,
+  resolveStudioLiteMotionLimit,
+  resolveStudioLiteSceneMediaType
 } = require('../config/params/visualFormatParams');
 const {
   clampNumber,
   normalizeKey,
   normalizeMediaMode,
+  resolvePlanPolicy,
   isVideoClipMode,
   getAspectDimensions,
   ensurePayloadResolvedParams,
@@ -192,10 +196,11 @@ function applyPlanMotionBudgetSafe(
   {
     userPlan = 'free_trial',
     mediaModeKey = DEFAULT_MEDIA_MODE,
-    maxMotionByPlanOverrides = {}
+    maxMotionByPlanOverrides = {},
+    maxMotion
   } = {}
 ) {
-  if (typeof pipelineRegistry?.applyPlanMotionBudget === 'function') {
+  if (maxMotion === undefined && typeof pipelineRegistry?.applyPlanMotionBudget === 'function') {
     try {
       return pipelineRegistry.applyPlanMotionBudget(scenes, {
         userPlan,
@@ -220,7 +225,7 @@ function applyPlanMotionBudgetSafe(
     }));
   }
 
-  const maxAllowed = resolveMaxMotionImagesPerVideo(
+  const maxAllowed = maxMotion ?? resolveMaxMotionImagesPerVideo(
     userPlan,
     maxMotionByPlanOverrides
   );
@@ -644,6 +649,8 @@ async function generateAllScenesVisuals(rawPayload) {
     resolvedParams?.planKey ||
     resolvedParams?.meta?.userPlan ||
     'free_trial';
+  const studioLite = (canonicalContext.product || masterPayload.meta?.product ||
+    masterPayload.product || 'studio_lite') === 'studio_lite';
   const resolvedFormat = resolvedParams?.format || null;
   const resolvedVisualFormat = resolvedParams?.visualFormat || null;
   const resolvedStyle = resolvedVisualFormat?.style || null;
@@ -725,8 +732,10 @@ async function generateAllScenesVisuals(rawPayload) {
     resolvedMediaMode?.key ||
     DEFAULT_MEDIA_MODE;
 
-  const effectiveMediaModeKey =
-    typeof normalizeVisualMediaModeKey === 'function'
+  const planPolicy = resolvePlanPolicy(userPlan);
+  const effectiveMediaModeKey = studioLite
+    ? requireStudioLiteMediaMode({ ...masterPayload, mediaMode: rawMediaMode }, planPolicy)
+    : typeof normalizeVisualMediaModeKey === 'function'
       ? normalizeVisualMediaModeKey(rawMediaMode)
       : normalizeMediaMode(rawMediaMode, DEFAULT_MEDIA_MODE);
   const isShortVideoClipsMode =
@@ -972,15 +981,17 @@ async function generateAllScenesVisuals(rawPayload) {
     };
   }
 
-  const maxMotionBudget =
-    typeof settings.maxMotionImagesPerVideo === 'number' ||
-    settings.maxMotionImagesPerVideo === Infinity
+  const maxMotionBudget = studioLite
+    ? resolveStudioLiteMotionLimit(planPolicy, settings.maxMotionImagesPerVideo)
+    : typeof settings.maxMotionImagesPerVideo === 'number' ||
+      settings.maxMotionImagesPerVideo === Infinity
       ? settings.maxMotionImagesPerVideo
       : resolveMaxMotionImagesPerVideo(userPlan);
 
   const normalizedInputScenes = structuredScript.scenes.map((sc) => {
-    const requestedType =
-      effectiveMediaModeKey === 'motion_image'
+    const requestedType = studioLite
+      ? resolveStudioLiteSceneMediaType(effectiveMediaModeKey, sc.role, sc.mediaType)
+      : effectiveMediaModeKey === 'motion_image'
         ? 'motion_image'
         : effectiveMediaModeKey === 'static_only'
           ? 'static_image'
@@ -1002,7 +1013,8 @@ async function generateAllScenesVisuals(rawPayload) {
 
   const budgetedScenes = applyPlanMotionBudgetSafe(normalizedInputScenes, {
     userPlan,
-    mediaModeKey: effectiveMediaModeKey
+    mediaModeKey: effectiveMediaModeKey,
+    maxMotion: studioLite ? maxMotionBudget : undefined
   });
 
   console.log(
@@ -1014,7 +1026,8 @@ async function generateAllScenesVisuals(rawPayload) {
   let referenceAnchorImagePath = null;
 
   for (const scene of budgetedScenes) {
-    const resolvedMediaType = resolveSceneMediaTypeSafe(
+    // The Studio Lite budget assigns the final dispatch media type.
+    const resolvedMediaType = studioLite ? scene.mediaType : resolveSceneMediaTypeSafe(
       resolvedMediaMode || { key: effectiveMediaModeKey },
       scene.role || 'body',
       scene.mediaType || null

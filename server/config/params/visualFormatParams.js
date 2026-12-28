@@ -149,6 +149,56 @@ const VISUAL_MEDIA_MODES = buildVisualMediaModes(
   GLOBALS?.VISUAL_MEDIA_MODES
 );
 
+const STUDIO_LITE_MEDIA_MODES = Object.freeze(Object.keys(CANONICAL_MEDIA_MODE_DEFINITIONS));
+
+function getStudioLiteMediaModeAvailability(key, planPolicy) {
+  const allowed = planPolicy.allowedMediaModes;
+  const availableForPlan = STUDIO_LITE_MEDIA_MODES.includes(key) &&
+    (key === 'short_video_clips'
+      ? Boolean(planPolicy.key && planPolicy.key !== 'free_trial')
+      : allowed === 'all' || (Array.isArray(allowed) && allowed.includes(key)));
+  return { availableForPlan, operationallyAvailable: key !== 'short_video_clips' };
+}
+
+function requireStudioLiteMediaMode(input, planPolicy) {
+  const candidates = [
+    input.mediaMode, input.userInputs?.mediaMode, input.videoConfig?.mediaMode,
+    input.videoConfig?.mediaGeneration?.mode, input.meta?.mediaMode, input.settings?.mediaMode,
+    input.visualMediaMode, input.visualConfig?.mediaMode, input.mediaGeneration?.mode
+  ].filter(value => value != null);
+  const keys = candidates.map(value => {
+    const mode = normalizeSharedMediaMode(value, '');
+    return mode === 'image_motion' || mode === 'stock' ? 'static_only' : mode;
+  });
+  const key = keys.length ? keys[0] : planPolicy.defaultMediaMode || 'static_only';
+  if (keys.includes('short_video_clips') || key === 'short_video_clips' ||
+      input.mediaGeneration?.useShortVideoClipsService ||
+      input.videoConfig?.mediaGeneration?.useShortVideoClipsService) {
+    throw Object.assign(new Error('MEDIA_MODE_UNAVAILABLE'), {
+      code: 'MEDIA_MODE_UNAVAILABLE', statusCode: 409
+    });
+  }
+  if (!getStudioLiteMediaModeAvailability(key, planPolicy).availableForPlan ||
+      keys.some(candidate => candidate !== key)) {
+    const reason = 'Select one Scene Visual Mode available on your plan.';
+    throw Object.assign(new Error(reason), {
+      code: 'PLAN_POLICY_VIOLATION', statusCode: 403,
+      violations: [{ field: 'mediaMode', code: 'PLAN_MEDIA_MODE_NOT_ALLOWED', reason }]
+    });
+  }
+  return key;
+}
+
+function resolveStudioLiteMotionLimit(planPolicy, requestedLimit) {
+  const planLimit = planPolicy.maxMotionImagesPerVideo === null
+    ? Infinity
+    : planPolicy.maxMotionImagesPerVideo ?? 0;
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit >= 0
+    ? Math.min(planLimit, requestedLimit)
+    : planLimit;
+  return Number.isSafeInteger(limit) || limit === Infinity ? Math.max(0, limit) : 0;
+}
+
 const STUDIO_LITE_VISUAL_FORMATS = Object.freeze(Object.entries(families).flatMap(
   ([family, styles]) => styles.map(key => Object.freeze({ key, family }))
 ));
@@ -331,7 +381,23 @@ function resolveSceneMediaType(
   return modeEntry.defaultSceneMedia || staticType;
 }
 
+function resolveStudioLiteSceneMediaType(mode, role, requested) {
+  if (mode === 'motion_image') return VISUAL_FORMAT_DEFAULTS.motionMediaType;
+  if (mode !== 'mixed') return VISUAL_FORMAT_DEFAULTS.staticMediaType;
+  const explicit = typeof requested === 'string' ? requested.trim().toLowerCase() : '';
+  const mediaType = explicit === VISUAL_FORMAT_DEFAULTS.staticMediaType ||
+    explicit === VISUAL_FORMAT_DEFAULTS.motionMediaType ? explicit : null;
+  const { sceneRoleMediaMap, defaultSceneMedia } = VISUAL_MEDIA_MODES.mixed;
+  const roleKey = normalizeKey(role, {}, sceneRoleMediaMap, VISUAL_FORMAT_DEFAULTS.defaultSceneRole);
+  return mediaType ?? sceneRoleMediaMap[roleKey] ?? defaultSceneMedia;
+}
+
 module.exports = {
+  STUDIO_LITE_MEDIA_MODES,
+  getStudioLiteMediaModeAvailability,
+  requireStudioLiteMediaMode,
+  resolveStudioLiteMotionLimit,
+  resolveStudioLiteSceneMediaType,
   VISUAL_STYLE_ALIASES,
   VISUAL_STYLE_CATALOG,
   STUDIO_LITE_VISUAL_FORMATS,

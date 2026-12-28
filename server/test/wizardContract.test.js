@@ -109,6 +109,67 @@ test('camera motion stays local and paid clips are unavailable on all plans', ()
 });
 
 
+test('Scene Visual Mode catalog separates plan eligibility from operational availability', () => {
+  for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
+    for (const language of ['en', 'es']) {
+      let catalog;
+      catalogRoute.stack[0].handle({ query: { plan, language } }, {
+        status(code) { assert.equal(code, 200); return this; },
+        json(body) { catalog = body.catalog; }
+      });
+      assert.deepEqual(catalog.visualFormats.mediaModes.map((mode) => [
+        mode.key, mode.availableForPlan, mode.operationallyAvailable
+      ]), [
+        ['static_only', true, true],
+        ['motion_image', plan !== 'free_trial', true],
+        ['mixed', plan !== 'free_trial', true],
+        ['short_video_clips', plan !== 'free_trial', false]
+      ]);
+    }
+  }
+});
+
+test('Scene Visual Mode preserves canonical and legacy choices without default substitution', () => {
+  const planDenied = { code: 'PLAN_POLICY_VIOLATION', statusCode: 403 };
+  const unavailable = { code: 'MEDIA_MODE_UNAVAILABLE', statusCode: 409 };
+  for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
+    const fixture = { plan, mode: 'idea', duration: 30, ratio: '9:16' };
+    for (const [alias, canonical] of [
+      ['static_only', 'static_only'], ['image_motion', 'static_only'], ['stock', 'static_only'],
+      ['motion', 'motion_image'], ['hybrid_stills_motion', 'mixed'], ['mixed', 'mixed']
+    ]) {
+      const input = payload({ ...fixture, scene: alias });
+      if (plan === 'free_trial' && canonical !== 'static_only') {
+        assert.throws(() => preparePipeline(input), planDenied);
+      } else {
+        const prepared = preparePipeline(input);
+        assert.equal(prepared.jobSettings.mediaMode, canonical);
+        assert.equal(prepared.currentPayload.videoConfig.mediaMode, canonical);
+        assert.equal(prepared.currentPayload.resolvedParams.visualFormat.mediaMode.key, canonical);
+        assert.equal(resolveRenderConfig(prepared.currentPayload).mediaMode.key, canonical);
+        assert.equal(prepared.currentPayload.videoConfig.includeNativeAudio, false);
+      }
+    }
+    for (const alias of ['short_video_clips', 'video_clip', 'clips', 'video-clips-only']) {
+      const input = payload({ ...fixture, scene: 'static_only' });
+      input.settings.mediaMode = alias;
+      assert.throws(() => preparePipeline(input), unavailable);
+      assert.throws(() => resolveParametersSafe(input), unavailable);
+    }
+    const badNested = payload({ ...fixture, scene: 'static_only' });
+    badNested.videoConfig.mediaGeneration = { useShortVideoClipsService: true };
+    assert.throws(() => preparePipeline(badNested), unavailable);
+    const conflict = payload({ ...fixture, scene: 'static_only' });
+    conflict.userInputs.mediaMode = 'mixed';
+    assert.throws(() => preparePipeline(conflict), planDenied);
+    for (const invalid of ['', 'typo', 0, {}]) {
+      const input = payload({ ...fixture, scene: invalid });
+      assert.throws(() => preparePipeline(input), planDenied);
+      assert.throws(() => resolveParametersSafe(input), planDenied);
+    }
+  }
+});
+
 const expectedVisualFamilies = {
   photography_and_cinematography: ['realistic', 'cinematic_film', 'retro_vintage'],
   animation_and_3d: ['3d_animation', '3d_cinematic', '3d_render', 'isometric_3d'],

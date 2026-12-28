@@ -36,7 +36,7 @@ export interface StudioLiteDraft {
   durationSec: number;
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
-  mediaMode?: WizardMediaMode;
+  mediaMode?: string;
 }
 
 export interface PersistedWizardState {
@@ -64,7 +64,6 @@ export const DEFAULT_WIZARD_DRAFT: StudioLiteDraft = {
   durationSec: 30,
   subtitlesEnabled: true,
   subtitleStyle: 'auto',
-  mediaMode: 'motion',
 };
 
 function normalizeDraftMode(rawMode: unknown): WizardInputMode {
@@ -88,16 +87,11 @@ function normalizeNarrationMode(rawNarration: unknown): WizardNarrationMode {
   return 'hook_and_cta';
 }
 
-function normalizeMediaMode(rawMediaMode: unknown): WizardMediaMode {
-  if (
-    rawMediaMode === 'motion' ||
-    rawMediaMode === 'image_motion' ||
-    rawMediaMode === 'stock' ||
-    rawMediaMode === 'short_video_clips'
-  ) {
-    return rawMediaMode;
-  }
-  return 'motion';
+function normalizeMediaMode(rawMediaMode: unknown): string | undefined {
+  if (rawMediaMode == null) return undefined;
+  if (rawMediaMode === 'motion') return 'motion_image';
+  if (rawMediaMode === 'image_motion' || rawMediaMode === 'stock') return 'static_only';
+  return typeof rawMediaMode === 'string' ? rawMediaMode : '';
 }
 
 export function createInitialWizardState(

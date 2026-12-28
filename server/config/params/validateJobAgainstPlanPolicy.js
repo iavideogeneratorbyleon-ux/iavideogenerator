@@ -15,7 +15,8 @@ const presetParams = require('./presetParams');
 const {
   normalizeVisualStyleKey,
   resolveStudioLiteVisualStyleKey,
-  normalizeVisualMediaModeKey
+  normalizeVisualMediaModeKey,
+  requireStudioLiteMediaMode
 } = require('./visualFormatParams');
 
 const VALIDATION_DEFAULTS = {
@@ -322,7 +323,16 @@ function validateJobAgainstPlanPolicy(jobInput = {}, { planKey = null, product =
     VALIDATION_DEFAULTS.defaultMediaMode;
   const normalizedMediaMode = normalizeVisualMediaModeKey(rawMediaMode);
 
-  if (
+  if (product === 'studio_lite') {
+    try {
+      requireStudioLiteMediaMode(rawObj, policy);
+    } catch (error) {
+      errors.push(createValidationError(
+        error.violations?.[0]?.code || error.code,
+        'mediaMode', error.message
+      ));
+    }
+  } else if (
     rawObj.mediaMode ||
     rawObj.visualMediaMode ||
     nestedSettings.mediaMode

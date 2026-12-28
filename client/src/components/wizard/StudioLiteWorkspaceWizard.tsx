@@ -9,7 +9,8 @@ import WizardProcessingStep from "./WizardProcessingStep";
 import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
 import studioLiteVisualFormats from "../../../../server/config/studioLiteVisualFormats.json";
-import WizardStep3, { isMediaModeLockedForPlan, MEDIA_MODE_OPTIONS } from "./WizardStep3";
+import WizardStep3, { MEDIA_MODE_OPTIONS, type CatalogMediaModeOption } from "./WizardStep3";
+import { STUDIO_LITE_PLANS } from "../../config/plans";
 import { isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
 import WizardStep4, { type CatalogMusicOption } from "./WizardStep4";
 import WizardStep5, { type WizardStep5ErrorField } from "./WizardStep5";
@@ -19,7 +20,7 @@ import {
   getPlanWizardPolicy,
   getOptionAccessState,
   normalizePlanTier,
-  toEngineMediaMode,
+  getWizardMediaModeIssue,
   type AllowedDurationSec,
   type PlanWizardPolicy,
   type PlanTier,
@@ -27,7 +28,6 @@ import {
   type PresetVariantDefinition,
   type ResolutionOption,
   type WizardInputMode,
-  type WizardMediaMode,
   type WizardNarrationMode,
 } from "./wizardPlanConfig";
 import {
@@ -308,7 +308,6 @@ const PRESET_LOCALIZED_TEXT: Record<
 type DraftWithOptions = StudioLiteDraft & {
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
-  mediaMode?: WizardMediaMode;
   resolution?: ResolutionOption;
   musicKey?: string;
 };
@@ -321,7 +320,7 @@ interface RemoteCatalogState {
   voices?: VoiceOptionItem[];
   presets?: PresetOptionItem[];
   musicOptions?: CatalogMusicOption[];
-  mediaModes?: Record<string, boolean>;
+  mediaModes?: Record<string, Pick<CatalogMediaModeOption, 'availableForPlan' | 'operationallyAvailable'>>;
   defaults?: {
     preset?: string;
     presetVariant?: string | null;
@@ -567,11 +566,7 @@ function sanitizeDraftForPolicy(
     draft.subtitleStyle && isStudioLiteSubtitleStyle(draft.subtitleStyle)
   ) ? draft.subtitleStyle : "auto";
 
-  const desiredMediaMode = draft.mediaMode === "stock" ? "image_motion" : draft.mediaMode ??
-    (policy.allowProVoices ? "motion" : "image_motion");
-  const mediaMode = isMediaModeLockedForPlan(
-    desiredMediaMode, planTier, catalogOverride?.mediaModes?.[toEngineMediaMode(desiredMediaMode)]
-  ) ? "image_motion" : desiredMediaMode;
+  const mediaMode = draft.mediaMode ?? STUDIO_LITE_PLANS[planTier].defaultMediaMode;
 
   const rawMusicKey = draft.musicKey || "auto_mix";
   const musicKey = rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
@@ -889,8 +884,9 @@ function StudioLiteWorkspaceWizard({
           musicOptions: mappedMusicOptions,
           mediaModes: Array.isArray(catData.visualFormats?.mediaModes)
             ? Object.fromEntries(catData.visualFormats.mediaModes.map(
-                ({ key, availableForPlan }: { key: string; availableForPlan: boolean }) =>
-                  [key, availableForPlan]
+                ({ key, availableForPlan, operationallyAvailable }: {
+                  key: string; availableForPlan?: boolean; operationallyAvailable?: boolean;
+                }) => [key, { availableForPlan, operationallyAvailable }]
               ))
             : undefined,
           defaults: catData.defaults
@@ -970,6 +966,15 @@ function StudioLiteWorkspaceWizard({
     [activeCategories, updateDraft]
   );
 
+  const getMediaModeError = useCallback((mode: string) => {
+    const catalogMode = remoteCatalog?.plan === normalizedPlan ? remoteCatalog.mediaModes?.[mode] : undefined;
+    const issue = getWizardMediaModeIssue(mode, normalizedPlan, catalogMode);
+    if (!issue) return null;
+    return issue === "unavailable" && mode === "short_video_clips"
+      ? t.auth.MEDIA_MODE_UNAVAILABLE
+      : t.uiText.wizardStep3.chooseAvailableMediaMode;
+  }, [normalizedPlan, remoteCatalog, t]);
+
   const startGenerationFlow = useCallback(
     async (draftToRun: DraftWithOptions) => {
       if (!isPresetAvailable(draftToRun.presetId, normalizedPlan, remoteCatalog)) {
@@ -982,6 +987,14 @@ function StudioLiteWorkspaceWizard({
       if (formatError) {
         updateDraft((prev) => ({ ...prev, currentStep: 3 }));
         triggerValidationAlert(t.wizardContract[formatError]);
+        return;
+      }
+
+      const resolvedMediaMode = draftToRun.mediaMode ?? "";
+      const mediaModeError = getMediaModeError(resolvedMediaMode);
+      if (mediaModeError) {
+        updateDraft((prev) => ({ ...prev, currentStep: 3 }));
+        triggerValidationAlert(mediaModeError);
         return;
       }
 
@@ -998,11 +1011,6 @@ function StudioLiteWorkspaceWizard({
           !planPolicy.allowedAspectRatios.includes(draftToRun.aspectRatio) ||
           !planPolicy.allowedResolutions.length) {
         triggerValidationAlert(getAuthError(lang, "PLAN_POLICY_VIOLATION") ?? t.studioLite.errorGeneric);
-        return;
-      }
-
-      if (draftToRun.mediaMode === "short_video_clips") {
-        triggerValidationAlert(t.auth.MEDIA_MODE_UNAVAILABLE);
         return;
       }
 
@@ -1036,8 +1044,6 @@ function StudioLiteWorkspaceWizard({
           ? draftToRun.subtitleStyle || "auto"
           : "auto";
 
-      const sceneMode = draftToRun.mediaMode ?? "image_motion";
-      const resolvedMediaMode = toEngineMediaMode(sceneMode);
       const resolvedNarrationMode: WizardNarrationMode =
         draftToRun.narrationMode || "hook_and_cta";
       const trimmedCustomHook =
@@ -1064,7 +1070,6 @@ function StudioLiteWorkspaceWizard({
         };
 
         const includeNativeAudio = false;
-        const isShortVideoClipsMode = resolvedMediaMode === "short_video_clips";
 
         const masterPayload = {
           jobId,
@@ -1153,7 +1158,7 @@ function StudioLiteWorkspaceWizard({
             mediaGeneration: {
               mode: resolvedMediaMode,
               includeNativeAudio,
-              useShortVideoClipsService: isShortVideoClipsMode,
+              useShortVideoClipsService: false,
             },
             aspectRatio: draftToRun.aspectRatio,
             resolution: resolvedResolution,
@@ -1322,6 +1327,7 @@ function StudioLiteWorkspaceWizard({
       planPolicy.subtitleMode,
       remoteCatalog,
       triggerValidationAlert,
+      getMediaModeError,
       updateDraft,
       user,
     ]
@@ -1386,6 +1392,15 @@ function StudioLiteWorkspaceWizard({
       if (formatError) {
         if (currentStep !== 3) updateDraft((prev) => ({ ...prev, currentStep: 3 }));
         triggerValidationAlert(t.wizardContract[formatError]);
+        return;
+      }
+    }
+
+    if (currentStep === 3 || currentStep === 5) {
+      const mediaModeError = getMediaModeError(wizardState.draft.mediaMode ?? "");
+      if (mediaModeError) {
+        if (currentStep !== 3) updateDraft((prev) => ({ ...prev, currentStep: 3 }));
+        triggerValidationAlert(mediaModeError);
         return;
       }
     }
@@ -1582,9 +1597,10 @@ function StudioLiteWorkspaceWizard({
                 presetId={wizardState.draft.presetId}
                 presetLabel={activePresetLabels[lang]}
                 visualFormatLabel={activeFormatLabel}
-                mediaMode={wizardState.draft.mediaMode || "image_motion"}
-                mediaModeOptions={MEDIA_MODE_OPTIONS.map((option) => ({
-                  ...option, availableForPlan: remoteCatalog?.mediaModes?.[toEngineMediaMode(option.id)]
+                mediaMode={wizardState.draft.mediaMode}
+                mediaModeOptions={MEDIA_MODE_OPTIONS.map(option => ({
+                  ...option,
+                  ...(remoteCatalog?.plan === normalizedPlan ? remoteCatalog.mediaModes?.[option.id] : {})
                 }))}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}

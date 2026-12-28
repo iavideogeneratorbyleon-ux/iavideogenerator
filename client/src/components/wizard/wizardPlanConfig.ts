@@ -7,13 +7,21 @@ export type AllowedDurationSec = 30 | 60 | 90;
 export type AspectRatioOption = '9:16' | '16:9' | '1:1';
 export type ResolutionOption = '720p' | '1080p';
 export type WizardInputMode = 'idea' | 'custom_script';
-export type WizardMediaMode =
-  | 'motion'
-  | 'image_motion'
-  | 'stock'
-  | 'short_video_clips';
-export function toEngineMediaMode(mode: WizardMediaMode) {
-  return mode === 'short_video_clips' ? mode : mode === 'motion' ? 'motion_image' : 'static_only';
+const studioLiteMediaModes = ['static_only', 'motion_image', 'mixed', 'short_video_clips'] as const;
+export type WizardMediaMode = typeof studioLiteMediaModes[number];
+
+export function getWizardMediaModeIssue(
+  mode: string,
+  plan: PlanTier,
+  catalog?: { availableForPlan?: boolean; operationallyAvailable?: boolean }
+) {
+  if (!studioLiteMediaModes.some(key => key === mode)) return 'invalid';
+  const allowed = STUDIO_LITE_PLANS[plan].allowedMediaModes;
+  const eligible = mode === 'short_video_clips' ? plan !== 'free_trial' :
+    allowed === 'all' || (Array.isArray(allowed) && allowed.includes(mode));
+  if (!eligible) return 'plan';
+  if (mode === 'short_video_clips' || catalog?.operationallyAvailable === false) return 'unavailable';
+  return catalog?.availableForPlan === false ? 'plan' : null;
 }
 
 export type WizardNarrationMode = 'hook_and_cta' | 'continuous' | 'custom';

@@ -44,11 +44,18 @@ and 8.82–8.93. Catalog labels and migration gaps reside in
 | P03 Aspect Ratio | Trial 9:16, paid also 1:1 and 16:9. Resolution comes from product/plan policy. Show the effective choice and preserve framing and safe areas. |
 | P04 Narrative Preset | 14 approved presets for every plan. Separate topic, narrative treatment and artistic format. Legacy presets currently remain. |
 | P05 Visual Format | 16 approved shared styles, with three fixed Trial styles. Accept compatible combinations independently of narrative preset. |
-| P06 Scene Visual Mode | Trial Image + Camera Motion. Paid also Motion Scenes, Hybrid Media Mix and Short Video Clips. Current image_motion maps to static_only, and the Wizard rejects short clips. Target availability and exposure require separate validation. |
+| P06 Scene Visual Mode | Image + Camera Motion (`static_only`) on every plan. Motion Scenes (`motion_image`) and Hybrid Media Mix (`mixed`) on paid plans. Short Video Clips (`short_video_clips`) are approved for paid plans and remain operationally unavailable. |
 | P07 Subtitles | Trial Default and No Subtitles. Paid also Enhanced, Keyword Highlight and Word-by-word. Baseline Automatic and the legacy style groups remain. |
 | P08 Voice | Eight per ES/EN in the paid target and three per language for Trial. Keep production language separate, respect the selected voice, reuse previews and revalidate script/timing. Listening and sample-quality audits remain open. |
 | P09 Music | AI Recommended, manual selection and No Music for all. Three manual tracks per preset for Trial and six for paid. Respect explicit selection, reuse library assets by metadata and verify files, suitability and rights. |
 | P10 Narration Structure | Hook & CTA and Continuous Narration for Trial and paid. Custom Hook & CTA is paid. Detect existing components for review and avoid duplication or unauthorized revision. |
+
+Scene Visual Mode eligibility and operational availability are reported
+separately. Existing drafts map `image_motion` and `stock` to `static_only`, and
+`motion` to `motion_image`. An explicit invalid or unavailable selection
+requires a new choice. Hybrid Media Mix requests silent image animation
+where it supports the narrative and applies the existing plan motion limit
+before dispatch. Scenes beyond the limit remain image scenes.
 
 ### Choice and review
 

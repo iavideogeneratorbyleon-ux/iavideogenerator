@@ -11,7 +11,6 @@ const {
   PRESET_CATEGORIES,
   PRESET_VARIANTS,
   VISUAL_STYLES,
-  ALL_MEDIA_MODES,
   RESOLUTION_DIMENSIONS,
   getStudioLiteVoices,
   resolvePresetKey,
@@ -19,7 +18,10 @@ const {
 const { getAllowedPresetsForProduct } = require('../config/params/presetParams');
 const {
   STUDIO_LITE_VISUAL_FORMATS,
-  getStudioLiteAllowedVisualStyles
+  getStudioLiteAllowedVisualStyles,
+  STUDIO_LITE_MEDIA_MODES,
+  getStudioLiteMediaModeAvailability,
+  requireStudioLiteMediaMode
 } = require('../config/params/visualFormatParams');
 const { presentation: visualFormatPresentation } = require('../config/studioLiteVisualFormats.json');
 const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
@@ -143,15 +145,6 @@ function buildStudioLiteCatalog({
 
   const allowedVisualStylesSet = new Set(getStudioLiteAllowedVisualStyles(planPolicy));
 
-  const allowedMediaModesSet =
-    planPolicy.allowedMediaModes === 'all'
-      ? null
-      : new Set(
-        Array.isArray(planPolicy.allowedMediaModes)
-          ? planPolicy.allowedMediaModes
-          : ['static_only']
-      );
-
   const allowedAspectRatios = Array.isArray(planPolicy.allowedAspectRatios)
     ? planPolicy.allowedAspectRatios
     : ['9:16'];
@@ -205,15 +198,12 @@ function buildStudioLiteCatalog({
       availableForPlan: allowedVisualStylesSet.has(style.key)
     }));
 
-  const mediaModes = (ALL_MEDIA_MODES || [])
-    .filter((modeKey) => includeDisabled || modeKey !== 'video_clip')
-    .map((modeKey) => ({
-      key: modeKey,
-      trending: modeKey === 'motion_image',
-      isNew: false,
-      availableForPlan: modeKey !== 'short_video_clips' && modeKey !== 'video_clip' &&
-        (!allowedMediaModesSet || allowedMediaModesSet.has(modeKey))
-    }));
+  const mediaModes = STUDIO_LITE_MEDIA_MODES.map(key => ({
+    key,
+    trending: key === 'motion_image',
+    isNew: false,
+    ...getStudioLiteMediaModeAvailability(key, planPolicy)
+  }));
 
   const aspectRatios = Object.entries(RESOLUTION_DIMENSIONS || {}).map(
     ([ratio, resMap]) => ({
@@ -352,13 +342,9 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       body.meta?.visualStyle ??
       null;
 
-    const resolvedMediaMode =
-      body.userInputs?.mediaMode ??
-      body.settings?.mediaMode ??
-      body.videoConfig?.mediaMode ??
-      body.mediaMode ??
-      body.meta?.mediaMode ??
-      null;
+    const resolvedMediaMode = requireStudioLiteMediaMode(
+      body, PLAN_POLICIES[normalizeCatalogPlan(req.identity.plan)]
+    );
 
     const resolvedContentPurpose =
       body.userInputs?.contentPurpose ??
