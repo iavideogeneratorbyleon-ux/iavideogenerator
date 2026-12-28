@@ -1,6 +1,7 @@
 // server/services/llmService.js
 require('dotenv').config();
 const { findNarrationEmphasis } = require('../utils/subtitleTiming');
+const { resolveStudioLiteCustomNarration } = require('../utils/studioLiteCustomNarration');
 const {
   LLM_DEFAULTS: GLOBAL_LLM_DEFAULTS,
   NARRATION_DEFAULTS,
@@ -487,6 +488,23 @@ function buildOpeningAndClosingInstructions({
   return { openingRule, closingRule };
 }
 
+function describeCustomScriptBoundary(boundary, field, role) {
+  if (boundary.mode === 'none') {
+    return `Use "role": "body" at this boundary and leave "${field}.text" empty. Preserve any original words there.`;
+  }
+  const position = role === 'hook' ? 'first' : 'last';
+  const structure = `Use "role": "${role}" for the ${position} scene.`;
+  if (boundary.mode === 'custom') {
+    return `${structure} Use the supplied line exactly once at this boundary: ${JSON.stringify(boundary.text)}. ${boundary.addition
+      ? 'Include it in addition to the intact original script.'
+      : 'It is already at this boundary in the original script. Do not repeat it.'}`;
+  }
+  if (boundary.mode === 'auto') {
+    return `${structure} Reuse an existing ${role} from the original script if present. Otherwise, you may write one short ${role} in the selected production language as its own boundary scene. Copy that whole scene's text exactly into "${field}.text". Do not repeat words from an existing hook or sign-off as an added line. Keep the original script together in order.`;
+  }
+  return `${structure} Use the original words at this boundary. Do not add a new line.`;
+}
+
 function extractUsageMetrics(usageMetadata = {}) {
   const inputTokens = Number(usageMetadata?.promptTokenCount || 0);
   const outputTokens = Number(usageMetadata?.candidatesTokenCount || 0);
@@ -678,11 +696,12 @@ async function generateStructuredScript(rawPayload) {
 
   const studioLite = (masterPayload.canonicalContext?.product || meta.product ||
     masterPayload.product || 'studio_lite') === 'studio_lite';
+  const studioLiteCustomScript = studioLite && effectiveMode === 'custom_script';
   const targetLanguage = canonicalContext.voice?.language ||
     resolveRequestedLanguage(masterPayload, resolvedParams);
   const languageLabel =
     targetLanguage === 'es' ? 'SPANISH (es)' : 'ENGLISH (en)';
-  const languageDirectiveText = studioLite && effectiveMode === 'custom_script'
+  const languageDirectiveText = studioLiteCustomScript
     ? 'The user confirmed the production language. Preserve the submitted narration verbatim without translation.'
     : targetLanguage === 'es'
       ? 'Write 100% of all spoken/editorial narration in natural, idiomatic Spanish ("es"). Do NOT write narration in English.'
@@ -835,7 +854,14 @@ async function generateStructuredScript(rawPayload) {
   const closingText =
     closingMode === 'custom' ? stripAudioTags(rawCustomCta) : '';
 
-  const { openingRule, closingRule } = buildOpeningAndClosingInstructions({
+  const customNarration = studioLiteCustomScript ? resolveStudioLiteCustomNarration(masterPayload, {
+    opening: { mode: openingMode, text: rawCustomHook },
+    closing: { mode: closingMode, text: rawCustomCta }
+  }) : null;
+  const { openingRule, closingRule } = customNarration ? {
+    openingRule: describeCustomScriptBoundary(customNarration.opening, 'hook', 'hook'),
+    closingRule: describeCustomScriptBoundary(customNarration.closing, 'cta', 'cta')
+  } : buildOpeningAndClosingInstructions({
     openingMode,
     openingText,
     closingMode,
@@ -847,7 +873,7 @@ async function generateStructuredScript(rawPayload) {
 
   const systemInstruction = `You are an expert short-form video director for Cempai.ai.
 MANDATORY RULES:
-1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST equal approximately ${planConfig.targetDurationSeconds}s and MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''}
+1. Active plan: "${userPlan}". Maximum allowed duration: ${planConfig.maxDurationSeconds}s. Target script duration: ${planConfig.targetDurationSeconds}s (leaving a ${endingBufferSeconds}s soft closing buffer at the end; total scene duration MUST equal approximately ${planConfig.targetDurationSeconds}s and MUST NOT exceed ${planConfig.targetDurationSeconds}s).${maxTotalWords && !customNarration ? ` Keep total spoken narration around or under ${maxTotalWords} words so pacing stays natural.` : ''}
 2. Generate EXACTLY ${targetScenesCount} scenes (${planConfig.sceneRange}) with "${pacing}" pacing and tone: "${scriptTone}". Do NOT output fewer or more than ${targetScenesCount} scenes.
 3. OPENING & CLOSING STRUCTURE:
    - ${openingRule}
@@ -900,13 +926,13 @@ MANDATORY RULES:
 8. ${
      effectiveMode === 'custom_script'
        ? studioLite
-         ? 'CUSTOM_SCRIPT MODE: Split the exact user script into timed scenes. Preserve every word in order. Do not translate, summarize, paraphrase or add narration. Include any explicitly approved custom opening and closing at the corresponding boundaries.'
+         ? 'CUSTOM_SCRIPT MODE: Split the exact user script into timed scenes. Preserve every word in order. Do not translate, summarize or paraphrase. Add words only at the boundaries where the opening and closing rules above expressly permit them.'
          : 'CUSTOM_SCRIPT MODE: Preserve the user’s provided script text faithfully without rewriting its core wording; segment it into timed scenes and integrate any user-supplied opening or closing lines only if explicitly provided.'
        : 'IDEA MODE: Craft a cohesive, engaging script organically from the user’s idea, letting Gemini AI author the opening hook and closing lines naturally.'
    }
 9. LANGUAGE RULES:
    - ${languageDirectiveText}
-   - ${studioLite && effectiveMode === 'custom_script'
+   - ${studioLiteCustomScript
      ? `Use ${languageLabel} for new editorial metadata. Keep the submitted narration as written.`
      : `Spoken/editorial fields ("title", "hook.text", "cta.text", and every scene's "voiceoverText", "spokenText", and "imageDescription") MUST be written naturally in ${languageLabel}.`}
    - AI visual generation fields ("characterAndStyleBible" and every scene's "visualPrompt") MUST ALWAYS be written in clear, detailed ENGLISH regardless of the spoken language.`;
@@ -930,14 +956,14 @@ Generate the structured video script using these inputs:
 - Base Idea / Script: ${userInputs.rawContent}
 ${sceneSpecs ? `- Scene Specs (follow exact outfit & scene progression): ${JSON.stringify(sceneSpecs)}` : ''}
 ${
-  openingMode === 'none'
+  customNarration ? `- Custom Script opening: ${openingRule}` : openingMode === 'none'
     ? '- Opening hook: NONE (do not generate an intro hook; dive straight into the topic in Scene 1).'
     : openingMode === 'custom' && openingText
       ? `- User-provided opening hook (CUSTOM): ${openingText}`
       : `- Opening hook (${openingMode}): Let Gemini AI write a natural opening line in ${languageLabel} matching mode "${openingMode}".`
 }
 ${
-  closingMode === 'none'
+  customNarration ? `- Custom Script closing: ${closingRule}` : closingMode === 'none'
     ? '- Closing CTA: NONE (do not generate a CTA or sign-off; end directly on the final point).'
     : closingMode === 'custom' && closingText
       ? `- User-provided closing CTA (CUSTOM): ${closingText}`
@@ -1102,8 +1128,12 @@ ${
       const isFirstScene = i === 0;
       const isLastScene = i === rawScenesList.length - 1;
 
-      let resolvedRole =
-        scene.role || (isFirstScene ? 'hook' : isLastScene ? 'cta' : 'body');
+      let resolvedRole = scene.role || (isFirstScene ? 'hook' : isLastScene ? 'cta' : 'body');
+      if (customNarration) {
+        resolvedRole = 'body';
+        if (isFirstScene && customNarration.opening.mode !== 'none') resolvedRole = 'hook';
+        else if (isLastScene && customNarration.closing.mode !== 'none') resolvedRole = 'cta';
+      }
 
       if (openingMode === 'none' && resolvedRole === 'hook') {
         resolvedRole = 'body';
@@ -1124,12 +1154,11 @@ ${
               scene.mediaType || null
             );
 
-      let cleanVoiceoverText = stripAudioTags(
-        scene.voiceoverText || scene.spokenText || ''
-      );
+      let cleanVoiceoverText = customNarration ? String(scene.voiceoverText || '').trim() :
+        stripAudioTags(scene.voiceoverText || scene.spokenText || '');
 
-      const customOpening = isFirstScene && openingMode === 'custom' ? openingText : '';
-      const customClosing = isLastScene && closingMode === 'custom' ? closingText : '';
+      const customOpening = !customNarration && isFirstScene && openingMode === 'custom' ? openingText : '';
+      const customClosing = !customNarration && isLastScene && closingMode === 'custom' ? closingText : '';
       if (studioLite && customOpening && customClosing) {
         cleanVoiceoverText = `${customOpening} ${customClosing}`;
       } else {
@@ -1144,7 +1173,7 @@ ${
       }
       const rawSpokenCandidate = studioLite && (customOpening || customClosing)
         ? '' : String(scene.spokenText || '').trim();
-      const finalSpokenText = supportsTags
+      const finalSpokenText = customNarration ? rawSpokenCandidate : supportsTags
         ? rawSpokenCandidate &&
           !(isFirstScene && openingMode === 'custom' && openingText) &&
           !(isLastScene && closingMode === 'custom' && closingText)

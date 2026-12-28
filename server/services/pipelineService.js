@@ -30,6 +30,7 @@ const { generateAllScenesVisuals } = require('./visualService');
 const musicService = require('./musicService');
 const { renderFinalVideo, prepareSubtitleTimeline } = require('./renderService');
 const { requireProductionEmphasis } = require('../utils/subtitleTiming');
+const { resolveStudioLiteCustomNarration, requireOriginalStudioLiteScript } = require('../utils/studioLiteCustomNarration');
 const {
   initJobUsage,
   recordStepUsage,
@@ -788,28 +789,6 @@ function preparePipeline(masterPayload = {}) {
   };
 }
 
-function requireOriginalStudioLiteScript(settings, sourceScript, scenes) {
-  const comparable = text => String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  const original = comparable(sourceScript);
-  const opening = settings.narration.opening.mode === 'custom' ? comparable(settings.narration.opening.text) : '';
-  const closing = settings.narration.closing.mode === 'custom' ? comparable(settings.narration.closing.text) : '';
-  const narration = comparable(scenes.map(scene => scene.voiceoverText).join(' '));
-  const spoken = comparable(scenes.map(scene =>
-    String(scene.spokenText || scene.voiceoverText || '').replace(/\[[^\]]*\]/g, ' ')
-  ).join(' '));
-  const additions = [
-    opening && original !== opening && !original.startsWith(opening + ' ') ? opening : '',
-    original,
-    closing && original !== closing && !original.endsWith(' ' + closing) ? closing : ''
-  ];
-  const expected = additions.filter(Boolean).join(' ');
-  if (!original || spoken !== narration || narration !== expected) {
-    throw Object.assign(new Error('Final narration changed the submitted Custom Script'), {
-      code: 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED'
-    });
-  }
-}
-
 async function runCompletePipeline(prepared) {
   const {
     jobId, rawInput, adminOverrides, jobSettings, jobCapabilities,
@@ -836,7 +815,8 @@ async function runCompletePipeline(prepared) {
   // 1. Paso de IA: Generar guion estructurado con Gemini
   console.log(`1️⃣ Ejecutando Gemini (Generación de guion)...`);
   const llmStart = Date.now();
-  const sourceScript = currentPayload.userInputs?.rawContent;
+  const customNarration = normalizedProduct === 'studio_lite' && jobSettings.mode === 'custom_script'
+    ? resolveStudioLiteCustomNarration(currentPayload) : null;
   currentPayload = ensureResolvedParams(
     await generateStructuredScript(currentPayload),
     adminOverrides
@@ -852,8 +832,8 @@ async function runCompletePipeline(prepared) {
     language: jobSettings.language || currentPayload.language
   };
 
-  const generatedScenes =
-    currentPayload?.llmDirective?.structuredScript?.scenes || [];
+  const structuredScript = currentPayload?.llmDirective?.structuredScript;
+  const generatedScenes = structuredScript?.scenes || [];
   const activeSfxCount = generatedScenes.filter(
     (sc) => sc?.sfxCue?.enabled === true
   ).length;
@@ -878,11 +858,9 @@ async function runCompletePipeline(prepared) {
     latencyMs: Date.now() - llmStart
   });
 
+  if (customNarration) requireOriginalStudioLiteScript(customNarration, structuredScript);
   const subtitleTreatment = resolvedParams.subtitles?.treatment;
   if (subtitleTreatment === 'keyword') requireProductionEmphasis(generatedScenes);
-  if (normalizedProduct === 'studio_lite' && jobSettings.mode === 'custom_script') {
-    requireOriginalStudioLiteScript(jobSettings, sourceScript, generatedScenes);
-  }
 
   // 2. Paso de Audio: Generar los MP3 por escena con ElevenLabs
   console.log(`2️⃣ Ejecutando ElevenLabs (Síntesis de voz)...`);

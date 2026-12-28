@@ -209,6 +209,7 @@ function resolveNarrationBlock({
   contentPurpose,
   planApplied,
   allowCustomNarrationHooks,
+  preserveCustomText,
   overridesApplied
 }) {
   const isSocial = contentPurpose === JOB_SETTINGS_DEFAULTS.socialMediaPurpose;
@@ -265,6 +266,14 @@ function resolveNarrationBlock({
         kind === 'closing' ? OUTRO_MAX_LENGTH_MAP : HOOK_MAX_LENGTH_MAP;
       const maxLen =
         lengthMap[planApplied] ?? JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
+      if (preserveCustomText && trimmedCustom.length > maxLen) {
+        const field = kind === 'opening' ? 'customHook' : 'customOutroCta';
+        const code = kind === 'opening' ? 'PLAN_CUSTOM_HOOK_TOO_LONG' : 'PLAN_CUSTOM_OUTRO_TOO_LONG';
+        const reason = `The custom ${kind} exceeds the plan limit of ${maxLen} characters.`;
+        throw Object.assign(new Error(reason), {
+          code: 'PLAN_POLICY_VIOLATION', statusCode: 403, violations: [{ field, code, reason }]
+        });
+      }
       const finalText =
         trimmedCustom.length > maxLen
           ? trimmedCustom.slice(0, maxLen).trim()
@@ -704,6 +713,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     videoConfig.narrationMode,
     meta.narrationMode
   );
+  const preserveCustomText = isStudioLite && resolvedMode === 'custom_script';
 
   const opening = resolveNarrationBlock({
     kind: 'opening',
@@ -729,6 +739,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
+    preserveCustomText,
     overridesApplied
   });
 
@@ -756,6 +767,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
+    preserveCustomText,
     overridesApplied
   });
 

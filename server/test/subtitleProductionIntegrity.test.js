@@ -10,12 +10,16 @@ function stub(name, exports) {
 }
 
 let scriptedScenes;
+let scriptedBoundaries;
+let scriptRequest;
+let audioScript;
 let events;
 let timelineFailure;
 const stopAtVisual = new Error('offline stop at visual dispatch');
-globalThis.cempaiSubtitleScriptFixture = () => {
+globalThis.cempaiSubtitleScriptFixture = request => {
   events.push('script');
-  return { text: JSON.stringify({ title: 'Fixture', scenes: scriptedScenes }) };
+  scriptRequest = request;
+  return { text: JSON.stringify({ title: 'Fixture', scenes: scriptedScenes, ...scriptedBoundaries }) };
 };
 const modelFixture = 'data:text/javascript,' + encodeURIComponent(
   'export const Type = new Proxy({}, {get: (_, key) => key});' +
@@ -32,6 +36,9 @@ registerHooks({
 stub('../services/audioService', {
   generateAllScenesAudio: async payload => {
     events.push('audio');
+    audioScript = payload.llmDirective.structuredScript;
+    assert.equal(payload.voiceId, payload.canonicalContext.voice.id);
+    assert.equal(payload.llmDirective.voiceConfig.voiceId, payload.canonicalContext.voice.id);
     return payload;
   }
 });
@@ -52,13 +59,15 @@ stub('../services/renderService', {
 const { preparePipeline, runCompletePipeline } = require('../services/pipelineService');
 const { generateStructuredScript } = require('../services/llmService');
 const { requireProductionEmphasis, matchNarrationTiming } = require('../utils/subtitleTiming');
+const { VOICE_CATALOG } = require('../config/globals');
 
-function prepared(language, hook, cta, styleKey = 'keyword_highlight', supportsAudioTags = false, rawContent = 'Fixture narration') {
+function prepared(language, hook, cta, styleKey = 'keyword_highlight', supportsAudioTags = false,
+    rawContent = 'Fixture narration', { narrationMode = 'custom', mode = 'custom_script', durationSec = 30, voice = `${language}_voice_7` } = {}) {
   const result = preparePipeline({
-    durationSec: 30, aspectRatio: '9:16', visualStyle: 'realistic', mediaMode: 'static_only',
-    narrationMode: 'custom', customNarrationHook: hook, customOutroCta: cta,
+    durationSec, aspectRatio: '9:16', visualStyle: 'realistic', mediaMode: 'static_only', voice,
+    ...(narrationMode ? { narrationMode } : {}), customNarrationHook: hook, customOutroCta: cta,
     meta: { jobId: 'job_p07_corrective', userPlan: 'pro', product: 'studio_lite' },
-    userInputs: { rawContent, mode: 'custom_script', preset: 'educational', language },
+    userInputs: { rawContent, mode, preset: 'educational', language },
     settings: { subtitles: { enabled: true, styleKey } }
   });
   const params = result.currentPayload.resolvedParams;
@@ -88,7 +97,8 @@ test('custom English and Spanish narration survives both speech paths and stale 
     ];
     for (const tags of [false, true]) {
       events = [];
-      const payload = await generateStructuredScript(prepared(language, hook, cta, 'keyword_highlight', tags).currentPayload);
+      const payload = await generateStructuredScript(prepared(language, hook, cta,
+        'keyword_highlight', tags, narrative, { mode: 'idea' }).currentPayload);
       const scenes = payload.llmDirective.structuredScript.scenes;
       assert.deepEqual(scenes.map(item => item.voiceoverText), [hook, narrative, cta]);
       assert.deepEqual(scenes.map(item => item.spokenText.replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()),
@@ -101,7 +111,8 @@ test('custom English and Spanish narration survives both speech paths and stale 
     }
   }
   scriptedScenes = [scene('hook', 'Obsolete lead.', ['Opening', 'Final'])];
-  const single = await generateStructuredScript(prepared('en', 'Opening words.', 'Final choice.').currentPayload);
+  const single = await generateStructuredScript(prepared('en', 'Opening words.', 'Final choice.',
+    'keyword_highlight', false, 'Fixture narration', { mode: 'idea' }).currentPayload);
   const soleScene = single.llmDirective.structuredScript.scenes[0];
   assert.equal(soleScene.voiceoverText, 'Opening words. Final choice.');
   assert.equal(soleScene.spokenText, soleScene.voiceoverText);
@@ -110,14 +121,15 @@ test('custom English and Spanish narration survives both speech paths and stale 
 
 test('semantic and speech guards run before dependent provider stages', async (t) => {
   t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected provider request'));
-  scriptedScenes = [scene('hook', 'Stale opening.', ['stale']), scene('cta', 'Stale closing.', ['closing'])];
+  scriptedScenes = [scene('hook', 'Opening words.', ['stale']), scene('body', 'Fixture narration', []),
+    scene('cta', 'Final choice.', ['closing'])];
   events = [];
   await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.')),
     { code: 'SUBTITLE_KEYWORDS_UNAVAILABLE' });
   assert.deepEqual(events, ['script']);
 
-  scriptedScenes = [scene('hook', 'Stale opening.', []), scene('body', 'Fixture narration', []),
-    scene('cta', 'Stale closing.', [])];
+  scriptedScenes = [scene('hook', 'Opening words.', []), scene('body', 'Fixture narration', []),
+    scene('cta', 'Final choice.', [])];
   timelineFailure = Object.assign(new Error('Fixture timing rejected'), { code: 'SUBTITLE_TIMING_UNAVAILABLE' });
   events = [];
   await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.', 'word_by_word')),
@@ -126,9 +138,9 @@ test('semantic and speech guards run before dependent provider stages', async (t
 
   timelineFailure = null;
   events = [];
-  scriptedScenes = [scene('hook', 'Stale opening.', []),
+  scriptedScenes = [scene('hook', 'Opening words.', []),
     scene('body', 'A coastal habitat shelters birds.', ['coastal habitat']),
-    scene('cta', 'Stale closing.', [])];
+    scene('cta', 'Final choice.', [])];
   await assert.rejects(runCompletePipeline(prepared('en', 'Opening words.', 'Final choice.',
     'keyword_highlight', false, 'A coastal habitat shelters birds.')), error => error === stopAtVisual);
   assert.deepEqual(events, ['script', 'audio', 'timeline', 'visual']);
@@ -136,11 +148,99 @@ test('semantic and speech guards run before dependent provider stages', async (t
 
 test('a rewritten or translated Studio Lite Custom Script is rejected before voice synthesis', async () => {
   events = [];
-  scriptedScenes = [scene('hook', 'Stale opening.', []), scene('body', 'The meaning was rewritten.', []),
-    scene('cta', 'Stale closing.', [])];
+  scriptedScenes = [scene('hook', 'Hola.', []), scene('body', 'The meaning was rewritten.', []),
+    scene('cta', 'Gracias.', [])];
   await assert.rejects(runCompletePipeline(prepared('es', 'Hola.', 'Gracias.',
     'auto', false, 'El 50% cambió.')), { code: 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED' });
   assert.deepEqual(events, ['script']);
+});
+
+for (const [language, opening, body, closing] of [
+  ['en', 'Why do tides rise?', 'The moon pulls on the ocean.', 'Watch the coast tonight.'],
+  ['es', '¿Por qué sube la marea?', 'La luna atrae el océano.', 'Observa la costa esta noche.']
+]) {
+  test(`Custom Script preserves ${language} text for all three narration selections`, async (t) => {
+    t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected provider request'));
+    const boundaryFields = { hook: { text: opening }, cta: { text: closing } };
+    for (const [narrationMode, rawContent, useCustomLines, lines] of [
+      ['hook_and_cta', body, false, [opening, body, closing]],
+      ['hook_and_cta', `${opening} ${body} ${closing}`, false, [opening, body, closing]],
+      ['continuous', `${opening} ${body} ${closing}`, false, [opening, body, closing]],
+      ['custom', body, true, [opening, body, closing]],
+      ['custom', `${opening} ${body} ${closing}`, true, [`${opening} ${body}`, closing]],
+    ]) {
+      const run = prepared(language, useCustomLines ? opening : undefined, useCustomLines ? closing : undefined,
+        'auto', false, rawContent, { narrationMode });
+      scriptedScenes = lines.map((line, i) => scene(i === 0 ? 'hook' : i === lines.length - 1 ? 'cta' : 'body', line, []));
+      scriptedBoundaries = boundaryFields;
+      events = [];
+      await assert.rejects(runCompletePipeline(run), error => error === stopAtVisual);
+      assert.deepEqual(events, ['script', 'audio', 'visual']);
+      assert.deepEqual(audioScript.scenes.map(({ voiceoverText }) => voiceoverText), lines);
+      assert.deepEqual(audioScript.scenes.map(({ role }, i) => role), lines.map((_, i) =>
+        narrationMode === 'continuous' ? 'body' : i === 0 ? 'hook' : i === lines.length - 1 ? 'cta' : 'body'));
+      assert.equal(run.canonicalContext.voice.id, VOICE_CATALOG[`${language}_voice_7`].id);
+      const { contents, config: { systemInstruction } } = scriptRequest;
+      for (const prompt of [contents, systemInstruction]) {
+        assert.doesNotMatch(prompt, /Let Gemini AI write|Author an organic opening|high-retention short-form social media hook/);
+      }
+      assert.match(systemInstruction, /Do not translate, summarize or paraphrase/);
+      const expectedInstruction = narrationMode === 'hook_and_cta' ? /Reuse an existing hook/ :
+        narrationMode === 'continuous' ? /leave "hook\.text" empty/ : /Use the supplied line exactly once/;
+      assert.match(systemInstruction, expectedInstruction);
+    }
+    scriptedBoundaries = undefined;
+  });
+}
+
+test('unauthorized, repeated and inconsistent Custom Script lines are rejected before synthesis', async () => {
+  const hook = 'Where does the tide go?';
+  const body = 'The sea recedes.';
+  const cta = 'Visit the coast.';
+  const makeScene = (role, text) => scene(role, text, []);
+  for (const [narrationMode, original, lines] of [
+    ['', body, [makeScene('hook', hook), makeScene('body', body)]],
+    ['continuous', body, [makeScene('body', body), makeScene('cta', cta)]],
+    ['hook_and_cta', `${hook} ${body}`, [makeScene('hook', hook), makeScene('body', `${hook} ${body}`)]],
+    ['hook_and_cta', body, [makeScene('body', `${body} ${cta} Follow for more.`)]],
+    ['hook_and_cta', body, [{ ...makeScene('body', body), spokenText: 'The sea rises.' }]],
+    ['custom', body, [makeScene('hook', hook), makeScene('body', `${hook} ${body}`), makeScene('cta', cta)]],
+  ]) {
+    scriptedScenes = lines;
+    scriptedBoundaries = { hook: { text: hook }, cta: { text: cta } };
+    events = [];
+    await assert.rejects(runCompletePipeline(prepared('en', narrationMode === 'custom' ? hook : undefined,
+      narrationMode === 'custom' ? cta : undefined, 'auto', false, original, { narrationMode })),
+    { code: 'STUDIO_LITE_CUSTOM_SCRIPT_CHANGED' });
+    assert.deepEqual(events, ['script']);
+  }
+  scriptedBoundaries = undefined;
+});
+
+test('language revalidation retains a valid duration and rejects a stale voice or disallowed duration before dispatch', () => {
+  const rawContent = 'The original script remains as written.';
+  const switched = prepared('es', undefined, undefined, 'auto', false, rawContent,
+    { narrationMode: 'continuous', durationSec: 60 });
+  assert.equal(switched.targetDurationSeconds, 60);
+  assert.equal(switched.canonicalContext.voice.key, 'es_voice_7');
+  assert.equal(switched.currentPayload.userInputs.rawContent, rawContent);
+  assert.throws(() => prepared('es', undefined, undefined, 'auto', false, rawContent,
+    { narrationMode: 'continuous', durationSec: 60, voice: 'en_voice_7' }),
+  error => error.violations.some(({ code }) => code === 'STUDIO_LITE_VOICE_INVALID'));
+  assert.throws(() => prepared('es', undefined, undefined, 'auto', false, rawContent,
+    { narrationMode: 'continuous', durationSec: 45 }),
+  error => error.violations.some(({ field }) => field === 'durationSeconds'));
+});
+
+test('Custom Script rejects supplied boundary lines over the existing limit instead of clipping their wording', () => {
+  const tooLong = 'a'.repeat(500);
+  for (const [hook, cta, expectedCode] of [
+    [tooLong, 'Gracias.', 'PLAN_CUSTOM_HOOK_TOO_LONG'],
+    ['Hola.', tooLong, 'PLAN_CUSTOM_OUTRO_TOO_LONG']
+  ]) {
+    assert.throws(() => prepared('es', hook, cta, 'auto'),
+      error => error.violations.some(({ code }) => code === expectedCode));
+  }
 });
 
 test('speech timing requires complete scene-local coverage and preserves the displayed narration', () => {
