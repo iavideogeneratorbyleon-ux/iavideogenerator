@@ -45,7 +45,7 @@ and 8.82–8.93. Catalog labels and migration gaps reside in
 | P04 Narrative Preset | 14 approved presets for every plan. Separate topic, narrative treatment and artistic format. Legacy presets currently remain. |
 | P05 Visual Format | 16 approved shared styles, with three fixed Trial styles. Accept compatible combinations independently of narrative preset. |
 | P06 Scene Visual Mode | Image + Camera Motion (`static_only`) on every plan. Motion Scenes (`motion_image`) and Hybrid Media Mix (`mixed`) on paid plans. Short Video Clips (`short_video_clips`) are approved for paid plans and remain operationally unavailable. |
-| P07 Subtitles | Trial Default and No Subtitles. Paid also Enhanced, Keyword Highlight and Word-by-word. Baseline Automatic and the legacy style groups remain. |
+| P07 Subtitles | Trial Default and No Subtitles. Paid also Enhanced, Keyword Highlight and Word-by-word. Default follows the Narrative Preset in every plan. Existing paid style IDs remain valid, and unavailable saved choices require a new selection. |
 | P08 Voice | Eight per ES/EN in the paid target and three per language for Trial. Keep production language separate, respect the selected voice, reuse previews and revalidate script/timing. Listening and sample-quality audits remain open. |
 | P09 Music | AI Recommended, manual selection and No Music for all. Three manual tracks per preset for Trial and six for paid. Respect explicit selection, reuse library assets by metadata and verify files, suitability and rights. |
 | P10 Narration Structure | Hook & CTA and Continuous Narration for Trial and paid. Custom Hook & CTA is paid. Detect existing components for review and avoid duplication or unauthorized revision. |

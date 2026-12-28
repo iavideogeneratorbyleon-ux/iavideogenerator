@@ -1,4 +1,36 @@
 {
+  "choices": {
+    "auto": { "paidOnly": false, "styleIndex": 0, "treatment": "plain" },
+    "enhanced": { "paidOnly": true, "styleIndex": 1, "treatment": "plain" },
+    "keyword_highlight": { "paidOnly": true, "styleIndex": 0, "treatment": "keyword" },
+    "word_by_word": { "paidOnly": true, "styleIndex": 0, "treatment": "word" },
+    "none": { "paidOnly": false, "treatment": "off" }
+  },
+  "baseBoxes": {
+    "documentary_informative": "bio_box",
+    "marketing_promotional": "corp_bar"
+  },
+  "accentStyles": {
+    "default": "default_amber",
+    "cinematic": "cinematic_gold",
+    "educational": "educational_mint",
+    "storytelling": "story_rose",
+    "animated_entertainment": "anim_yellow",
+    "viral_social": "viral_yellow",
+    "motivational": "mot_gold",
+    "tech_futuristic": "tech_hud",
+    "travel_nature": "travel_emerald",
+    "corporate_pro": "default_amber",
+    "horror_mystery": "horror_dossier",
+    "humor_comedy": "comedy_yellow",
+    "biographies": "bio_sand",
+    "finance_business": "fin_emerald",
+    "reviews_comparisons": "rev_amber",
+    "minimalist": "default_amber",
+    "how_to_tutorials": "min_soft_pill",
+    "documentary_informative": "default_amber",
+    "marketing_promotional": "rev_amber"
+  },
   "groups": {
     "default": ["default_clean", "default_box", "default_amber"],
     "cinematic": ["cinematic_ivory", "cinematic_gold", "cinematic_bar"],

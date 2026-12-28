@@ -3,6 +3,7 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const { readTimedWords, highlightKeywordCues } = require('../utils/subtitleTiming');
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('ffmpeg-static');
 const ffprobePath = require('ffprobe-static').path;
@@ -284,7 +285,8 @@ function wrapCanvasLines(
   ctx,
   text,
   maxWidthPx,
-  maxLines = RENDER_DEFAULTS.maxSubtitleLines
+  maxLines = RENDER_DEFAULTS.maxSubtitleLines,
+  preserveWords = false
 ) {
   const words = sanitizeSubtitleRenderText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -298,7 +300,7 @@ function wrapCanvasLines(
       current = candidate;
     } else {
       if (current) lines.push(current);
-      if (ctx.measureText(word).width > maxWidthPx) {
+      if (!preserveWords && ctx.measureText(word).width > maxWidthPx) {
         let chunk = '';
         for (const ch of Array.from(word)) {
           const nextChunk = `${chunk}${ch}`;
@@ -317,7 +319,7 @@ function wrapCanvasLines(
   }
 
   if (current) lines.push(current);
-  return lines.slice(0, Math.max(1, maxLines));
+  return preserveWords ? lines : lines.slice(0, Math.max(1, maxLines));
 }
 
 function resolveEffectiveSubtitleStyle({ presetConfig, subtitleParams }) {
@@ -357,6 +359,7 @@ function resolveWidthRatio({ isPaidStyled, paidStyle, safeZones }) {
 
 function renderSubtitleWithCanvas({
   cleanText,
+  highlight = [],
   pngPath,
   width,
   height,
@@ -388,7 +391,7 @@ function renderSubtitleWithCanvas({
       aspectRatio === '9:16'
         ? Math.max(36, Math.round(width * 0.052))
         : Math.max(34, Math.round(height * 0.045));
-    const fontSize = isPaidStyled
+    let fontSize = isPaidStyled
       ? Math.max(28, Math.round(baseFontSize * (paidStyle.fontScale || 1)))
       : baseFontSize;
 
@@ -419,9 +422,19 @@ function renderSubtitleWithCanvas({
       paidStyle,
       safeZones
     });
+    const strict = Boolean(subtitleParams?.treatment);
     const maxLineWidthPx = Math.round(width * widthRatio);
-    const lines = wrapCanvasLines(ctx, cleanText, maxLineWidthPx, maxLines);
-    if (!lines.length) return null;
+    const safeWidth = () => maxLineWidthPx - (strict ? Math.ceil(fontSize * 1.1) : 0);
+    const fit = () => wrapCanvasLines(ctx, cleanText, safeWidth(), maxLines, strict);
+    const fits = lines => lines.length <= maxLines &&
+      lines.every(line => ctx.measureText(line).width <= safeWidth());
+    let lines = fit();
+    while (strict && !fits(lines) && fontSize > 28) {
+      fontSize -= 1;
+      ctx.font = `${fontWeight} ${fontSize}px "${fontFamily}", sans-serif`;
+      lines = fit();
+    }
+    if (!lines.length || (strict && !fits(lines))) return null;
 
     const gapScale = isPaidStyled ? paidStyle.lineGapScale || 1.4 : 1.4;
     const lineHeightPx = Math.round(fontSize * 1.15);
@@ -440,8 +453,10 @@ function renderSubtitleWithCanvas({
     });
 
     const centerX = Math.round(width / 2);
-    const bottomAnchorY = Math.round(height * bottomRatio);
+    const safeBottom = strict ? Math.min(bottomRatio, safeZones?.subtitleBottomRatio ?? bottomRatio) : bottomRatio;
+    const bottomAnchorY = Math.round(height * safeBottom) - (strict ? Math.ceil(fontSize * 0.3) : 0);
     const blockTopY = Math.max(20, bottomAnchorY - totalTextHeight);
+    if (strict && blockTopY + totalTextHeight > bottomAnchorY) return null;
 
     if (shouldDrawBox) {
       const longestLineW = Math.max(
@@ -458,6 +473,7 @@ function renderSubtitleWithCanvas({
       ctx.fillRect(boxX, boxY, boxW, boxH);
     }
 
+    let wordOffset = 0;
     lines.forEach((line, idx) => {
       const y = blockTopY + idx * (lineHeightPx + lineGapPx);
       if (Array.isArray(outlineColor) && Number(outlineColor[3]) > 0) {
@@ -469,6 +485,25 @@ function renderSubtitleWithCanvas({
       }
       ctx.fillStyle = rgbaArrayToCss(textColor);
       ctx.fillText(line, centerX, y);
+      if (!highlight.length) return;
+      const words = line.split(' ');
+      const left = centerX - ctx.measureText(line).width / 2;
+      for (const [index, word] of words.entries()) {
+        if (!highlight.includes(wordOffset + index)) continue;
+        const prefix = words.slice(0, index).join(' ');
+        const x = left + ctx.measureText(prefix ? prefix + ' ' : '').width;
+        const wordWidth = ctx.measureText(word).width;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, wordWidth, lineHeightPx);
+        ctx.clip();
+        ctx.fillStyle = rgbaArrayToCss(subtitleParams.accentRgba);
+        ctx.fillText(line, centerX, y);
+        ctx.restore();
+        ctx.fillStyle = rgbaArrayToCss(subtitleParams.accentRgba);
+        ctx.fillRect(x, y + lineHeightPx, wordWidth, Math.max(2, Math.round(fontSize * 0.06)));
+      }
+      wordOffset += words.length;
     });
 
     const buf = canvas.toBuffer('image/png');
@@ -747,6 +782,7 @@ function drawBitmapTextLine(
 
 function renderSubtitleSegmentPng({
   text,
+  highlight = [],
   pngPath,
   width,
   height,
@@ -761,6 +797,7 @@ function renderSubtitleSegmentPng({
 
   const canvasRendered = renderSubtitleWithCanvas({
     cleanText,
+    highlight,
     pngPath,
     width,
     height,
@@ -771,6 +808,11 @@ function renderSubtitleSegmentPng({
     safeZones
   });
   if (canvasRendered) return canvasRendered;
+  if (subtitleParams?.treatment) {
+    throw Object.assign(new Error('Studio Lite subtitle overlay could not be rendered'), {
+      code: 'SUBTITLE_RENDER_FAILED'
+    });
+  }
 
   const isPaidStyled = subtitleMode === 'preset_styled';
   const paidStyle = resolveEffectiveSubtitleStyle({
@@ -1283,12 +1325,13 @@ function buildSyncedWordBlocks(
   duration = RENDER_DEFAULTS.defaultAudioDurationSeconds,
   {
     maxWords = RENDER_DEFAULTS.maxSubtitleWordsPerCue,
-    maxPauseSec = RENDER_DEFAULTS.maxSubtitlePauseSeconds
+    maxPauseSec = RENDER_DEFAULTS.maxSubtitlePauseSeconds,
+    exact = false
   } = {}
 ) {
   if (!Array.isArray(words) || !words.length) return [];
 
-  const normalizedWords = words
+  const normalizedWords = exact ? readTimedWords(words, duration) : words
     .map((w) => {
       const cleaned = sanitizeSubtitleRenderText(w?.text ?? w?.word ?? '');
       const rawStart = Number(w?.start ?? w?.start_time ?? w?.startTime);
@@ -1329,7 +1372,9 @@ function buildSyncedWordBlocks(
     }
     endTime = Math.min(duration, Math.max(first.start + 0.3, endTime));
 
-    if (text && endTime > first.start) {
+    if (exact) {
+      blocks.push({ text, words: bucket });
+    } else if (text && endTime > first.start) {
       blocks.push({
         index: blocks.length + 1,
         text,
@@ -1369,6 +1414,8 @@ function buildSyncedWordBlocks(
 function resolveSceneSubtitleSegments({
   subtitleSegments,
   words = [],
+  timedWords = [],
+  emphasisPhrases,
   text,
   duration,
   subtitleParams = null
@@ -1380,11 +1427,37 @@ function resolveSceneSubtitleSegments({
   const maxPauseSec =
     Number(syncCfg.maxPauseSeconds) || RENDER_DEFAULTS.maxSubtitlePauseSeconds;
 
+  if (subtitleParams?.treatment === 'word') {
+    const blocks = buildSyncedWordBlocks(timedWords, duration, { maxWords, maxPauseSec, exact: true });
+    if (!blocks.length) {
+      throw Object.assign(new Error('Word-by-word subtitles require valid scene-local speech timing'), {
+        code: 'SUBTITLE_TIMING_UNAVAILABLE'
+      });
+    }
+    return blocks.flatMap(block => block.words.flatMap((word, index) => {
+      const active = { text: block.text, start: word.start, end: word.end, highlight: [index] };
+      const last = block.words[index - 1];
+      return last && last.end < word.start
+        ? [{ text: block.text, start: last.end, end: word.start, highlight: [] }, active]
+        : [active];
+    }));
+  }
+  if (subtitleParams?.treatment === 'keyword') {
+    const synced = buildSyncedWordBlocks(words, duration, { maxWords, maxPauseSec });
+    const cues = synced.length ? synced : Array.isArray(subtitleSegments) && subtitleSegments.length
+      ? subtitleSegments
+      : buildTimedChunks({ text, duration, maxWords });
+    const highlighted = highlightKeywordCues(cues, emphasisPhrases);
+    if (!highlighted.some(cue => cue.highlight.length)) {
+      throw Object.assign(new Error('Keyword Highlight requires matched narrative emphasis'), {
+        code: 'SUBTITLE_KEYWORDS_UNAVAILABLE'
+      });
+    }
+    return highlighted;
+  }
   if (Array.isArray(words) && words.length > 0) {
-    return buildSyncedWordBlocks(words, duration, {
-      maxWords,
-      maxPauseSec
-    });
+    const synced = buildSyncedWordBlocks(words, duration, { maxWords, maxPauseSec });
+    if (synced.length || !subtitleParams?.treatment) return synced;
   }
 
   if (Array.isArray(subtitleSegments) && subtitleSegments.length > 0) {
@@ -1552,7 +1625,8 @@ function runFfmpegClip({
           idx === overlayAssets.length - 1 ? 'vout' : `v${idx + 1}`;
         const enableClause =
           typeof asset.start === 'number' && typeof asset.end === 'number'
-            ? `:enable='between(t,${asset.start.toFixed(2)},${asset.end.toFixed(2)})'`
+            ? (asset.exact ? `:enable='gte(t,${asset.start})*lt(t,${asset.end})'`
+              : `:enable='between(t,${asset.start.toFixed(2)},${asset.end.toFixed(2)})'`)
             : '';
         complexParts.push(
           `[${currentLabel}][${inputIdx}:v]overlay=0:0${enableClause}[${nextLabel}]`
@@ -1624,6 +1698,8 @@ async function renderSceneClip({
   subtitleText,
   subtitleSegments = [],
   subtitleWords = [],
+  subtitleTimedWords = [],
+  subtitleEmphasisPhrases,
   sfxAsset = null,
   sceneIndex,
   jobId,
@@ -1692,43 +1768,39 @@ async function renderSceneClip({
     overlayAssets.push({ pngPath: wmPath });
   }
 
-  const activeSegments =
-    renderConfig.subtitles.enabled && subtitleText
+  try {
+    const params = renderConfig.subtitles.resolvedParams;
+    const activeSegments = renderConfig.subtitles.enabled && subtitleText
       ? resolveSceneSubtitleSegments({
           subtitleSegments,
           words: subtitleWords,
+          timedWords: subtitleTimedWords,
+          emphasisPhrases: subtitleEmphasisPhrases,
           text: subtitleText,
           duration,
-          subtitleParams: renderConfig.subtitles.resolvedParams
+          subtitleParams: params
         })
       : [];
 
-  activeSegments.forEach((seg, idx) => {
-    const subPngPath = path.join(
-      TEMP_DIR,
-      `${jobId}_s${sceneNumber}_sub_${idx}.png`
-    );
-    const builtPath = renderSubtitleSegmentPng({
-      text: seg.text,
-      pngPath: subPngPath,
-      width,
-      height,
-      aspectRatio: renderConfig.aspectRatio,
-      subtitleMode: renderConfig.subtitles.mode,
-      presetConfig: renderConfig.presetConfig,
-      subtitleParams: renderConfig.subtitles.resolvedParams,
-      safeZones: renderConfig.safeZones
-    });
-    if (builtPath) {
-      overlayAssets.push({
-        pngPath: builtPath,
-        start: seg.start,
-        end: seg.end
+    for (const [idx, seg] of activeSegments.entries()) {
+      const pngPath = path.join(TEMP_DIR, `${jobId}_s${sceneNumber}_sub_${idx}.png`);
+      const builtPath = renderSubtitleSegmentPng({
+        text: seg.text,
+        highlight: seg.highlight,
+        pngPath,
+        width,
+        height,
+        aspectRatio: renderConfig.aspectRatio,
+        subtitleMode: renderConfig.subtitles.mode,
+        presetConfig: renderConfig.presetConfig,
+        subtitleParams: params,
+        safeZones: renderConfig.safeZones
       });
+      if (builtPath) overlayAssets.push({ pngPath: builtPath, start: seg.start, end: seg.end, exact: params.treatment === 'word' });
+      else if (params.treatment) {
+        throw Object.assign(new Error('Missing Studio Lite subtitle overlay'), { code: 'SUBTITLE_RENDER_FAILED' });
+      }
     }
-  });
-
-  try {
     await runFfmpegClip({
       imagePath,
       videoClipPath,
@@ -1742,6 +1814,12 @@ async function renderSceneClip({
       sfxAsset
     });
   } catch (err) {
+    if (renderConfig.subtitles.enabled && renderConfig.subtitles.resolvedParams.treatment) {
+      if (err.code?.startsWith?.('SUBTITLE_')) throw err;
+      throw Object.assign(new Error('Studio Lite subtitle composition failed', { cause: err }), {
+        code: 'SUBTITLE_RENDER_FAILED'
+      });
+    }
     console.warn(
       `⚠️ [Render] Falló overlay/mezcla en escena ${sceneIndex + 1}, reintentando clip base:`,
       err?.message || err
@@ -1958,6 +2036,8 @@ async function renderFinalVideo(rawPayload) {
       subtitleSegments:
         item.scene?.audio?.subtitleSegments || item.scene?.subtitleSegments || [],
       subtitleWords: item.scene?.audio?.words || item.scene?.words || [],
+      subtitleTimedWords: item.scene?.audio?.timedWords || [],
+      subtitleEmphasisPhrases: item.scene?.voiceDirection?.emphasisPhrases,
       sfxAsset: item.sfxAsset,
       sceneIndex: i,
       jobId,

@@ -580,7 +580,8 @@ function preparePipeline(masterPayload = {}) {
       aspectRatio: resolvedAspectRatio,
       resolution: jobSettings.resolution,
       plan: normalizedPlan,
-      explicitStyle: jobSettings.subtitles.styleKey
+      explicitStyle: jobSettings.subtitles.styleKey,
+      studioLiteSelection: normalizedProduct === 'studio_lite' ? jobSettings.subtitles : null
     })
   };
 

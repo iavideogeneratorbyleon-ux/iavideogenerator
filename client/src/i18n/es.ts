@@ -266,6 +266,16 @@ const es: TranslationDictionary = {
       noSubtitles: "Sin subtítulos",
       renderTheVideoCleanlyWithoutBurningOn: "Genera el video sin incrustar subtítulos en pantalla.",
       subtitleOptions: "Opciones de subtítulo ({0})",
+      subtitleChoices: {
+        auto: { label: "Predeterminado", description: "Usa un estilo discreto adaptado al preset narrativo." },
+        enhanced: { label: "Mejorado", description: "Usa un tratamiento gráfico más marcado adaptado al preset narrativo." },
+        keyword_highlight: { label: "Resaltar palabras clave", description: "Destaca frases importantes para el significado de la narración." },
+        word_by_word: { label: "Palabra por palabra", description: "Resalta cada palabra según el tiempo real de la voz." },
+        none: { label: "Sin subtítulos", description: "Deja el video sin subtítulos incrustados." },
+      },
+      chooseSubtitleOption: "Elige una opción de subtítulos disponible en tu plan.",
+      subtitleSampleWords: "La historia cobra vida",
+      previewSampleTiming: "La vista previa usa tiempos de muestra.",
     },
     wizardStep4: {
       helloThisIsAQuickSampleOf: "Hola, esta es una muestra rápida de cómo suena esta voz para tu video en Studio Lite.",

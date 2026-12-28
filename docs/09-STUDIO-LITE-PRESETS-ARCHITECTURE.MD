@@ -61,16 +61,19 @@ to treatment, consent and its own eligibility.
 | Word-by-word | Highlights each word in sync with speech | Paid |
 | No Subtitles | Omits the generated subtitle layer | Trial and paid |
 
-Four active treatments across fourteen presets imply 56 target
-configurations. Word-by-word is in the first implementation scope.
-Engine needs timing from real audio, readable segmentation and safe
-placement. The current shared studioLiteSubtitles.json contains 48
-explicit legacy styles with preset groups. Automatic, individual
-preset styles and No Subtitles are current Wizard choices.
-server/config/params/subtitleParams.js and server/utils/subtitleStyles.js
-resolve render styling. client/src/config/subtitleStyles.ts adds EN/ES
-presentation. The target five-choice contract still needs implementation
-and verification, including compatibility for existing drafts.
+Studio Lite defines four active treatments for each of the fourteen presets.
+The Wizard and Engine use the same catalog to resolve the preset palette.
+Existing paid style IDs retain their original styling. Trial users with an
+ineligible saved style must choose Default or No Subtitles.
+
+Keyword Highlight uses matching narrative emphasis phrases already provided
+in the script. Word-by-word uses scene-local Scribe timing or existing TTS
+character alignment. The Wizard illustrates the treatments with sample
+text and timing. Rendering preserves the actual narration and highlights
+only verified intervals for Word-by-word. Missing timing, unmatched
+keyword emphasis, or an overlay failure prevents delivery of an enabled
+Studio Lite subtitle render. Other products retain their existing
+rendering and fallback behavior.
 
 ## 4. Variant retirement and compatibility
 

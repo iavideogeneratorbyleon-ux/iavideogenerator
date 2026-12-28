@@ -1,6 +1,7 @@
 // server/services/audioService.js
 require('dotenv').config();
 const fs = require('fs');
+const { readTimedWords, readAlignmentWords } = require('../utils/subtitleTiming');
 const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -476,6 +477,7 @@ async function transcribeAudioWithScribeV3({
   return {
     text: cleanSubtitleTokenText(data?.text || ''),
     words,
+    timedWords: readTimedWords(data?.words),
     segments,
     srt: buildSrtFromSegments(segments)
   };
@@ -1115,6 +1117,7 @@ async function generateSceneAudio({
   const timestampsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${selectedVoiceId}/with-timestamps`;
   let buffer = null;
   let subtitleSegments = [];
+  let alignmentWords = [];
   const maxWordsPerSeg =
     segmentationConfig?.maxWords || SUBTITLE_DEFAULTS.maxWords;
 
@@ -1136,6 +1139,7 @@ async function generateSceneAudio({
         buffer = Buffer.from(tsJson.audio_base64, 'base64');
         const alignment =
           tsJson.normalized_alignment || tsJson.alignment || null;
+        alignmentWords = readAlignmentWords(alignment);
         subtitleSegments = buildSubtitleSegmentsFromAlignment(
           alignment,
           cleanSubtitleText || stripBracketTags(text),
@@ -1202,6 +1206,7 @@ async function generateSceneAudio({
         ? scribeData.segments
         : subtitleSegments,
     words: scribeData.words,
+    timedWords: scribeData.timedWords?.length ? scribeData.timedWords : alignmentWords,
     subtitleSource:
       scribeData.segments && scribeData.segments.length
         ? 'scribe_v3'

@@ -12,6 +12,8 @@ const {
   getPresetSubtitleStyle
 } = require('../../utils/subtitleStyles');
 
+const { resolveStudioLiteSubtitleProfile } = require('../../utils/studioLiteSubtitleSelection');
+
 const GLOBAL_SYNC =
   GLOBAL_SUBTITLE && typeof GLOBAL_SUBTITLE.sync === 'object'
     ? GLOBAL_SUBTITLE.sync
@@ -109,6 +111,7 @@ function resolveSubtitleParams({
   resolution = SUBTITLE_PARAM_DEFAULTS.defaultResolution,
   plan = SUBTITLE_PARAM_DEFAULTS.defaultPlan,
   explicitStyle = null,
+  studioLiteSelection = null,
   styleOverrides = {},
   syncOverrides = {}
 } = {}) {
@@ -134,11 +137,14 @@ function resolveSubtitleParams({
     ? (groups[normalizedPresetKey] || groups.default)[0]
     : null;
 
-  const styleKey = explicitPresetStyle || autoStyle || resolveSubtitleStyleKey({
+  const studioLiteProfile = studioLiteSelection
+    ? resolveStudioLiteSubtitleProfile(normalizedPresetKey, studioLiteSelection)
+    : null;
+  const styleKey = studioLiteProfile?.styleKey ?? (explicitPresetStyle || autoStyle || resolveSubtitleStyleKey({
     preset: normalizedPresetKey,
     variant: resolvedVariant,
     explicitStyle
-  });
+  }));
 
   const baseStyle =
     (styles[styleKey] ? { ...resolvedPack.style, ...styles[styleKey] } : null) ||
@@ -148,6 +154,7 @@ function resolveSubtitleParams({
 
   const mergedStyle = {
     ...baseStyle,
+    ...studioLiteProfile?.styleOverrides,
     ...(styleOverrides[styleKey] || styleOverrides[normalizedPresetKey] || {})
   };
 
@@ -201,7 +208,11 @@ function resolveSubtitleParams({
   };
 
   return {
-    videoMeta: resolvedPack.videoMeta,
+    ...(studioLiteProfile ? {
+      treatment: studioLiteProfile.treatment,
+      enabled: studioLiteSelection.enabled,
+      accentRgba: studioLiteProfile.accentRgba
+    } : {}),
     styleKey,
     variantKey: resolvedPack.variantKey,
     aspectRatio: formatCfg.aspectRatio,
@@ -212,7 +223,9 @@ function resolveSubtitleParams({
       maxLineWidthRatio
     },
     sync,
-    videoMeta: resolvedPack.videoMeta
+    videoMeta: studioLiteProfile
+      ? { ...resolvedPack.videoMeta, mode: 'preset_styled', enabled: studioLiteSelection.enabled }
+      : resolvedPack.videoMeta
   };
 }
 

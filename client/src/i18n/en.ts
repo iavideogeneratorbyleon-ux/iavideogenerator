@@ -264,6 +264,13 @@ export interface TranslationDictionary {
       noSubtitles: string;
       renderTheVideoCleanlyWithoutBurningOn: string;
       subtitleOptions: string;
+      subtitleChoices: Record<'auto' | 'enhanced' | 'keyword_highlight' | 'word_by_word' | 'none', {
+        label: string;
+        description: string;
+      }>;
+      chooseSubtitleOption: string;
+      subtitleSampleWords: string;
+      previewSampleTiming: string;
     };
     wizardStep4: {
       helloThisIsAQuickSampleOf: string;
@@ -1005,6 +1012,16 @@ export const en: TranslationDictionary = {
       noSubtitles: "No Subtitles",
       renderTheVideoCleanlyWithoutBurningOn: "Render the video cleanly without burning on-screen captions.",
       subtitleOptions: "Subtitle options ({0})",
+      subtitleChoices: {
+        auto: { label: "Default", description: "Uses a restrained style tailored to the Narrative Preset." },
+        enhanced: { label: "Enhanced", description: "Uses a bolder visual treatment tailored to the Narrative Preset." },
+        keyword_highlight: { label: "Keyword Highlight", description: "Emphasizes phrases that carry the meaning of the narration." },
+        word_by_word: { label: "Word-by-word", description: "Highlights each spoken word using speech timing." },
+        none: { label: "No Subtitles", description: "Leaves the video free of burned-in subtitles." },
+      },
+      chooseSubtitleOption: "Choose a subtitle option available on your plan.",
+      subtitleSampleWords: "The story comes alive",
+      previewSampleTiming: "Preview uses sample timing.",
     },
     wizardStep4: {
       helloThisIsAQuickSampleOf: "Hello, this is a quick sample of how this voice sounds for your Studio Lite video.",

@@ -1,4 +1,4 @@
-import { getStudioLiteSubtitleOption, isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
+import { getStudioLiteSubtitleLabel } from "../../config/subtitleStyles";
 import { useEffect, useRef } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import { InfoPopover } from '../ui/InfoPopover/InfoPopover';
@@ -23,7 +23,6 @@ interface WizardStep5Props {
   visualFormatLabel: string;
   subtitlesEnabled: boolean;
   subtitleStyle: string;
-  canChooseSubtitleStyle: boolean;
   planTier: PlanTier;
   isAuthenticated: boolean;
   acceptedTerms: boolean;
@@ -49,7 +48,6 @@ function WizardStep5({
   visualFormatLabel,
   subtitlesEnabled,
   subtitleStyle,
-  canChooseSubtitleStyle,
   isAuthenticated,
   acceptedTerms,
   acceptedAiDisclaimer,
@@ -112,11 +110,7 @@ function WizardStep5({
   const mediaModeSummary = MEDIA_MODE_OPTIONS.find(option => option.id === draft.mediaMode)?.label[language]
     ?? t.uiText.wizardStep3.chooseAvailableMediaMode;
 
-  const subtitlesSummary = !subtitlesEnabled || subtitleStyle === 'none'
-    ? t.wizardContract.disabled
-    : canChooseSubtitleStyle && isStudioLiteSubtitleStyle(subtitleStyle)
-      ? getStudioLiteSubtitleOption(subtitleStyle).label[language]
-      : t.wizardContract.autoLabel;
+  const subtitlesSummary = getStudioLiteSubtitleLabel(subtitlesEnabled ? subtitleStyle : 'none', language);
 
   const aspectRatioOrientation =
     draft.aspectRatio === '9:16'

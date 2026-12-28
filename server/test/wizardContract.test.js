@@ -133,7 +133,7 @@ test('Scene Visual Mode preserves canonical and legacy choices without default s
   const planDenied = { code: 'PLAN_POLICY_VIOLATION', statusCode: 403 };
   const unavailable = { code: 'MEDIA_MODE_UNAVAILABLE', statusCode: 409 };
   for (const plan of ['free_trial', 'pay_per_video', 'pro', 'unlimited']) {
-    const fixture = { plan, mode: 'idea', duration: 30, ratio: '9:16' };
+    const fixture = { plan, mode: 'idea', duration: 30, ratio: '9:16', captions: 'auto' };
     for (const [alias, canonical] of [
       ['static_only', 'static_only'], ['image_motion', 'static_only'], ['stock', 'static_only'],
       ['motion', 'motion_image'], ['hybrid_stills_motion', 'mixed'], ['mixed', 'mixed']

@@ -24,6 +24,8 @@ const {
   requireStudioLiteMediaMode
 } = require('./visualFormatParams');
 
+const { selectStudioLiteSubtitles } = require('../../utils/studioLiteSubtitleSelection');
+
 const GLOBAL_JOB_SETTINGS =
   GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
     ? GLOBALS.JOB_SETTINGS_DEFAULTS
@@ -813,7 +815,9 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       opening,
       closing
     }),
-    subtitles: Object.freeze({
+    subtitles: Object.freeze(product === 'studio_lite'
+      ? selectStudioLiteSubtitles(safeRawInput, safePlanPolicy.key || 'free_trial')
+      : {
       enabled: selectedSubtitleStyle !== 'none' && (
         pickFirst(
           safeRawInput.subtitles?.enabled,

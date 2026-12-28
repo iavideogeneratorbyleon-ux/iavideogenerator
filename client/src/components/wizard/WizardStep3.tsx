@@ -1,11 +1,12 @@
 import { getTranslations } from "../../i18n";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
-import { getStudioLiteSubtitleOption, getStudioLiteSubtitleOptions, isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
-import { type SubtitleStyleOptionItem } from "./StudioLiteWorkspaceWizard";
 import {
-  getPlanWizardPolicy,
+  getStudioLiteSubtitleLabel, getStudioLiteSubtitlePreview, isStudioLiteSubtitleAvailable,
+  STUDIO_LITE_SUBTITLE_CHOICES,
+} from "../../config/subtitleStyles";
+import {
   getWizardMediaModeIssue,
   type PlanTier,
   type WizardMediaMode,
@@ -26,19 +27,6 @@ export interface CatalogMediaModeOption {
   availableForPlan?: boolean;
 }
 
-export interface CatalogSubtitleStyleOption extends SubtitleStyleOptionItem {
-  trending?: boolean;
-  isNew?: boolean;
-  availableForPlan?: boolean;
-  recommendedFormats?: string[];
-  rgba?: number[];
-  outlineRgba?: number[];
-  boxRgba?: number[];
-  showBox?: boolean;
-  bottomRatio9x16?: number;
-  bottomRatioDefault?: number;
-}
-
 interface WizardStep3Props {
   section: "media" | "subtitles";
   planTier: PlanTier;
@@ -49,11 +37,9 @@ interface WizardStep3Props {
   mediaModeOptions?: CatalogMediaModeOption[];
   subtitlesEnabled: boolean;
   subtitleStyle: string;
-  canChooseSubtitleStyle: boolean;
   errorField?: WizardStep3ErrorField;
   errorNonce?: number;
   onMediaModeChange?: (mode: WizardMediaMode) => void;
-  onSubtitlesEnabledChange: (enabled: boolean) => void;
   onSubtitleStyleChange: (styleId: string) => void;
 }
 
@@ -96,16 +82,6 @@ export const MEDIA_MODE_OPTIONS: CatalogMediaModeOption[] = [
   },
 ];
 
-const NO_SUBTITLES_OPTION: CatalogSubtitleStyleOption = {
-  id: "none",
-  label: { en: getTranslations('en').uiText.wizardStep3.noSubtitles, es: getTranslations('es').uiText.wizardStep3.noSubtitles },
-  description: {
-    en: getTranslations('en').uiText.wizardStep3.renderTheVideoCleanlyWithoutBurningOn,
-    es: getTranslations('es').uiText.wizardStep3.renderTheVideoCleanlyWithoutBurningOn,
-  },
-  fontFamily: "Inter",
-};
-
 function rgbaToCss(
   rgba: number[] | undefined,
   fallbackCss: string
@@ -127,16 +103,13 @@ function WizardStep3({
   mediaModeOptions,
   subtitlesEnabled,
   subtitleStyle,
-  canChooseSubtitleStyle,
   errorField = null,
   errorNonce = 0,
   onMediaModeChange,
-  onSubtitlesEnabledChange,
   onSubtitleStyleChange,
 }: WizardStep3Props) {
   const { language, t } = useTranslation();
   const lang = language;
-  const policy = getPlanWizardPolicy(planTier);
 
   const mediaSectionRef = useRef<HTMLElement | null>(null);
   const subtitlesSectionRef = useRef<HTMLElement | null>(null);
@@ -157,39 +130,15 @@ function WizardStep3({
   const activeMediaModes = mediaModeOptions ?? MEDIA_MODE_OPTIONS;
   const activeModeItem = activeMediaModes.find(item => item.id === mediaMode);
 
-  const presetStyleOptions = useMemo(() => getStudioLiteSubtitleOptions(presetId), [presetId]);
-  const explicitStyle = isStudioLiteSubtitleStyle(subtitleStyle)
-    ? getStudioLiteSubtitleOption(subtitleStyle)
-    : null;
-  const autoOption = { ...presetStyleOptions[0], id: "auto",
-    label: { en: t.wizardContract.autoLabel, es: t.wizardContract.autoLabel },
-    description: { en: t.wizardContract.autoDescription, es: t.wizardContract.autoDescription }
-  };
-  const subtitleChoices: CatalogSubtitleStyleOption[] = [
-    autoOption,
-    ...presetStyleOptions,
-    ...(explicitStyle && !presetStyleOptions.some(({ id }) => id === explicitStyle.id)
-      ? [explicitStyle]
-      : []),
-    NO_SUBTITLES_OPTION
-  ];
-  const activeSubtitleOption = !policy.allowSubtitles || !subtitlesEnabled || subtitleStyle === "none"
-    ? NO_SUBTITLES_OPTION
-    : explicitStyle ?? autoOption;
-
-  const isNoSubtitlesSelected = activeSubtitleOption.id === "none";
-
-  const previewTextColor = rgbaToCss(
-    activeSubtitleOption.rgba,
-    "rgba(248, 246, 242, 1)"
-  );
-  const previewOutlineColor = rgbaToCss(
-    activeSubtitleOption.outlineRgba,
-    "rgba(10, 10, 12, 0.95)"
-  );
-  const previewBoxColor = activeSubtitleOption.showBox
-    ? rgbaToCss(activeSubtitleOption.boxRgba, "rgba(15, 23, 42, 0.75)")
-    : "transparent";
+  const selectedSubtitle = subtitlesEnabled ? subtitleStyle : "none";
+  const subtitlePreview = getStudioLiteSubtitlePreview(selectedSubtitle, presetId);
+  const previewStyle = subtitlePreview?.style;
+  const subtitleText = t.uiText.wizardStep3;
+  const sample = subtitleText.subtitleSampleWords.split(" ");
+  const previewColor = rgbaToCss(previewStyle?.rgba, "currentColor");
+  const previewAccent = rgbaToCss(subtitlePreview?.accent, previewColor);
+  const previewOutline = rgbaToCss(previewStyle?.outlineRgba, "transparent");
+  const previewBox = previewStyle?.showBox ? rgbaToCss(previewStyle.boxRgba, "transparent") : "transparent";
 
   return section === "media" ? (
     <div className={styles.stepStack}>
@@ -288,9 +237,7 @@ function WizardStep3({
             />
           </h3>
           <span className={styles.sectionSelection}>
-            {policy.allowSubtitles && subtitlesEnabled && !isNoSubtitlesSelected
-              ? activeSubtitleOption.label[lang]
-              : t.wizardContract.step3Text16}
+            {getStudioLiteSubtitleLabel(selectedSubtitle, lang)}
           </span>
         </div>
 
@@ -305,108 +252,68 @@ function WizardStep3({
               {t.wizardContract.step3Text17} · {presetLabel}
               {visualFormatLabel ? ` · ${visualFormatLabel}` : ""}
             </span>
-            {isNoSubtitlesSelected ? (
+            {!subtitlePreview ? (
               <span className={styles.subtitlePreviewOff}>
-                {t.wizardContract.step3Text18}
+                {selectedSubtitle === "none" ? t.wizardContract.step3Text18 : subtitleText.chooseSubtitleOption}
               </span>
             ) : (
-              <span
-                className={styles.subtitlePreviewLine}
-                style={{
-                  fontFamily: activeSubtitleOption.fontFamily || "Inter",
-                  color: previewTextColor,
-                  backgroundColor: previewBoxColor,
-                  padding: activeSubtitleOption.showBox
-                    ? "0.28rem 0.65rem"
-                    : "0.15rem 0.35rem",
-                  borderRadius: activeSubtitleOption.showBox ? "0.45rem" : "0",
-                  textShadow: `0 0 2px ${previewOutlineColor}, 0 2px 6px ${previewOutlineColor}`,
-                }}
-              >
-                {t.wizardContract.step3Text19}
-              </span>
+              <>
+                <span
+                  className={styles.subtitlePreviewLine}
+                  style={{
+                    fontFamily: previewStyle?.fontFamily,
+                    color: previewColor,
+                    backgroundColor: previewBox,
+                    padding: previewStyle?.showBox ? "0.28rem 0.65rem" : "0.15rem 0.35rem",
+                    borderRadius: previewStyle?.showBox ? "0.45rem" : "0",
+                    textShadow: `0 0 2px ${previewOutline}, 0 2px 6px ${previewOutline}`,
+                    "--subtitle-preview-accent": previewAccent,
+                  } as CSSProperties}
+                >
+                  {sample.map((word, index) => (
+                    <span key={index} className={
+                      subtitlePreview.treatment === "word" ? styles.timedPreviewWord :
+                      subtitlePreview.treatment === "keyword" && index === 1 ? styles.previewKeyword : undefined
+                    } style={{ animationDelay: `${index * 0.45}s` }}>{word}{index < sample.length - 1 ? " " : ""}</span>
+                  ))}
+                </span>
+                {subtitlePreview.treatment === "word" && (
+                  <span className={styles.subtitlePreviewCaption}>{subtitleText.previewSampleTiming}</span>
+                )}
+              </>
             )}
           </div>
 
-          {policy.allowSubtitles && (
-            <div className={styles.subtitleStylesBlock}>
-              <div className={styles.subtitleHeaderRow}>
-                <span className={styles.subtitleBlockLabel}>
-                  {t.uiText.wizardStep3.subtitleOptions.replace('{0}', () => presetLabel)}
-                </span>
-                {!canChooseSubtitleStyle && (
-                  <span className={styles.subtitleLockNote}>
-                    {t.wizardContract.step3Text20}
-                  </span>
-                )}
-              </div>
-
-              <div className={styles.subtitleCardsGrid}>
-                {subtitleChoices.map((styleItem) => {
-                  const isNoneOption = styleItem.id === "none";
-                  const catalogAvailable =
-                    typeof styleItem.availableForPlan === "boolean"
-                      ? styleItem.availableForPlan
-                      : true;
-                  const isStyleAllowed =
-                    isNoneOption ||
-                    (catalogAvailable &&
-                      (canChooseSubtitleStyle || styleItem.id === "auto"));
-                  const isSelected = isNoneOption
-                    ? !subtitlesEnabled || subtitleStyle === "none"
-                    : subtitlesEnabled &&
-                      subtitleStyle !== "none" &&
-                      activeSubtitleOption.id === styleItem.id;
-                  const catalogTag = isNoneOption
-                    ? t.wizardContract.step3Text21
-                    : styleItem.trending
-                    ? t.wizardContract.step3Text22
-                    : styleItem.isNew
-                    ? t.wizardContract.step3Text23
-                    : styleItem.fontFamily;
-
-                  return (
-                    <button
-                      key={styleItem.id}
-                      type="button"
-                      disabled={!isStyleAllowed}
-                      onClick={() => {
-                        if (!isStyleAllowed) return;
-                        if (isNoneOption) {
-                          onSubtitlesEnabledChange(false);
-                          onSubtitleStyleChange("none");
-                        } else {
-
-                          onSubtitlesEnabledChange(true);
-                          onSubtitleStyleChange(styleItem.id);
-                        }
-                      }}
-                      className={`${styles.subtitleCard} ${
-                        isSelected ? styles.subtitleCardSelected : ""
-                      } ${!isStyleAllowed ? styles.optionCardLocked : ""} ${
-                        errorField === "subtitleStyle"
-                          ? styles.cardErrorBorder
-                          : ""
-                      }`}
-                    >
-                      <div className={styles.cardTitleRow}>
-                        <span className={styles.cardTitle}>
-                          {!isStyleAllowed ? "🔒 " : ""}
-                          {styleItem.label[lang]}
-                        </span>
-                        <span className={styles.cardBadge}>{catalogTag}</span>
-                      </div>
-                      {styleItem.description?.[lang] && (
-                        <p className={styles.cardDesc}>
-                          {styleItem.description[lang]}
-                        </p>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+          <div className={styles.subtitleStylesBlock}>
+            <div className={styles.subtitleHeaderRow}>
+              <span className={styles.subtitleBlockLabel}>
+                {subtitleText.subtitleOptions.replace("{0}", () => presetLabel)}
+              </span>
             </div>
-          )}
+            <div className={styles.subtitleCardsGrid}>
+              {STUDIO_LITE_SUBTITLE_CHOICES.map(id => {
+                const allowed = isStudioLiteSubtitleAvailable(id, planTier);
+                const selected = selectedSubtitle === id;
+                const option = subtitleText.subtitleChoices[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!allowed}
+                    aria-pressed={selected}
+                    onClick={() => onSubtitleStyleChange(id)}
+                    className={`${styles.subtitleCard} ${selected ? styles.subtitleCardSelected : ""} ${!allowed ? styles.optionCardLocked : ""}`}
+                  >
+                    <div className={styles.cardTitleRow}>
+                      <span className={styles.cardTitle}>{option.label}</span>
+                      {!allowed && <span className={styles.cardBadge}>{subtitleText.paidPlanRequired}</span>}
+                    </div>
+                    <p className={styles.cardDesc}>{option.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </section>
     </div>

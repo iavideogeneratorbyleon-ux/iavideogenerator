@@ -11,7 +11,7 @@ import WizardStep2 from "./WizardStep2";
 import studioLiteVisualFormats from "../../../../server/config/studioLiteVisualFormats.json";
 import WizardStep3, { MEDIA_MODE_OPTIONS, type CatalogMediaModeOption } from "./WizardStep3";
 import { STUDIO_LITE_PLANS } from "../../config/plans";
-import { isStudioLiteSubtitleStyle } from "../../config/subtitleStyles";
+import { isStudioLiteSubtitleAvailable } from "../../config/subtitleStyles";
 import WizardStep4, { type CatalogMusicOption } from "./WizardStep4";
 import WizardStep5, { type WizardStep5ErrorField } from "./WizardStep5";
 import {
@@ -107,13 +107,6 @@ export interface VoiceOptionItem {
   trending?: boolean;
   isNew?: boolean;
   availableForPlan?: boolean;
-}
-
-export interface SubtitleStyleOptionItem {
-  id: string;
-  fontFamily: string;
-  label: { en: string; es: string };
-  description: { en: string; es: string };
 }
 
 export interface CatalogCategoryDef extends PresetCategoryDefinition {
@@ -562,9 +555,8 @@ function sanitizeDraftForPolicy(
       ? draft.subtitlesEnabled
       : policy.allowSubtitles;
 
-  const subtitleStyle = draft.subtitleStyle === "none" || (
-    draft.subtitleStyle && isStudioLiteSubtitleStyle(draft.subtitleStyle)
-  ) ? draft.subtitleStyle : "auto";
+  const subtitleStyle = typeof draft.subtitleStyle === "string" ? draft.subtitleStyle :
+    draft.subtitleStyle == null ? "auto" : "";
 
   const mediaMode = draft.mediaMode ?? STUDIO_LITE_PLANS[planTier].defaultMediaMode;
 
@@ -998,6 +990,14 @@ function StudioLiteWorkspaceWizard({
         return;
       }
 
+      const resolvedSubtitleStyle = draftToRun.subtitlesEnabled === false
+        ? "none" : draftToRun.subtitleStyle ?? "auto";
+      if (!isStudioLiteSubtitleAvailable(resolvedSubtitleStyle, normalizedPlan)) {
+        updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.wizardStep3.chooseSubtitleOption);
+        return;
+      }
+
       const trimmedPrompt = draftToRun.prompt.trim();
       if (!trimmedPrompt) {
         triggerValidationAlert(
@@ -1034,15 +1034,7 @@ function StudioLiteWorkspaceWizard({
         activeVoices.find((v) => v.language === contentLanguage && v.tier === "free") ||
         activeVoices[0];
 
-      const subtitlesEnabled =
-        typeof draftToRun.subtitlesEnabled === "boolean"
-          ? draftToRun.subtitlesEnabled
-          : planPolicy.allowSubtitles;
-
-      const resolvedSubtitleStyle = !subtitlesEnabled ? "none" :
-        planPolicy.subtitleMode === "preset_styled" && subtitlesEnabled
-          ? draftToRun.subtitleStyle || "auto"
-          : "auto";
+      const subtitlesEnabled = resolvedSubtitleStyle !== "none";
 
       const resolvedNarrationMode: WizardNarrationMode =
         draftToRun.narrationMode || "hook_and_cta";
@@ -1319,12 +1311,10 @@ function StudioLiteWorkspaceWizard({
       onRequireAuth,
       clearSession,
       t,
-      planPolicy.allowSubtitles,
       planPolicy.allowedAspectRatios,
       planPolicy.allowedDurationsSec,
       planPolicy.allowedResolutions,
       planPolicy.defaultResolution,
-      planPolicy.subtitleMode,
       remoteCatalog,
       triggerValidationAlert,
       getMediaModeError,
@@ -1401,6 +1391,16 @@ function StudioLiteWorkspaceWizard({
       if (mediaModeError) {
         if (currentStep !== 3) updateDraft((prev) => ({ ...prev, currentStep: 3 }));
         triggerValidationAlert(mediaModeError);
+        return;
+      }
+    }
+
+    if (currentStep === 4 || currentStep === 5) {
+      const draft = wizardState.draft;
+      const choice = draft.subtitlesEnabled === false ? "none" : draft.subtitleStyle ?? "auto";
+      if (!isStudioLiteSubtitleAvailable(choice, normalizedPlan)) {
+        if (currentStep !== 4) updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.wizardStep3.chooseSubtitleOption);
         return;
       }
     }
@@ -1482,9 +1482,8 @@ function StudioLiteWorkspaceWizard({
     typeof draftWithOpts.subtitlesEnabled === "boolean"
       ? draftWithOpts.subtitlesEnabled
       : true;
-  const subtitleStyle = draftWithOpts.subtitleStyle || "auto";
+  const subtitleStyle = draftWithOpts.subtitleStyle ?? "auto";
   const selectedMusicKey = draftWithOpts.musicKey || "auto_mix";
-  const canChooseSubtitleStyle = planPolicy.subtitleMode === "preset_styled";
 
   return (
     <div className={styles.wizardShell}>
@@ -1604,26 +1603,14 @@ function StudioLiteWorkspaceWizard({
                 }))}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
-                canChooseSubtitleStyle={canChooseSubtitleStyle}
                 onMediaModeChange={(mediaMode) =>
                   updateDraft((prev) => ({ ...prev, mediaMode }))
                 }
-                onSubtitlesEnabledChange={(enabled) =>
-                  updateDraft((prev) => ({
-                    ...prev,
-                    subtitlesEnabled: enabled,
-                    subtitleStyle: enabled
-                      ? prev.subtitleStyle && prev.subtitleStyle !== "none"
-                        ? prev.subtitleStyle
-                        : "auto"
-                      : "none",
-                  }))
-                }
                 onSubtitleStyleChange={(styleId) =>
-                  updateDraft((prev) => ({
+                  updateDraft(prev => ({
                     ...prev,
                     subtitlesEnabled: styleId !== "none",
-                    subtitleStyle: canChooseSubtitleStyle ? styleId : "auto",
+                    subtitleStyle: styleId,
                   }))
                 }
               />
@@ -1642,7 +1629,6 @@ function StudioLiteWorkspaceWizard({
                 visualFormatLabel={activeFormatLabel}
                 subtitlesEnabled={subtitlesEnabled}
                 subtitleStyle={subtitleStyle}
-                canChooseSubtitleStyle={canChooseSubtitleStyle}
                 planTier={normalizedPlan}
                 isAuthenticated={isAuthenticated}
                 acceptedTerms={acceptedTerms}
