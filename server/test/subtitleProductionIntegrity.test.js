@@ -68,7 +68,7 @@ function prepared(language, hook, cta, styleKey = 'keyword_highlight', supportsA
     ...(narrationMode ? { narrationMode } : {}), customNarrationHook: hook, customOutroCta: cta,
     meta: { jobId: 'job_p07_corrective', userPlan: 'pro', product: 'studio_lite' },
     userInputs: { rawContent, mode, preset: 'educational', language },
-    settings: { subtitles: { enabled: true, styleKey } }
+    settings: { subtitles: { enabled: true, styleKey }, music: { enabled: false } }
   });
   const params = result.currentPayload.resolvedParams;
   params.voiceAndScript = {

@@ -17,6 +17,7 @@ const studioRoutes = require('../routes/studioLite.routes');
 function input({ plan = 'pro', language = 'en', voice, mode = 'idea' } = {}) {
   return {
     durationSec: 30, aspectRatio: '9:16', visualStyle: 'realistic', mediaMode: 'static_only',
+    musicKey: 'none',
     ...(language === undefined ? {} : { language }),
     ...(voice === undefined ? {} : { voice }),
     product: 'studio_lite',

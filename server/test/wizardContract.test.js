@@ -19,7 +19,7 @@ const catalogRoute = require('../routes/studioLite.routes').stack.find(layer => 
 function payload({ plan = 'pro', mode = 'custom_script', duration = 90,
   ratio = '16:9', preset = 'educational', style = 'minimalist_flat',
   scene = 'motion_image', captions = 'educational_cyan',
-  enabled = true, voice = 'en_voice_1', track = 'fixture_track' } = {}) {
+  enabled = true, voice = 'en_voice_1', track = null } = {}) {
   return {
     durationSec: duration,
     aspectRatio: ratio,
@@ -61,17 +61,19 @@ test('auto follows the preset and legacy false and none disable captions', () =>
 });
 
 test('the ten Wizard selections reach Engine settings and render configuration', () => {
-  const { currentPayload, jobSettings } = preparePipeline(payload());
+  const { currentPayload, jobSettings } = preparePipeline(payload({
+    preset: 'how_to_tutorials', captions: 'auto', track: 'how_to_tutorials_01'
+  }));
   assert.equal(currentPayload.userInputs.mode, 'custom_script');
   assert.equal(currentPayload.userInputs.rawContent, 'Fixture script');
   assert.equal(jobSettings.durationSeconds, 90);
   assert.equal(jobSettings.aspectRatio, '16:9');
-  assert.equal(jobSettings.presetKey, 'educational');
+  assert.equal(jobSettings.presetKey, 'how_to_tutorials');
   assert.equal(jobSettings.visualStyle, 'minimalist_flat');
   assert.equal(jobSettings.mediaMode, 'motion_image');
-  assert.equal(jobSettings.subtitles.styleKey, 'educational_cyan');
+  assert.equal(jobSettings.subtitles.styleKey, 'auto');
   assert.equal(jobSettings.voiceId, VOICE_CATALOG.en_voice_1.id);
-  assert.equal(jobSettings.music.trackKey, 'fixture_track');
+  assert.equal(jobSettings.music.trackKey, 'how_to_tutorials_01');
   assert.equal(jobSettings.narration.opening.text, 'Fixture hook');
   assert.equal(jobSettings.narration.closing.text, 'Fixture CTA');
   assert.equal(resolveRenderConfig(currentPayload).aspectRatio, '16:9');

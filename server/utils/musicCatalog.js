@@ -1,4 +1,6 @@
 // server/utils/musicCatalog.js
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   MUSIC_DEFAULTS,
   MUSIC_CATALOG_DEFAULTS: GLOBAL_MUSIC_CATALOG_DEFAULTS,
@@ -6,7 +8,8 @@ const {
   SUBTITLE_STYLE_CATALOG,
   PRESET_ALIASES,
   BASE_PRESET_MODIFIERS,
-  resolveBasePresetKey
+  resolveBasePresetKey,
+  resolvePresetKey
 } = require('../config/globals');
 
 // Historial en memoria por `${userId}:${preset}` para rotar sin repetir hasta agotar el pool
@@ -19,7 +22,7 @@ const MUSIC_CATALOG_DEFAULTS = {
     MUSIC_DEFAULTS?.tracksPerPreset ??
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.tracksPerPreset ??
     10,
-  wizardTracksPerPreset: 6,
+  manualTracksByPlan: { free_trial: 3, pay_per_video: 6, pro: 6, unlimited: 6 },
   defaultVolume:
     MUSIC_DEFAULTS?.defaultVolume ??
     GLOBAL_MUSIC_CATALOG_DEFAULTS?.defaultVolume ??
@@ -335,6 +338,45 @@ const PRESET_MUSIC_POOLS = PRESET_DEFINITIONS.reduce((acc, entry) => {
   return acc;
 }, {});
 
+const MUSIC_LIBRARY_DIR = path.join(__dirname, '..', 'public', 'music');
+
+// Compatibility reuses existing track keys and mood tags. The earlier pools
+// stay first wherever they already cover the canonical Studio Lite preset.
+const STUDIO_LITE_MUSIC_COMPATIBILITY = {
+  educational: ['educational', 'minimalist'],
+  how_to_tutorials: ['how_to_tutorials', 'educational', 'minimalist', 'tech_futuristic'],
+  documentary_informative: ['documentary_informative', 'travel_nature', 'cinematic', 'educational'],
+  storytelling: ['storytelling', 'cinematic', 'default'],
+  cinematic: ['cinematic', 'documentary_informative', 'storytelling'],
+  horror_mystery: ['horror_mystery', 'documentary_informative', 'cinematic'],
+  humor_comedy: ['humor_comedy', 'animated_entertainment', 'viral_social'],
+  motivational: ['motivational', 'cinematic', 'marketing_promotional'],
+  travel_nature: ['travel_nature', 'documentary_informative', 'default'],
+  biographies: ['biographies', 'motivational', 'travel_nature', 'default'],
+  viral_social: ['viral_social', 'marketing_promotional', 'animated_entertainment'],
+  corporate_pro: ['corporate_pro', 'how_to_tutorials', 'tech_futuristic', 'minimalist'],
+  marketing_promotional: ['marketing_promotional', 'viral_social', 'tech_futuristic', 'motivational'],
+  reviews_comparisons: ['reviews_comparisons', 'how_to_tutorials', 'educational', 'tech_futuristic']
+};
+
+function getAvailableMusicFile(item) {
+  if (!item?.hasAudio) return null;
+  const file = path.join(MUSIC_LIBRARY_DIR, item.fileName);
+  const stat = fs.statSync(file, { throwIfNoEntry: false });
+  return stat?.isFile() && stat.size > 0 ? file : null;
+}
+
+function studioLiteMusicPool(preset) {
+  const files = new Set();
+  const groups = STUDIO_LITE_MUSIC_COMPATIBILITY[preset] || [resolveCatalogPresetKey(preset)];
+  return groups.flatMap(key => PRESET_MUSIC_POOLS[key] || []).map(key => MUSIC_CATALOG[key])
+    .filter(item => {
+      if (files.has(item.fileName) || !getAvailableMusicFile(item)) return false;
+      files.add(item.fileName);
+      return true;
+    });
+}
+
 function getKnownPresetKeys() {
   return [
     ...Object.keys(PRESET_SUBTITLE_STYLES || {}),
@@ -468,43 +510,36 @@ function selectTrackForUserAndPreset({
   };
 }
 
-function getStudioLiteMusicOptions(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPreset) {
-  const resolvedPreset = resolveCatalogPresetKey(rawPreset);
-  const poolKeys =
-    PRESET_MUSIC_POOLS[resolvedPreset] ||
-    PRESET_MUSIC_POOLS[MUSIC_CATALOG_DEFAULTS.defaultPreset] ||
-    [];
-
-  const trackOptions = poolKeys
-    .slice(0, MUSIC_CATALOG_DEFAULTS.wizardTracksPerPreset)
-    .map((trackKey) => {
-      const item = MUSIC_CATALOG[trackKey];
-      const hasAudio = Boolean(item?.hasAudio);
-      return {
-        id: trackKey,
-        key: trackKey,
-        mode: 'track',
-        label: item?.label || trackKey,
-        moods: Array.isArray(item?.moods) ? item.moods : [],
-        defaultVolume:
-          item?.defaultVolume ?? MUSIC_CATALOG_DEFAULTS.defaultVolume,
-        hasAudio,
-        previewUrl: hasAudio ? item.previewUrl : null,
-        availableForPlan: hasAudio
-      };
-    });
+function getStudioLiteMusicOptions(rawPreset, plan = 'free_trial') {
+  const resolvedPreset = resolvePresetKey(rawPreset);
+  const manualLimit = MUSIC_CATALOG_DEFAULTS.manualTracksByPlan[plan] ??
+    MUSIC_CATALOG_DEFAULTS.manualTracksByPlan.free_trial;
+  const pool = studioLiteMusicPool(resolvedPreset);
+  const trackOptions = pool.slice(0, manualLimit).map(item => ({
+    id: item.key,
+    key: item.key,
+    mode: 'track',
+    label: item.label,
+    moods: item.moods,
+    defaultVolume: item.defaultVolume,
+    hasAudio: true,
+    previewUrl: item.previewUrl,
+    availableForPlan: true
+  }));
 
   return {
     preset: resolvedPreset,
     defaultSelectionId: 'auto_mix',
+    manualLimit,
+    recommendationAvailable: pool.length > 0,
     options: [
       {
         id: 'auto_mix',
         key: 'auto_mix',
         mode: 'auto_mix',
-        label: 'Preset auto mix',
+        label: 'AI Recommended',
         description:
-          'Selected automatically from the Gemini script recommendation and preset',
+          'Selected from compatible tracks using the narration and preset',
         hasAudio: false,
         previewUrl: null,
         availableForPlan: true
@@ -514,7 +549,7 @@ function getStudioLiteMusicOptions(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPre
         id: 'no_music',
         key: 'no_music',
         mode: 'none',
-        label: 'No music',
+        label: 'No Music',
         description: 'Generate video without background music',
         hasAudio: false,
         previewUrl: null,
@@ -524,10 +559,98 @@ function getStudioLiteMusicOptions(rawPreset = MUSIC_CATALOG_DEFAULTS.defaultPre
   };
 }
 
+function musicSelectionError(code, reason) {
+  return Object.assign(new Error(reason), {
+    code, statusCode: 403, violations: [{ field: 'music', code, reason }]
+  });
+}
+
+function resolveStudioLiteMusicSelection(payload, preset, plan) {
+  const modes = new Set();
+  const tracks = new Set();
+  const values = [payload.musicKey, payload.music, payload.musicConfig, payload.settings?.music,
+    payload.userInputs?.music, payload.userInputs?.musicTrackKey];
+  const invalid = () => musicSelectionError('STUDIO_LITE_MUSIC_INVALID',
+    'Select one consistent Studio Lite music option.');
+
+  function add(value, allowTrack) {
+    if (value == null || value === true) return;
+    if (value === false) {
+      modes.add('none');
+      return;
+    }
+    if (typeof value !== 'string' || !value.trim()) throw invalid();
+    const key = value.trim().toLowerCase();
+    if (key === 'none' || key === 'no_music') modes.add('none');
+    else if (key === 'auto_mix' || key === 'auto_preset') modes.add('auto_mix');
+    else if (key === 'track' && !allowTrack) modes.add('track');
+    else if (allowTrack) {
+      modes.add('track');
+      tracks.add(key);
+    } else throw invalid();
+  }
+
+  for (const value of values) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw invalid();
+      if (value.customMusicUrl) throw invalid();
+      if (value.enabled === false) modes.add('none');
+      add(value.mode, false);
+      add(value.trackKey, true);
+      add(value.track, true);
+      if (value.enabled === true && (value.mode === 'none' || value.mode === 'no_music')) throw invalid();
+    } else add(value, true);
+  }
+  const [mode = 'auto_mix'] = modes;
+  if (modes.size > 1 || tracks.size > 1 || (mode === 'track' && tracks.size !== 1)) throw invalid();
+  const [trackKey = null] = tracks;
+  if (trackKey && !getStudioLiteMusicOptions(preset, plan).options.some(item => item.id === trackKey)) {
+    throw musicSelectionError('STUDIO_LITE_MUSIC_UNAVAILABLE',
+      'The selected music track is unavailable for this Narrative Preset or plan.');
+  }
+  return { enabled: mode !== 'none', mode, trackKey };
+}
+
+function recommendStudioLiteTrack(preset, { tone, mood, script }) {
+  const tokens = text => new Set(String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+  const scenes = script?.scenes || [];
+  const narrative = tokens(scenes.map(scene =>
+    [scene.voiceDirection?.intent, scene.voiceoverText, scene.spokenText].join(' ')).join(' '));
+  const direction = tokens([mood, tone].join(' '));
+  const energy = scenes.reduce((sum, scene) => sum +
+    (scene.voiceDirection?.energyShift === 'slight_up' ? 1 : scene.voiceDirection?.energyShift === 'slight_down' ? -1 : 0), 0);
+  const intensity = tokens(energy > 0 ? 'upbeat driving energetic fast bold' :
+    energy < 0 ? 'calm steady soft quiet reflective slow' : '');
+  const weights = [[narrative, 4], [direction, 2], [intensity, 1]];
+  const score = item => item.moods.reduce((total, tag) => total +
+    weights.reduce((sum, [set, weight]) => sum + (set.has(tag) ? weight : 0), 0), 0);
+  // A stable tie keeps the preset's compatibility ordering.
+  return studioLiteMusicPool(preset).map(item => ({ item, score: score(item) }))
+    .sort((a, b) => b.score - a.score)[0]?.item || null;
+}
+
+function requireStudioLiteMusicAvailability(selection, preset) {
+  if (!selection.enabled) return;
+  const available = selection.mode === 'track'
+    ? getAvailableMusicFile(MUSIC_CATALOG[selection.trackKey]) : studioLiteMusicPool(preset).length > 0;
+  if (!available) throw musicSelectionError('STUDIO_LITE_MUSIC_UNAVAILABLE',
+    'No matching music file is available for the selected option.');
+}
+
+function listAvailableMusicTracks() {
+  return Object.values(MUSIC_CATALOG).filter(getAvailableMusicFile);
+}
+
 module.exports = {
   MUSIC_CATALOG,
   PRESET_MUSIC_POOLS,
   selectTrackForUserAndPreset,
   getFallbackTrack,
-  getStudioLiteMusicOptions
+  getStudioLiteMusicOptions,
+  getAvailableMusicFile,
+  resolveStudioLiteMusicSelection,
+  requireStudioLiteMusicAvailability,
+  recommendStudioLiteTrack,
+  musicSelectionError,
+  listAvailableMusicTracks
 };

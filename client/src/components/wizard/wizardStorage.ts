@@ -37,6 +37,7 @@ export interface StudioLiteDraft {
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
   mediaMode?: string;
+  musicKey?: string;
 }
 
 export interface PersistedWizardState {
@@ -94,6 +95,12 @@ function normalizeMediaMode(rawMediaMode: unknown): string | undefined {
   return typeof rawMediaMode === 'string' ? rawMediaMode : '';
 }
 
+export function normalizeWizardMusicKey(value: unknown): string {
+  const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (value == null || key === 'auto_preset') return 'auto_mix';
+  return key === 'no_music' ? 'none' : key;
+}
+
 export function createInitialWizardState(
   initialPrompt = ''
 ): PersistedWizardState {
@@ -135,6 +142,7 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
       mode: normalizeDraftMode(parsed.draft?.mode),
       narrationMode: normalizeNarrationMode(parsed.draft?.narrationMode),
       mediaMode: normalizeMediaMode(parsed.draft?.mediaMode),
+      musicKey: normalizeWizardMusicKey(parsed.draft?.musicKey),
       customNarrationHook:
         typeof parsed.draft?.customNarrationHook === 'string'
           ? parsed.draft.customNarrationHook

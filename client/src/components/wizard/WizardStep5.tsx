@@ -93,10 +93,10 @@ function WizardStep5({
 
   const musicSummary =
     ['none', 'no_music'].includes(effectiveMusicKey)
-      ? t.wizardContract.reviewText24
+      ? t.uiText.musicControls.noMusic
       : effectiveMusicKey && !['auto_preset', 'auto_mix'].includes(effectiveMusicKey)
       ? musicLabel || effectiveMusicKey
-      : t.wizardContract.reviewText25;
+      : t.uiText.musicControls.autoMix;
 
   const narrationSummary =
     draft.narrationMode === 'continuous'

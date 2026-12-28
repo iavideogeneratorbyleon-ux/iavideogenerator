@@ -28,6 +28,7 @@ const { generateStructuredScript } = require('./llmService');
 const { generateAllScenesAudio } = require('./audioService');
 const { generateAllScenesVisuals } = require('./visualService');
 const musicService = require('./musicService');
+const { requireStudioLiteMusicAvailability } = require('../utils/musicCatalog');
 const { renderFinalVideo, prepareSubtitleTimeline } = require('./renderService');
 const { requireProductionEmphasis } = require('../utils/subtitleTiming');
 const { resolveStudioLiteCustomNarration, requireOriginalStudioLiteScript } = require('../utils/studioLiteCustomNarration');
@@ -705,6 +706,10 @@ function preparePipeline(masterPayload = {}) {
     resolvedParams,
     canonicalContext,
     settings: jobSettings,
+    ...(normalizedProduct === 'studio_lite' ? {
+      music: jobSettings.music,
+      musicConfig: normalizedBase.musicConfig || normalizedBase.music
+    } : {}),
     userInputs: {
       ...(normalizedBase.userInputs || {}),
       ...(jobSettings?.userInputs || {}),
@@ -776,6 +781,8 @@ function preparePipeline(masterPayload = {}) {
     throw err;
   }
 
+  if (normalizedProduct === 'studio_lite') requireStudioLiteMusicAvailability(jobSettings.music, normalizedPreset);
+
   return {
     jobId, rawInput, currentPayload,
     adminOverrides, jobSettings, jobCapabilities,
@@ -801,6 +808,10 @@ async function runCompletePipeline(prepared) {
     planPolicy
   } = prepared;
   let { currentPayload } = prepared;
+
+  if (normalizedProduct === 'studio_lite') {
+    requireStudioLiteMusicAvailability(jobSettings.music, normalizedPreset);
+  }
 
   initJobUsage(jobId, {
     userId: currentPayload?.meta?.userId || currentPayload?.userId || null,

@@ -156,6 +156,11 @@ export interface TranslationDictionary {
       "noMusic": string;
       "noMusicDescription": string;
       "voiceProfile": string;
+      selectionHelp: string;
+      chooseAvailable: string;
+      catalogUnavailable: string;
+      limitedTracks: string;
+      previewUnavailable: string;
     };
     studioLiteWorkspaceWizard: {
       default: string;
@@ -907,8 +912,13 @@ export const en: TranslationDictionary = {
       "custom_script": "Custom script",
     },
     musicControls: {
-      "autoMix": "Preset auto mix",
-      "autoMixDescription": "Selected automatically from the script recommendation and preset.",
+      "autoMix": "AI Recommended",
+      "autoMixDescription": "Choose a track using the narration, mood and Narrative Preset.",
+      "selectionHelp": "Choose AI Recommended, select a track, or turn off background music.",
+      "chooseAvailable": "The selected music is unavailable. Choose an available track, AI Recommended, or No Music.",
+      "catalogUnavailable": "No compatible tracks are currently available for this preset.",
+      "limitedTracks": "Available tracks: {0} of {1}.",
+      "previewUnavailable": "Preview unavailable for “{0}”.",
       "noMusic": "No music",
       "noMusicDescription": "Generate video without background music.",
       "voiceProfile": "Voice profile",

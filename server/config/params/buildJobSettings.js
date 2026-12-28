@@ -26,6 +26,7 @@ const {
 
 const { resolveStudioLiteVoiceSelection } = require('./voiceAndScriptParams');
 const { selectStudioLiteSubtitles } = require('../../utils/studioLiteSubtitleSelection');
+const { resolveStudioLiteMusicSelection } = require('../../utils/musicCatalog');
 
 const GLOBAL_JOB_SETTINGS =
   GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
@@ -694,6 +695,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       musicConfig.track,
       musicConfig.trackKey
     ) || null;
+  const studioLiteMusic = isStudioLite
+    ? resolveStudioLiteMusicSelection(safeRawInput, presetKey, planApplied) : null;
 
   const contentPurpose = normalizePurpose(
     pickFirst(
@@ -865,6 +868,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
         ) ?? true,
       mode: safeRawInput.music?.mode ?? incomingSettings.music?.mode,
       trackKey: resolvedMusicTrackKey,
+      ...studioLiteMusic,
       duckingEnabled:
         pickFirst(
           safeRawInput.music?.duckingEnabled,

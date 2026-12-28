@@ -57,6 +57,14 @@ requires a new choice. Hybrid Media Mix requests silent image animation
 where it supports the narrative and applies the existing plan motion limit
 before dispatch. Scenes beyond the limit remain image scenes.
 
+Background Music lists only tracks with a file on the render host and caps
+manual choices at three for Free Trial or six for paid plans. A saved track
+that is no longer available requires a new choice. AI Recommended ranks the
+compatible library using the script and emotional direction. No Music keeps
+the narration and skips the background mix. The catalog reports shortfalls
+when a deployment has fewer files. Track suitability and usage rights still
+require the planned review.
+
 ### Choice and review
 
 Show a contextual recommendation and require explicit selection or

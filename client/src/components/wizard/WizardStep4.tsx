@@ -1,5 +1,5 @@
 import { getCatalogText, getTranslations } from "../../i18n";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
 import { InfoPopover } from "../ui/InfoPopover/InfoPopover";
 import { type VoiceOptionItem } from "./StudioLiteWorkspaceWizard";
@@ -26,30 +26,10 @@ export type MusicOptionMode = "auto_mix" | "track" | "none";
 
 export interface CatalogMusicOption {
   id: string;
-  key: string;
   mode: MusicOptionMode;
   label: string;
-  description?: string;
-  moods?: string[];
-  defaultVolume?: number;
-  hasAudio?: boolean;
-  previewUrl?: string | null;
-  availableForPlan?: boolean;
-  bpm?: number;
-  durationSec?: number;
-  title?: { en: string; es: string };
-  mood?: { en: string; es: string };
-}
-
-export interface PresetMusicTrack {
-  key: string;
-  title: { en: string; es: string };
-  mood: { en: string; es: string };
-  bpm?: number;
-  durationSec?: number;
-  hasAudio?: boolean;
-  availableForPlan?: boolean;
-  previewUrl?: string | null;
+  moods: string[];
+  previewUrl: string | null;
 }
 
 interface WizardStep4Props {
@@ -61,10 +41,11 @@ interface WizardStep4Props {
   narrationMode: WizardNarrationMode;
   customNarrationHook: string;
   customOutroCta: string;
-  presetId: string;
   presetLabels: { en: string; es: string };
   selectedMusicKey?: string;
   musicOptions?: CatalogMusicOption[];
+  manualMusicLimit?: number;
+  musicRecommendationAvailable?: boolean;
   planTier: PlanTier;
   voices: CatalogVoiceOption[];
   errorField?: WizardStep4ErrorField;
@@ -115,95 +96,6 @@ const NARRATION_OPTIONS: Array<{
   },
 ];
 
-const MUSIC_ARCHETYPES: Array<{
-  suffix: string;
-  enTitle: string;
-  esTitle: string;
-  enMood: string;
-  esMood: string;
-  bpm: number;
-  durationSec: number;
-}> = [
-  {
-    suffix: "track_01",
-    enTitle: getTranslations('en').uiText.wizardStep4.softHorizon,
-    esTitle: getTranslations('es').uiText.wizardStep4.softHorizon,
-    enMood: getTranslations('en').uiText.wizardStep4.warmAmbient,
-    esMood: getTranslations('es').uiText.wizardStep4.warmAmbient,
-    bpm: 78,
-    durationSec: 45,
-  },
-  {
-    suffix: "track_02",
-    enTitle: getTranslations('en').uiText.wizardStep4.steadyMomentum,
-    esTitle: getTranslations('es').uiText.wizardStep4.steadyMomentum,
-    enMood: getTranslations('en').uiText.wizardStep4.gentlePulse,
-    esMood: getTranslations('es').uiText.wizardStep4.gentlePulse,
-    bpm: 96,
-    durationSec: 40,
-  },
-  {
-    suffix: "track_03",
-    enTitle: getTranslations('en').uiText.wizardStep4.clearAscent,
-    esTitle: getTranslations('es').uiText.wizardStep4.clearAscent,
-    enMood: getTranslations('en').uiText.wizardStep4.upliftingClean,
-    esMood: getTranslations('es').uiText.wizardStep4.upliftingClean,
-    bpm: 108,
-    durationSec: 50,
-  },
-  {
-    suffix: "track_04",
-    enTitle: getTranslations('en').uiText.wizardStep4.quietFocus,
-    esTitle: getTranslations('es').uiText.wizardStep4.quietFocus,
-    enMood: getTranslations('en').uiText.wizardStep4.minimalistUnderscore,
-    esMood: getTranslations('es').uiText.wizardStep4.minimalistUnderscore,
-    bpm: 84,
-    durationSec: 42,
-  },
-  {
-    suffix: "track_05",
-    enTitle: getTranslations('en').uiText.wizardStep4.forwardMotion,
-    esTitle: getTranslations('es').uiText.wizardStep4.forwardMotion,
-    enMood: getTranslations('en').uiText.wizardStep4.modernRhythmic,
-    esMood: getTranslations('es').uiText.wizardStep4.modernRhythmic,
-    bpm: 116,
-    durationSec: 38,
-  },
-  {
-    suffix: "track_06",
-    enTitle: getTranslations('en').uiText.wizardStep4.deepEchoes,
-    esTitle: getTranslations('es').uiText.wizardStep4.deepEchoes,
-    enMood: getTranslations('en').uiText.wizardStep4.cinematicAtmospheric,
-    esMood: getTranslations('es').uiText.wizardStep4.cinematicAtmospheric,
-    bpm: 72,
-    durationSec: 48,
-  },
-];
-
-function getFallbackTracksForPreset(presetId: string, labels: { en: string; es: string }): PresetMusicTrack[] {
-  const normalizedPreset = (presetId || "default")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, "_");
-
-  return MUSIC_ARCHETYPES.map((arch, idx) => ({
-    key: `${normalizedPreset}_${String(idx + 1).padStart(2, "0")}`,
-    title: {
-      en: `${labels.en} · ${arch.enTitle}`,
-      es: `${labels.es} · ${arch.esTitle}`,
-    },
-    mood: {
-      en: `${arch.enMood} #${idx + 1}`,
-      es: `${arch.esMood} #${idx + 1}`,
-    },
-    bpm: arch.bpm,
-    durationSec: arch.durationSec,
-    hasAudio: true,
-    availableForPlan: true,
-    previewUrl: `/audio/music/${normalizedPreset}/${arch.suffix}.mp3`,
-  }));
-}
-
 function getStaticVoicePreviewUrl(voiceId: string): string {
   const safeKey = String(voiceId || "")
     .trim()
@@ -236,10 +128,11 @@ function WizardStep4({
   narrationMode,
   customNarrationHook,
   customOutroCta,
-  presetId,
   presetLabels,
   selectedMusicKey = "auto_mix",
   musicOptions,
+  manualMusicLimit,
+  musicRecommendationAvailable,
   planTier,
   voices,
   errorField = null,
@@ -298,73 +191,9 @@ function WizardStep4({
     };
   }, []);
 
-  const { autoMixOption, presetTracks, noMusicOption } = useMemo(() => {
-    const catalogTracks = Array.isArray(musicOptions)
-      ? musicOptions.filter((opt) => opt.mode === "track")
-      : [];
-
-    const autoFromCatalog = Array.isArray(musicOptions)
-      ? musicOptions.find((opt) => opt.mode === "auto_mix")
-      : undefined;
-
-    const noneFromCatalog = Array.isArray(musicOptions)
-      ? musicOptions.find((opt) => opt.mode === "none")
-      : undefined;
-
-    const mappedTracks: PresetMusicTrack[] =
-      catalogTracks.length > 0
-        ? catalogTracks.map((opt, idx) => {
-            const arch = MUSIC_ARCHETYPES[idx % MUSIC_ARCHETYPES.length];
-            const moods = (opt.moods || []).slice(0, 2);
-            const moodLabel = (locale: "en" | "es") =>
-              moods.map((key) => getCatalogText(locale, "musicMoods", key, key)).join(" · ");
-
-            return {
-              key: opt.key || opt.id,
-              title: opt.title || {
-                en: opt.label || opt.key,
-                es: opt.label || opt.key,
-              },
-              mood: opt.mood || {
-                en: moodLabel("en") || arch.enMood,
-                es: moodLabel("es") || arch.esMood,
-              },
-              bpm: opt.bpm ?? arch.bpm,
-              durationSec: opt.durationSec ?? arch.durationSec,
-              hasAudio:
-                typeof opt.hasAudio === "boolean"
-                  ? opt.hasAudio
-                  : Boolean(opt.previewUrl),
-              availableForPlan:
-                typeof opt.availableForPlan === "boolean"
-                  ? opt.availableForPlan
-                  : true,
-              previewUrl: opt.previewUrl ?? null,
-            };
-          })
-        : getFallbackTracksForPreset(presetId, presetLabels);
-
-    return {
-      autoMixOption: {
-        key: autoFromCatalog?.key || autoFromCatalog?.id || "auto_mix",
-        label: t.uiText.musicControls.autoMix,
-        description: t.uiText.musicControls.autoMixDescription,
-      },
-      presetTracks: mappedTracks,
-      noMusicOption: {
-        key: noneFromCatalog?.key || noneFromCatalog?.id || "none",
-        label: t.uiText.musicControls.noMusic,
-        description: t.uiText.musicControls.noMusicDescription,
-      },
-    };
-  }, [musicOptions, presetId, presetLabels, t]);
-
-  const normalizedSelectedMusicKey =
-    selectedMusicKey === "auto_preset" ? "auto_mix" : selectedMusicKey;
-
-  const canUseCustom =
-    policy.allowedNarrationModes.includes("custom") &&
-    policy.allowCustomNarrationHooks;
+  const presetTracks = musicOptions?.filter(option => option.mode === "track") ?? [];
+  const musicText = t.uiText.musicControls;
+  const canUseCustom = policy.allowedNarrationModes.includes("custom") && policy.allowCustomNarrationHooks;
 
   const playAudioFromSrc = async (
     audioSrc: string,
@@ -433,49 +262,30 @@ function WizardStep4({
   };
 
   const handleToggleMusicPreview = async (
-    track: PresetMusicTrack,
+    track: CatalogMusicOption,
     e: MouseEvent<HTMLButtonElement>
   ) => {
     e.stopPropagation();
     setAudioNotice("");
     setPreviewingVoiceId(null);
-
-    if (previewingMusicKey === track.key) {
-      stopCurrentAudio();
-      setPreviewingMusicKey(null);
-      return;
-    }
-
     stopCurrentAudio();
 
-    if (!track.previewUrl || track.hasAudio === false) {
+    if (previewingMusicKey === track.id) {
       setPreviewingMusicKey(null);
-      setAudioNotice(
-        t.uiText.wizardStep4.previewForIsNotAvailableForThis.replace('{0}', () => String(track.title[language]))
-      );
       return;
     }
 
-    setPreviewingMusicKey(track.key);
-
-    try {
-      await playAudioFromSrc(
-        track.previewUrl,
-        () => setPreviewingMusicKey(null),
-        () => {
-          setPreviewingMusicKey(null);
-          setAudioNotice(
-            t.uiText.wizardStep4.trackReadyForRender.replace('{0}', () => String(track.title[language]))
-          );
-        }
-      );
-    } catch {
-      stopCurrentAudio();
+    const unavailable = () => {
       setPreviewingMusicKey(null);
-      setAudioNotice(
-        t.uiText.wizardStep4.trackReadyForRender.replace('{0}', () => String(track.title[language]))
-      );
+      setAudioNotice(musicText.previewUnavailable.replace("{0}", () => track.label));
+    };
+    if (!track.previewUrl) {
+      unavailable();
+      return;
     }
+
+    setPreviewingMusicKey(track.id);
+    await playAudioFromSrc(track.previewUrl, () => setPreviewingMusicKey(null), unavailable);
   };
 
   return section === "audio" ? (
@@ -621,7 +431,7 @@ function WizardStep4({
         </div>
       </section>
 
-      {/* 2. Background music (8 options per preset: auto_mix + 6 tracks + none) */}
+      {/* Background music */}
       <section
         key={errorField === "music" ? `music-err-${errorNonce}` : "music-ok"}
         ref={musicSectionRef}
@@ -635,7 +445,7 @@ function WizardStep4({
             <InfoPopover
               title={t.uiText.wizardStep4.backgroundMusic}
               text={
-                t.uiText.wizardStep4.pickThePresetAutoMixGuidedBy
+                musicText.selectionHelp
               }
             />
           </h3>
@@ -645,43 +455,43 @@ function WizardStep4({
         <div className={styles.musicGrid}>
           <button
             type="button"
-            onClick={() => onMusicChange?.(autoMixOption.key)}
+            onClick={() => onMusicChange?.("auto_mix")}
+            disabled={musicRecommendationAvailable === false}
+            aria-pressed={selectedMusicKey === "auto_mix"}
             className={`${styles.musicCard} ${
-              normalizedSelectedMusicKey === autoMixOption.key
+              selectedMusicKey === "auto_mix"
                 ? styles.musicCardSelected
                 : ""
             } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
-                {autoMixOption.label ||
-                  (t.uiText.wizardStep4.presetAutoMix)}
+                {musicText.autoMix}
               </span>
               <span className={styles.cardBadge}>{t.uiText.wizardStep4.auto}</span>
             </div>
             <p className={styles.cardDesc}>
-              {autoMixOption.description ||
-                (t.uiText.wizardStep4.dynamicallyPicksBasedOnScriptRecommendationAnd.replace('{0}', () => presetLabels[lang]))}
+              {musicRecommendationAvailable === false ? musicText.catalogUnavailable : musicText.autoMixDescription}
             </p>
           </button>
 
           {presetTracks.map((track) => {
-            const isSelected = normalizedSelectedMusicKey === track.key;
-            const isPlaying = previewingMusicKey === track.key;
-            const hasPreviewAudio = Boolean(
-              track.previewUrl && track.hasAudio !== false
-            );
+            const isSelected = selectedMusicKey === track.id;
+            const isPlaying = previewingMusicKey === track.id;
+            const moods = track.moods.map(key => getCatalogText(lang, "musicMoods", key, ""))
+              .filter(Boolean).slice(0, 2).join(" · ");
 
             return (
               <div
-                key={track.key}
+                key={track.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => onMusicChange?.(track.key)}
+                aria-pressed={isSelected}
+                onClick={() => onMusicChange?.(track.id)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
+                  if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                     e.preventDefault();
-                    onMusicChange?.(track.key);
+                    onMusicChange?.(track.id);
                   }
                 }}
                 className={`${styles.musicCard} ${
@@ -689,15 +499,12 @@ function WizardStep4({
                 } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
               >
                 <div className={styles.cardTitleRow}>
-                  <span className={styles.cardTitle}>{track.title[lang]}</span>
+                  <span className={styles.cardTitle}>{track.label}</span>
                   <span className={styles.cardBadge}>
-                    {track.bpm ? `${track.bpm} BPM` : "TRACK"}
+                    {t.uiText.wizardStep4.track}
                   </span>
                 </div>
-                <p className={styles.cardDesc}>
-                  {track.mood[lang]}
-                  {track.durationSec ? ` · ${track.durationSec}s` : ""}
-                </p>
+                {moods && <p className={styles.cardDesc}>{moods}</p>}
                 <div className={styles.musicCardFooter}>
                   <span className={styles.musicStateLabel}>
                     {isSelected
@@ -706,7 +513,6 @@ function WizardStep4({
                   </span>
                   <button
                     type="button"
-                    disabled={!hasPreviewAudio}
                     onClick={(e) => void handleToggleMusicPreview(track, e)}
                     className={`${styles.previewAudioBtn} ${
                       isPlaying ? styles.previewAudioBtnActive : ""
@@ -723,26 +529,30 @@ function WizardStep4({
 
           <button
             type="button"
-            onClick={() => onMusicChange?.(noMusicOption.key)}
+            onClick={() => onMusicChange?.("none")}
+            aria-pressed={selectedMusicKey === "none"}
             className={`${styles.musicCard} ${
-              normalizedSelectedMusicKey === noMusicOption.key
+              selectedMusicKey === "none"
                 ? styles.musicCardSelected
                 : ""
             } ${errorField === "music" ? styles.cardErrorBorder : ""}`}
           >
             <div className={styles.cardTitleRow}>
               <span className={styles.cardTitle}>
-                {noMusicOption.label || (t.uiText.wizardStep4.noMusic)}
+                {musicText.noMusic}
               </span>
               <span className={styles.cardBadge}>{t.uiText.wizardStep4.mute}</span>
             </div>
             <p className={styles.cardDesc}>
-              {noMusicOption.description ||
-                (t.uiText.wizardStep4.generateVideoWithoutBackgroundMusic)}
+              {musicText.noMusicDescription}
             </p>
           </button>
         </div>
 
+        {manualMusicLimit !== undefined && presetTracks.length < manualMusicLimit && (
+          <p className={styles.styleNote}>{musicText.limitedTracks
+            .replace("{0}", String(presetTracks.length)).replace("{1}", String(manualMusicLimit))}</p>
+        )}
         {audioNotice && (
           <p className={styles.styleNote} role="status">
             {audioNotice}

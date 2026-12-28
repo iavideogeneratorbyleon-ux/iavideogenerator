@@ -3,13 +3,14 @@ const { getSession } = require('../middleware/session');
 const express = require('express');
 const router = express.Router();
 const { resolvePipelineParameters } = require('../config/params/pipelineRegistry');
-const { applyBackgroundMusic, MUSIC_CATALOG } = require('../services/musicService');
+const { applyBackgroundMusic } = require('../services/musicService');
+const { listAvailableMusicTracks } = require('../utils/musicCatalog');
 const { recordStepUsage } = require('../services/usageCostService');
 
 router.get('/catalog', (_req, res) => {
   return res.json({
     success: true,
-    tracks: Object.values(MUSIC_CATALOG)
+    tracks: listAvailableMusicTracks()
   });
 });
 

@@ -16,7 +16,10 @@ const { buildJobSettings } = require('../config/params/buildJobSettings');
 const {
   MUSIC_CATALOG,
   selectTrackForUserAndPreset,
-  getFallbackTrack
+  getFallbackTrack,
+  getAvailableMusicFile,
+  recommendStudioLiteTrack,
+  musicSelectionError
 } = require('../utils/musicCatalog');
 const {
   clampNumber,
@@ -150,8 +153,10 @@ function resolveMusicConfig(masterPayload = {}) {
     settings.music && typeof settings.music === 'object' ? settings.music : {};
   const resolvedParams = masterPayload?.resolvedParams || {};
   const resolvedAudioMix = resolvedParams?.voiceAndScript?.audioMix || {};
+  const studioLite = masterPayload?.canonicalContext?.product === 'studio_lite';
 
   const rawPlan =
+    (studioLite ? masterPayload.canonicalContext.plan : null) ||
     resolvedParams?.planKey ||
     resolvedParams?.meta?.userPlan ||
     masterPayload?.meta?.userPlan ||
@@ -197,6 +202,7 @@ function resolveMusicConfig(masterPayload = {}) {
         : true;
 
   const rawPreset =
+    (studioLite ? masterPayload.canonicalContext.preset : null) ||
     resolvedParams?.preset?.key ||
     masterPayload?.meta?.preset ||
     masterPayload?.userInputs?.preset ||
@@ -236,17 +242,26 @@ function resolveMusicConfig(masterPayload = {}) {
     deferredTrack ||
     null;
 
-  const selection = selectTrackForUserAndPreset({
-    userId,
-    preset,
-    explicitTrack,
-    mood,
-    tone
-  });
+  let selection = { item: null, selectionMode: 'none', cycleReset: false };
+  if (enabled) {
+    if (studioLite) {
+      const track = settingsMusic.trackKey || deferredTrack;
+      selection = {
+        item: track ? MUSIC_CATALOG[track] : recommendStudioLiteTrack(preset, {
+          mood, tone, script: masterPayload.llmDirective?.structuredScript
+        }),
+        selectionMode: settingsMusic.mode === 'track' ? 'explicit_track' : 'contextual_recommendation',
+        cycleReset: false
+      };
+    } else {
+      selection = selectTrackForUserAndPreset({ userId, preset, explicitTrack, mood, tone });
+    }
+  }
 
-  const catalogItem = selection.item || getFallbackTrack();
+  const catalogItem = selection.item || (studioLite || !enabled ? null : getFallbackTrack());
 
   const customMusicUrl =
+    !studioLite &&
     !isFreePlan &&
     allowsCustomMusic &&
     typeof musicConfig.customMusicUrl === 'string'
@@ -322,9 +337,10 @@ function resolveMusicConfig(masterPayload = {}) {
     userPlan,
     isFreePlan,
     enabled,
-    trackKey: catalogItem.key,
-    trackLabel: catalogItem.label,
-    catalogFileName: catalogItem.fileName,
+    studioLite,
+    trackKey: catalogItem?.key ?? null,
+    trackLabel: catalogItem?.label ?? null,
+    catalogFileName: catalogItem?.fileName ?? null,
     selectionMode: selection.selectionMode,
     cycleReset: selection.cycleReset,
     customMusicUrl,
@@ -336,6 +352,10 @@ function resolveMusicConfig(masterPayload = {}) {
 }
 
 function resolveMusicFilePath(resolvedConfig) {
+  if (resolvedConfig.studioLite) {
+    const file = getAvailableMusicFile(MUSIC_CATALOG[resolvedConfig.trackKey]);
+    return file ? { path: file, fileName: resolvedConfig.catalogFileName, source: 'catalog' } : null;
+  }
   const defaultPresetKey = MUSIC_DEFAULTS.defaultPresetKey;
 
   if (resolvedConfig.customMusicUrl) {
@@ -510,7 +530,6 @@ async function applyBackgroundMusic(rawPayload) {
     `job_${Date.now()}`;
 
   const resolvedConfig = resolveMusicConfig(masterPayload);
-  const resolvedFile = resolveMusicFilePath(resolvedConfig);
 
   if (!resolvedConfig.enabled) {
     return {
@@ -527,6 +546,10 @@ async function applyBackgroundMusic(rawPayload) {
       }
     };
   }
+
+  const resolvedFile = resolveMusicFilePath(resolvedConfig);
+  if (resolvedConfig.studioLite && !resolvedFile) throw musicSelectionError('STUDIO_LITE_MUSIC_UNAVAILABLE',
+    'The selected music track is unavailable on the render host.');
 
   if (!inputRelVideo) {
     console.log(

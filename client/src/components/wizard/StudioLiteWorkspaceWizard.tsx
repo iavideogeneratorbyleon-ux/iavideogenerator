@@ -34,6 +34,7 @@ import {
   clearWizardStorage,
   createInitialWizardState,
   loadWizardState,
+  normalizeWizardMusicKey,
   saveWizardState,
   type PersistedWizardState,
   type StudioLiteDraft,
@@ -302,7 +303,6 @@ type DraftWithOptions = StudioLiteDraft & {
   subtitlesEnabled?: boolean;
   subtitleStyle?: string;
   resolution?: ResolutionOption;
-  musicKey?: string;
 };
 
 interface RemoteCatalogState {
@@ -314,6 +314,9 @@ interface RemoteCatalogState {
   voiceLanguage?: "en" | "es";
   presets?: PresetOptionItem[];
   musicOptions?: CatalogMusicOption[];
+  musicPreset?: string;
+  manualMusicLimit?: number;
+  musicRecommendationAvailable?: boolean;
   mediaModes?: Record<string, Pick<CatalogMediaModeOption, 'availableForPlan' | 'operationallyAvailable'>>;
   defaults?: {
     preset?: string;
@@ -359,10 +362,9 @@ function resolveWizardPolicy(plan: PlanTier, catalog?: RemoteCatalogState | null
 }
 
 function buildMusicPayloadFromKey(rawMusicKey?: string) {
-  const normalizedKey =
-    !rawMusicKey || rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
+  const normalizedKey = normalizeWizardMusicKey(rawMusicKey);
 
-  if (normalizedKey === "none" || normalizedKey === "no_music") {
+  if (normalizedKey === "none") {
     return {
       musicKey: "none",
       music: { enabled: false, mode: "none", trackKey: null },
@@ -545,8 +547,7 @@ function sanitizeDraftForPolicy(
 
   const mediaMode = draft.mediaMode ?? STUDIO_LITE_PLANS[planTier].defaultMediaMode;
 
-  const rawMusicKey = draft.musicKey || "auto_mix";
-  const musicKey = rawMusicKey === "auto_preset" ? "auto_mix" : rawMusicKey;
+  const musicKey = normalizeWizardMusicKey(draft.musicKey);
 
   return {
     ...draft,
@@ -613,6 +614,14 @@ function StudioLiteWorkspaceWizard({
   );
 
   const activePresetForCatalog = wizardState.draft.presetId || "default";
+  const activeMusicCatalog = remoteCatalog?.plan === normalizedPlan &&
+    remoteCatalog.musicPreset === activePresetForCatalog ? remoteCatalog : null;
+  const canUseMusicSelection = useCallback((value: unknown) => {
+    const key = normalizeWizardMusicKey(value);
+    if (key === "none") return true;
+    if (key === "auto_mix") return activeMusicCatalog?.musicRecommendationAvailable !== false;
+    return Boolean(activeMusicCatalog?.musicOptions?.some(option => option.mode === "track" && option.id === key));
+  }, [activeMusicCatalog]);
 
   const [validationError, setValidationError] = useState<string>("");
   const [validationCode, setValidationCode] = useState<string>();
@@ -829,28 +838,16 @@ function StudioLiteWorkspaceWizard({
 
         const mappedMusicOptions: CatalogMusicOption[] | undefined =
           Array.isArray(catData.music?.options)
-            ? catData.music.options.map((opt: any) => ({
-                id: opt.id || opt.key,
-                key: opt.key || opt.id,
-                mode:
-                  opt.mode === "auto_mix" ||
-                  opt.mode === "track" ||
-                  opt.mode === "none"
-                    ? opt.mode
-                    : "track",
-                label: opt.label || opt.key || opt.id,
-                description: opt.description,
-                moods: Array.isArray(opt.moods) ? opt.moods : [],
-                defaultVolume: opt.defaultVolume,
-                hasAudio:
-                  typeof opt.hasAudio === "boolean"
-                    ? opt.hasAudio
-                    : Boolean(opt.previewUrl),
-                previewUrl: opt.previewUrl ?? null,
-                availableForPlan:
-                  typeof opt.availableForPlan === "boolean"
-                    ? opt.availableForPlan
-                    : true,
+            ? catData.music.options.filter((item: any) =>
+                item?.mode === "track" && item.hasAudio === true && item.availableForPlan === true &&
+                typeof item.id === "string" && typeof item.label === "string"
+              ).map((item: any) => ({
+                id: item.id,
+                mode: "track",
+                label: item.label,
+                moods: Array.isArray(item.moods) ? item.moods.filter((mood: unknown) => typeof mood === "string") : [],
+                previewUrl: typeof item.previewUrl === "string" &&
+                  /^\/audio\/music\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.mp3$/i.test(item.previewUrl) ? item.previewUrl : null
               }))
             : undefined;
 
@@ -863,6 +860,9 @@ function StudioLiteWorkspaceWizard({
           voiceLanguage: catData.language === "en" || catData.language === "es" ? catData.language : undefined,
           presets: mappedPresets,
           musicOptions: mappedMusicOptions,
+          musicPreset: activePresetForCatalog,
+          manualMusicLimit: catData.music?.manualLimit,
+          musicRecommendationAvailable: catData.music?.recommendationAvailable,
           mediaModes: Array.isArray(catData.visualFormats?.mediaModes)
             ? Object.fromEntries(catData.visualFormats.mediaModes.map(
                 ({ key, availableForPlan, operationallyAvailable }: {
@@ -983,6 +983,12 @@ function StudioLiteWorkspaceWizard({
       if (!isStudioLiteSubtitleAvailable(resolvedSubtitleStyle, normalizedPlan)) {
         updateDraft(prev => ({ ...prev, currentStep: 4 }));
         triggerValidationAlert(t.uiText.wizardStep3.chooseSubtitleOption);
+        return;
+      }
+
+      if (!canUseMusicSelection(draftToRun.musicKey)) {
+        updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.musicControls.chooseAvailable);
         return;
       }
 
@@ -1196,6 +1202,11 @@ function StudioLiteWorkspaceWizard({
             clearSession(true);
             onRequireAuth?.(draftToRun, true);
           }
+          if (data?.code === "STUDIO_LITE_MUSIC_INVALID" || data?.code === "STUDIO_LITE_MUSIC_UNAVAILABLE") {
+            updateDraft(prev => ({ ...prev, currentStep: 4 }));
+            triggerValidationAlert(t.uiText.musicControls.chooseAvailable);
+            return;
+          }
           if (data?.code === "INSUFFICIENT_GENERATION_CREDITS" && typeof data.remainingCredits === "number") {
             onInsufficientCredits?.(data.remainingCredits);
           }
@@ -1298,6 +1309,7 @@ function StudioLiteWorkspaceWizard({
     },
     [
       activeVoices,
+      canUseMusicSelection,
       contentLanguage,
       language,
       clearValidationAlert,
@@ -1407,6 +1419,11 @@ function StudioLiteWorkspaceWizard({
     }
 
     if (currentStep === 4 || currentStep === 5) {
+      if (!canUseMusicSelection(wizardState.draft.musicKey)) {
+        if (currentStep !== 4) updateDraft(prev => ({ ...prev, currentStep: 4 }));
+        triggerValidationAlert(t.uiText.musicControls.chooseAvailable);
+        return;
+      }
       if (!selectedVoice?.availableForPlan ||
           (selectedVoice.tier === "pro" && !planPolicy.allowProVoices)) {
         if (currentStep !== 4) updateDraft(prev => ({ ...prev, currentStep: 4 }));
@@ -1493,7 +1510,7 @@ function StudioLiteWorkspaceWizard({
       ? draftWithOpts.subtitlesEnabled
       : true;
   const subtitleStyle = draftWithOpts.subtitleStyle ?? "auto";
-  const selectedMusicKey = draftWithOpts.musicKey || "auto_mix";
+  const selectedMusicKey = normalizeWizardMusicKey(draftWithOpts.musicKey);
 
   return (
     <div className={styles.wizardShell}>
@@ -1579,10 +1596,11 @@ function StudioLiteWorkspaceWizard({
                 narrationMode={wizardState.draft.narrationMode}
                 customNarrationHook={wizardState.draft.customNarrationHook}
                 customOutroCta={wizardState.draft.customOutroCta}
-                presetId={wizardState.draft.presetId}
                 presetLabels={activePresetLabels}
                 selectedMusicKey={selectedMusicKey}
-                musicOptions={remoteCatalog?.musicOptions}
+                musicOptions={activeMusicCatalog?.musicOptions}
+                manualMusicLimit={activeMusicCatalog?.manualMusicLimit}
+                musicRecommendationAvailable={activeMusicCatalog?.musicRecommendationAvailable}
                 planTier={normalizedPlan}
                 voices={activeVoices}
                 onVoiceChange={(voice) =>
@@ -1634,7 +1652,7 @@ function StudioLiteWorkspaceWizard({
               <WizardStep5
                 draft={wizardState.draft}
                 selectedMusicKey={selectedMusicKey}
-                musicLabel={remoteCatalog?.musicOptions?.find(({ id }) => id === selectedMusicKey)?.label}
+                musicLabel={activeMusicCatalog?.musicOptions?.find(({ id }) => id === selectedMusicKey)?.label}
                 voiceLabel={selectedVoice?.voiceName}
                 resolution={draftWithOpts.resolution || planPolicy.defaultResolution}
                 categoryLabel={selectedCategory?.label[lang] || ""}

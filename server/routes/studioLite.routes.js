@@ -24,7 +24,8 @@ const {
   requireStudioLiteMediaMode
 } = require('../config/params/visualFormatParams');
 const { presentation: visualFormatPresentation } = require('../config/studioLiteVisualFormats.json');
-const { getStudioLiteMusicOptions } = require('../utils/musicCatalog');
+const { getStudioLiteMusicOptions, resolveStudioLiteMusicSelection,
+  requireStudioLiteMusicAvailability } = require('../utils/musicCatalog');
 const { resolveStudioLiteVoiceSelection } = require('../config/params/voiceAndScriptParams');
 const { resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
@@ -42,73 +43,6 @@ function normalizeCatalogLanguage(rawLang = 'es') {
   return String(rawLang || 'es').trim().toLowerCase().startsWith('en')
     ? 'en'
     : 'es';
-}
-
-function normalizeMusicSelection(rawMusic = null, fallbackPreset = 'default') {
-  if (rawMusic === false || rawMusic === 'no_music' || rawMusic === 'none') {
-    return {
-      enabled: false,
-      mode: 'none',
-      trackKey: null
-    };
-  }
-
-  if (typeof rawMusic === 'string') {
-    if (rawMusic === 'auto_mix') {
-      return {
-        enabled: true,
-        mode: 'auto_mix',
-        trackKey: null
-      };
-    }
-    return {
-      enabled: true,
-      mode: 'track',
-      trackKey: rawMusic
-    };
-  }
-
-  if (rawMusic && typeof rawMusic === 'object') {
-    const mode =
-      rawMusic.mode ||
-      (rawMusic.enabled === false
-        ? 'none'
-        : rawMusic.trackKey
-          ? 'track'
-          : 'auto_mix');
-
-    if (mode === 'none' || rawMusic.enabled === false) {
-      return {
-        enabled: false,
-        mode: 'none',
-        trackKey: null
-      };
-    }
-
-    if (mode === 'track' && rawMusic.trackKey) {
-      return {
-        enabled: true,
-        mode: 'track',
-        trackKey: rawMusic.trackKey
-      };
-    }
-
-    return {
-      enabled: true,
-      mode: 'auto_mix',
-      trackKey: null,
-      ...(rawMusic.mood ? { mood: rawMusic.mood } : {}),
-      ...(rawMusic.tone ? { tone: rawMusic.tone } : {})
-    };
-  }
-
-  const defaultPreset = resolvePresetKey(fallbackPreset);
-  return {
-    enabled: true,
-    mode: 'auto_mix',
-    trackKey: null,
-    preset: defaultPreset
-  };
 }
 
 function buildStudioLiteCatalog({
@@ -241,7 +175,7 @@ function buildStudioLiteCatalog({
     preset ||
     (Array.isArray(planPolicy.allowedPresets) && planPolicy.allowedPresets[0]) ||
     'default';
-  const music = getStudioLiteMusicOptions(defaultPreset);
+  const music = getStudioLiteMusicOptions(defaultPreset, normalizedPlan);
 
   return {
     product: 'studio_lite',
@@ -398,13 +332,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       body.settings?.narration?.closing?.text ??
       '';
 
-    const rawMusicSelection =
-      body.settings?.music ??
-      body.musicConfig ??
-      body.music ??
-      body.userInputs?.music ??
-      null;
-    const normalizedMusic = normalizeMusicSelection(rawMusicSelection, resolvedPreset);
+    const normalizedMusic = resolveStudioLiteMusicSelection(body, resolvedPreset, req.identity.plan);
 
     const userInputs = {
       ...(body.userInputs || {}),
@@ -529,6 +457,7 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
 
     // Modo rápido de inspección de parámetros sin disparar generación de medios ni render
     if (body.dryRun === true) {
+      requireStudioLiteMusicAvailability(normalizedMusic, resolvedPreset);
       const resolvedParams = resolveParametersSafe(masterPayload);
       return res.status(200).json({
         success: true,
