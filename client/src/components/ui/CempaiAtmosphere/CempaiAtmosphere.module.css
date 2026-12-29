@@ -19,50 +19,60 @@
 }
 
 .flow {
-  --ribbon-edge: color-mix(in srgb, var(--brand-primary) 52%, transparent);
-  --ribbon-shine: color-mix(in srgb, var(--brand-glow) 24%, transparent);
-  mask-image: linear-gradient(to right, transparent 22%, black 69%);
+  --ribbon-edge: color-mix(in srgb, var(--brand-primary) 42%, transparent);
+  --ribbon-highlight: color-mix(in srgb, var(--brand-amber) 57%, transparent);
+  mask-image: linear-gradient(to right, transparent 28%, black 77%);
 }
 
 .ribbon {
   position: absolute;
-  inset-block-start: -27%;
-  inset-inline-end: -23%;
+  inset-block-start: -29%;
+  inset-inline-end: -24%;
   inline-size: clamp(42rem, 87vw, 100rem);
   block-size: clamp(14rem, 48%, 28rem);
   border-radius: 50%;
   border-block-end: 1px solid var(--ribbon-edge);
-  background: radial-gradient(ellipse at 52% 109%, var(--ribbon-shine), transparent 53%);
-  box-shadow:
-    inset 0 -1.1rem 1.75rem -1.55rem var(--ribbon-edge),
-    0 0.65rem 1.8rem -1.65rem var(--ribbon-edge);
-  transform: rotate(17deg);
+  transform: rotate(16deg);
+}
+
+.ribbon::before,
+.ribbon::after {
+  content: '';
+  position: absolute;
+  inset: 4% 2% -3%;
+  border-radius: inherit;
+  border-block-end: 1px solid color-mix(in srgb, var(--ribbon-edge) 57%, transparent);
+}
+
+.ribbon::after {
+  inset: 6% 5% -6%;
+  border-block-end-color: color-mix(in srgb, var(--ribbon-edge) 32%, transparent);
 }
 
 .ribbon:nth-child(2) {
-  inset-block-start: 5%;
-  inset-inline-end: -25%;
+  --ribbon-edge: var(--ribbon-highlight);
+  inset-block-start: 2%;
+  inset-inline-end: -24%;
   block-size: clamp(12rem, 38%, 23rem);
-  transform: rotate(-29deg);
-  border-block-end-color: color-mix(in srgb, var(--brand-amber) 63%, transparent);
+  box-shadow: inset 0 -0.45rem 0.8rem -0.74rem var(--ribbon-highlight);
+  transform: rotate(-28deg);
 }
 
 .ribbon:nth-child(3) {
-  inset-block-start: 38%;
-  inset-inline-end: -34%;
-  transform: rotate(-19deg);
-  border-block-end-color: color-mix(in srgb, var(--brand-primary) 32%, transparent);
+  inset-block-start: 30%;
+  inset-inline-end: -32%;
+  transform: rotate(-17deg);
 }
 
 .glow {
   background:
-    radial-gradient(ellipse at 100% 34%, color-mix(in srgb, var(--brand-ember) 27%, transparent), transparent 57%),
-    radial-gradient(ellipse at 96% 10%, color-mix(in srgb, var(--brand-glow) 20%, transparent), transparent 46%);
+    radial-gradient(ellipse at 100% 38%, color-mix(in srgb, var(--brand-glow) 11%, transparent), transparent 48%),
+    radial-gradient(ellipse at 94% 12%, color-mix(in srgb, var(--brand-amber) 8%, transparent), transparent 40%);
 }
 
 :global([data-theme='light']) .flow {
-  --ribbon-edge: color-mix(in srgb, var(--brand-ember) 30%, transparent);
-  --ribbon-shine: color-mix(in srgb, var(--brand-glow) 19%, transparent);
+  --ribbon-edge: color-mix(in srgb, var(--brand-ember) 29%, transparent);
+  --ribbon-highlight: color-mix(in srgb, var(--brand-primary) 44%, transparent);
 }
 
 :global([data-theme='light']) .glow {
@@ -73,7 +83,7 @@
 
 @media (max-width: 639px) {
   .flow {
-    mask-image: linear-gradient(to right, transparent 9%, black 100%);
+    mask-image: linear-gradient(to right, transparent 15%, black 100%);
   }
 
   .ribbon {
