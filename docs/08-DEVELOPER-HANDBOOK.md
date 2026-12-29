@@ -122,16 +122,19 @@ findings in the existing task report.
   contract. Public lookup remains English and Spanish. The Italian, German,
   French and Portuguese drafts are accessible through
   [the internal dictionary entry point](../client/src/i18n/internal.ts)
-  for offline verification. Untranslated draft keys inherit their English
-  text. Keep this entry point out of the public application import graph.
-  Verify recursive key and placeholder parity across all six dictionaries.
+  for offline verification. Each internal dictionary explicitly covers all
+  789 keys in the current contract. Keep their values as JSON-compatible
+  literals. Verify recursive key and placeholder parity, explicit coverage,
+  and documented invariants where a value legitimately matches English.
+  Keep the internal entry point out of the public application import graph.
 - Keep production language independently typed as English or Spanish.
   Preserve production language and voice in saved drafts and generation
   requests when the interface changes. New Studio Lite drafts retain the
   existing EN/ES initialization from the interface.
-- Before enabling another locale, review untranslated draft copy, inline
-  EN/ES copy in the landing navigation and footer, bilingual API catalog
-  labels, legal content, date/number formatting, and browser accessibility.
+- Before enabling another locale, complete native linguistic, legal,
+  accessibility and browser review. Review remaining inline EN/ES copy in
+  the landing navigation and footer, bilingual API catalog labels, and
+  locale-specific date and number formatting.
   The legacy Studio Lite provider still requests its bilingual catalog
   using the public interface locale. The workspace Wizard requests the
   production-language catalog independently.

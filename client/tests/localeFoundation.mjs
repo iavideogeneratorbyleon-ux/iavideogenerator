@@ -4,6 +4,10 @@ import React from 'react';
 import { LanguageProvider } from '../src/context/LanguageContext.tsx';
 import { getTranslations } from '../src/i18n/index.ts';
 import { INTERNAL_DICTIONARIES } from '../src/i18n/internal.ts';
+import itSource from '../src/i18n/it.ts?raw';
+import deSource from '../src/i18n/de.ts?raw';
+import frSource from '../src/i18n/fr.ts?raw';
+import ptSource from '../src/i18n/pt.ts?raw';
 import {
   INTERFACE_LOCALES,
   PUBLIC_INTERFACE_LOCALES,
@@ -30,15 +34,70 @@ test('all six dictionaries match the English keys and placeholder occurrences', 
   for (const [locale, dictionary] of Object.entries(INTERNAL_DICTIONARIES)) {
     const entries = flatten(dictionary);
     assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);
-    let different = 0;
     for (const [path, value] of Object.entries(entries)) {
       assert.deepEqual(placeholders(value), placeholders(english[path]), locale + ' ' + path);
       assert.ok(value.trim().length || !english[path].trim().length, locale + ' ' + path);
-      if (value !== english[path]) different++;
     }
-    if (locale !== 'en') assert.ok(different > 0, locale + ' should have localized copy');
-    console.log(locale + ' keys=' + Object.keys(entries).length + ' values differing from en=' + different);
   }
+});
+
+// Identical terms require an explicit path-level exception, even when their values
+// are shared marketing labels, brand names, technical notation or native cognates.
+const sharedInvariants = [
+  'common.appName', 'common.proBadge', 'landing.faq.eyebrow', 'nav.studioLite',
+  'plans.pro', 'studioLite.title', 'uiText.authModal.youExampleCom', 'uiText.musicMoods.noir',
+  'uiText.upgrateModal.pro', 'uiText.visualFormats.anime', 'uiText.visualFormats.manga',
+  'uiText.wizardContainer.cempaStudioLite', 'uiText.wizardPlanConfig.pro',
+  'uiText.wizardStep1.reelsTiktokShorts', 'uiText.wizardStep1.s', 'uiText.wizardStep4.auto',
+];
+const localeInvariants = {
+  it: [
+    'nav.home', 'uiText.authModal.cempaAiAccount', 'uiText.authModal.password',
+    'uiText.generationModes.idea', 'uiText.musicMoods.thriller', 'uiText.musicMoods.versatile',
+    'uiText.upgrateModal.perVideo', 'uiText.upgrateModal.studio', 'uiText.wizardStep4.standard',
+  ],
+  de: [
+    'uiText.musicMoods.emotional', 'uiText.musicMoods.humor', 'uiText.musicMoods.thriller',
+    'uiText.musicMoods.warm', 'uiText.upgrateModal.studio', 'uiText.visualFormats.comic',
+    'uiText.voiceProfiles.flexible_warm', 'uiText.wizardStep3.hybrid', 'uiText.wizardStep4.standard',
+  ],
+  fr: [
+    'uiText.musicMoods.biographies', 'uiText.musicMoods.direct', 'uiText.musicMoods.intense',
+    'uiText.musicMoods.minimal', 'uiText.musicMoods.nature', 'uiText.musicMoods.science',
+    'uiText.musicMoods.suspense', 'uiText.musicMoods.thriller', 'uiText.upgrateModal.flexible',
+    'uiText.upgrateModal.studio', 'uiText.videoCard.mode', 'uiText.voiceProfiles.flexible_narrative',
+    'uiText.wizardStep1.vertical', 'uiText.wizardStep4.standard', 'wizardContract.reviewText31',
+  ],
+  pt: [
+    'uiText.musicMoods.humor', 'uiText.musicMoods.suspense', 'uiText.upgrateModal.popular',
+    'uiText.wizardStep1.vertical', 'wizardContract.reviewText31',
+  ],
+};
+
+function readExplicitDictionary(source, locale) {
+  const file = source.match(/^import type \{ TranslationDictionary \} from '\.\/en';\s+(?:\/\/[^\n]*\n)*export const (\w+): TranslationDictionary = (\{[\s\S]*\});\s*$/);
+  assert.equal(file?.[1], locale, locale + ' must export one literal dictionary with only a type import');
+  return JSON.parse(file[2]);
+}
+
+test('internal dictionaries explicitly localize each key or match a reviewed invariant', () => {
+  const english = flatten(INTERNAL_DICTIONARIES.en);
+  for (const [locale, source] of Object.entries({ it: itSource, de: deSource, fr: frSource, pt: ptSource })) {
+    const explicit = readExplicitDictionary(source, locale);
+    assert.deepEqual(explicit, INTERNAL_DICTIONARIES[locale]);
+    const entries = flatten(explicit);
+    assert.deepEqual(Object.keys(entries).sort(), Object.keys(english).sort(), locale);
+    const invariants = Object.keys(entries).filter(path => entries[path].trim() === english[path].trim());
+    assert.deepEqual(invariants.sort(), [...sharedInvariants, ...localeInvariants[locale]].sort(), locale);
+    console.log(locale + ' explicit=' + Object.keys(entries).length + ' localized=' +
+      (Object.keys(entries).length - invariants.length) + ' invariant=' + invariants.length + ' inherited=0');
+  }
+});
+
+test('explicit coverage rejects an inherited dictionary and computed text', () => {
+  const start = "import type { TranslationDictionary } from './en';\nexport const it: TranslationDictionary = ";
+  assert.throws(() => readExplicitDictionary(start + '{ ...en };', 'it'));
+  assert.throws(() => readExplicitDictionary(start + '{ "common": "prefix" + text };', 'it'));
 });
 
 test('public locale lookup and toggle are restricted to EN and ES', () => {
