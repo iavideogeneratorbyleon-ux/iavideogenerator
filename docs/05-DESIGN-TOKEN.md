@@ -85,14 +85,10 @@ ambos temas antes de extender un recurso a más superficies.
 
 ## Referencia conceptual
 
-Mockup aprobado por el Owner:
-`CEMPAI-VISUAL-REFERENCE-DARK-LIGHT-2026-12-29.png`.
+[Mockup aprobado por el Owner (PNG)](assets/CEMPAI-VISUAL-REFERENCE-DARK-LIGHT-2026-12-29.png).
 
-SHA-256 esperado:
+SHA-256:
 `a92ee6134fb05f4a0cc606bd80dfa68b80996a601a8885c8bdb325be97db89ad`.
-
-Entrega del archivo original pendiente. Al recibir el PNG exacto, verificar
-el digest, conservarlo en `docs/assets/` y añadir un enlace relativo.
 
 El mockup establece la dirección visual. La sustitución del logotipo
 vigente, los textos finales de marketing y los recursos de producción
