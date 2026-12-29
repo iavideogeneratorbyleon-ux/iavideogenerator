@@ -5,7 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useAuth } from "../../context/AuthContext";
 import { useTranslation } from "../../hooks/useTranslations";
 import { TermsModal, type LegalDocType } from "../terms-modal/TermsModal";
-import WizardContainer, { type WizardStepNumber } from "./WizardContainer";
+import WizardContainer from "./WizardContainer";
+import { getStudioLiteWizardPresentation, type WizardStepNumber } from "./studioLiteWizardPresentation";
 import WizardProcessingStep from "./WizardProcessingStep";
 import WizardStep1, { type WizardStep1ErrorField } from "./WizardStep1";
 import WizardStep2 from "./WizardStep2";
@@ -574,6 +575,8 @@ function StudioLiteWorkspaceWizard({
   onBackToDashboard,
 }: StudioLiteWorkspaceWizardProps) {
   const { language, t } = useTranslation();
+  const wizardCopy = t.uiText.wizardContainer;
+  const wizardPresentation = useMemo(() => getStudioLiteWizardPresentation(wizardCopy), [wizardCopy]);
   const { isAuthenticated, isSessionChecking, planTier, user, clearSession } = useAuth();
   const lang = language;
   const normalizedPlan = normalizePlanTier(planTier);
@@ -1573,6 +1576,7 @@ function StudioLiteWorkspaceWizard({
   return (
     <div className={styles.wizardShell}>
       <WizardContainer
+        presentation={wizardPresentation}
         currentStep={currentStep}
         planLabel={planPolicy.label[lang]}
         isProcessing={isProcessing}

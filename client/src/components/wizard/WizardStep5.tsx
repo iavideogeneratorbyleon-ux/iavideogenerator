@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import { InfoPopover } from '../ui/InfoPopover/InfoPopover';
 import { type LegalDocType } from '../terms-modal/TermsModal';
-import { type WizardStepNumber } from './WizardContainer';
+import { type WizardStepNumber } from './studioLiteWizardPresentation';
 import { type ResolutionOption, type PlanTier } from './wizardPlanConfig';
 import { type StudioLiteDraft } from './wizardStorage';
 import { MEDIA_MODE_OPTIONS } from './WizardStep3';

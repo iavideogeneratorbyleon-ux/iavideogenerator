@@ -2,7 +2,7 @@
 import { isProductionLanguage, type ProductionLanguage } from '../../types/common';
 import narrationModes from '../../../../server/config/studioLiteNarrationModes.json';
 import studioLiteVisualFormats from '../../../../server/config/studioLiteVisualFormats.json';
-import { type WizardStepNumber } from './WizardContainer';
+import { type WizardStepNumber } from './studioLiteWizardPresentation';
 import {
   type AllowedDurationSec,
   type PlanTier,

@@ -17,8 +17,11 @@ It does not establish a live Free Trial generation or provider cost.
 | 4 — Audio & Finishing | P08 Voice, P09 Music, P07 Subtitles |
 | 5 — Review & Generate | Review configuration, edit selections, accept required consent and generate |
 
-StudioLiteWorkspaceWizard.tsx and WizardContainer.tsx own the flow.
-wizardStorage.ts stores the draft and applies compatibility normalization.
+StudioLiteWorkspaceWizard.tsx owns Studio Lite navigation, validation,
+consent, and submission. WizardContainer.tsx renders the shared presentation
+shell. studioLiteWizardPresentation.ts supplies the translated step labels,
+branding, and action captions. wizardStorage.ts stores the draft and applies
+compatibility normalization.
 The current app can resume a pending generation after authentication
 following the initial consent and request. The authenticated Workspace
 submits to the pipeline route. Server configuration at this revision grants
