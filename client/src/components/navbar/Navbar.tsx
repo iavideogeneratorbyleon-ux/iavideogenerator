@@ -1,5 +1,5 @@
 import { nextPublicInterfaceLocale } from "../../i18n/locales";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useTranslation } from '../../hooks/useTranslations';
@@ -300,8 +300,13 @@ export default function Navbar({
   const [isMobileProductsExpanded, setIsMobileProductsExpanded] =
     useState<boolean>(false);
 
-  const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const mobileWrapperRef = useRef<HTMLDivElement | null>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const mobileWrapperRef = useRef<HTMLDivElement>(null);
+  const productsToggleRef = useRef<HTMLButtonElement>(null);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const productsId = useId();
+  const mobileMenuId = useId();
+  const mobileProductsId = useId();
 
   const lang = language;
   const nextLanguageLabel = nextPublicInterfaceLocale(language).toUpperCase();
@@ -322,10 +327,17 @@ export default function Navbar({
     };
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsProductsOpen(false);
-        setIsMobileMenuOpen(false);
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+
+      const focused = document.activeElement;
+      if (isProductsOpen && dropdownRef.current?.contains(focused)) {
+        productsToggleRef.current?.focus();
       }
+      if (isMobileMenuOpen && mobileWrapperRef.current?.contains(focused)) {
+        mobileToggleRef.current?.focus();
+      }
+      setIsProductsOpen(false);
+      setIsMobileMenuOpen(false);
     };
 
     document.addEventListener('mousedown', handleOutsideClick);
@@ -334,7 +346,7 @@ export default function Navbar({
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, []);
+  }, [isProductsOpen, isMobileMenuOpen]);
 
   const userWithAvatar = user as
     | { name?: string; email?: string; avatarUrl?: string; picture?: string }
@@ -396,11 +408,19 @@ export default function Navbar({
         className={styles.desktopCenterNav}
         aria-label={lang === 'es' ? 'Navegación principal' : 'Main navigation'}
       >
-        <div ref={dropdownRef} className={styles.dropdownWrap}>
+        <div
+          ref={dropdownRef}
+          onBlur={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+              setIsProductsOpen(false);
+            }
+          }}
+        >
           <button
             type="button"
+            ref={productsToggleRef}
             aria-expanded={isProductsOpen}
-            aria-haspopup="menu"
+            aria-controls={isProductsOpen ? productsId : undefined}
             onClick={() => setIsProductsOpen((prev) => !prev)}
             className={`${styles.centerLink} ${
               isProductsOpen ? styles.centerLinkActive : ''
@@ -418,14 +438,13 @@ export default function Navbar({
           </button>
 
           {isProductsOpen && (
-            <div className={styles.dropdownMenu} role="menu">
+            <div className={styles.dropdownMenu} id={productsId}>
               <div className={styles.dropdownColumn}>
                 <span className={styles.dropdownHeading}>{copy.mainGroup}</span>
                 {MAIN_STUDIO_PRODUCTS.map((item) => (
                   <button
                     key={item.id}
                     type="button"
-                    role="menuitem"
                     onClick={() => handleProductClick(item)}
                     className={styles.dropdownItem}
                   >
@@ -445,7 +464,6 @@ export default function Navbar({
                   <button
                     key={item.id}
                     type="button"
-                    role="menuitem"
                     onClick={() => handleProductClick(item)}
                     className={styles.dropdownItem}
                   >
@@ -555,6 +573,7 @@ export default function Navbar({
         <button
           type="button"
           onClick={toggleTheme}
+          title={copy.themeLabel}
           className={styles.utilityBtn}
         >
           {isDark ? `☀️ ${copy.light}` : `🌙 ${copy.dark}`}
@@ -563,18 +582,28 @@ export default function Navbar({
         <button
           type="button"
           onClick={toggleLanguage}
+          aria-label={`${copy.languageLabel}: ${nextLanguageLabel}`}
           className={styles.langToggleBtn}
         >
           {nextLanguageLabel}
         </button>
       </div>
 
-      <div ref={mobileWrapperRef} className={styles.mobileRightBar}>
+      <div
+        ref={mobileWrapperRef}
+        className={styles.mobileRightBar}
+        onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+            setIsMobileMenuOpen(false);
+          }
+        }}
+      >
         {isAuthenticated && (
           <button
             type="button"
             onClick={onOpenPlansModal}
             className={styles.creditsPill}
+            aria-label={`${copy.balance}: ${credits} ${copy.credits}`}
           >
             <span>⚡ {credits}</span>
           </button>
@@ -582,18 +611,24 @@ export default function Navbar({
 
         <button
           type="button"
+          ref={mobileToggleRef}
           aria-expanded={isMobileMenuOpen}
+          aria-controls={isMobileMenuOpen ? mobileMenuId : undefined}
           aria-label={copy.menuLabel}
           onClick={() => setIsMobileMenuOpen((prev) => !prev)}
           className={`${styles.hamburgerBtn} ${
             isMobileMenuOpen ? styles.hamburgerBtnActive : ''
           }`}
         >
-          {isMobileMenuOpen ? '✕' : '☰'}
+          <span aria-hidden="true">{isMobileMenuOpen ? '✕' : '☰'}</span>
         </button>
 
         {isMobileMenuOpen && (
-          <div className={styles.mobileSheetMenu} role="menu">
+          <nav
+            className={styles.mobileSheetMenu}
+            id={mobileMenuId}
+            aria-label={lang === 'es' ? 'Navegación principal' : 'Main navigation'}
+          >
             {isAuthenticated && (
               <div className={styles.mobileProfileHeader}>
                 <span className={styles.avatarBadge}>
@@ -620,21 +655,16 @@ export default function Navbar({
               </div>
             )}
 
-            <div className={styles.mobileMenuGroup}>
-              {isAuthenticated && (
-                <button
-                  type="button"
-                  onClick={handleDashboardClick}
-                  className={`${styles.mobilePrimaryItem} ${
-                    workspaceMenu?.activeSection === 'dashboard'
-                      ? styles.mobilePrimaryItemActive
-                      : ''
-                  }`}
-                >
-                  <span>{copy.dashboard}</span>
-                </button>
-              )}
-            </div>
+            {isAuthenticated && (
+              <button
+                type="button"
+                onClick={handleDashboardClick}
+                aria-current={workspaceMenu?.activeSection === 'dashboard' ? 'page' : undefined}
+                className={styles.mobilePrimaryItem}
+              >
+                {copy.dashboard}
+              </button>
+            )}
 
             <div className={styles.mobileBalanceBox}>
               <div className={styles.mobileBalanceTop}>
@@ -671,16 +701,18 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={() => setIsMobileProductsExpanded((prev) => !prev)}
+                aria-expanded={isMobileProductsExpanded}
+                aria-controls={isMobileProductsExpanded ? mobileProductsId : undefined}
                 className={styles.mobileListRow}
               >
                 <span>{copy.products}</span>
-                <span className={styles.mobileRowChevron}>
+                <span className={styles.mobileRowChevron} aria-hidden="true">
                   {isMobileProductsExpanded ? '▾' : '›'}
                 </span>
               </button>
 
               {isMobileProductsExpanded && (
-                <div className={styles.mobileNestedGroup}>
+                <div className={styles.mobileNestedGroup} id={mobileProductsId}>
                   <span className={styles.mobileNestedHeading}>
                     {copy.mainGroup}
                   </span>
@@ -746,6 +778,7 @@ export default function Navbar({
                 <button
                   type="button"
                   onClick={toggleLanguage}
+                  aria-label={`${copy.languageLabel}: ${nextLanguageLabel}`}
                   className={styles.langToggleBtn}
                 >
                   {nextLanguageLabel}
@@ -795,7 +828,7 @@ export default function Navbar({
                 </div>
               )}
             </div>
-          </div>
+          </nav>
         )}
       </div>
     </header>

@@ -1,5 +1,6 @@
 import { useAuth } from '../../context/AuthContext';
-import type { AppRouteId } from '../../navigation/appRoutes';
+import { APP_ROUTES, type AppRouteId } from '../../navigation/appRoutes';
+import { CempaiGlow } from '../ui/CempaiAtmosphere/CempaiAtmosphere';
 import styles from './AppSidebar.module.css';
 
 interface AppSidebarProps {
@@ -44,27 +45,15 @@ export default function AppSidebar({
     .charAt(0)
     .toUpperCase();
 
-  const productGroups: Array<{
-    title: string;
-    items: Array<{ id: AppRouteId; label: string }>;
-  }> = [
+  const locale = isEn ? 'en' : 'es';
+  const productGroups: Array<{ title: string; routes: AppRouteId[] }> = [
     {
       title: isEn ? 'Main Studio' : 'Estudio Principal',
-      items: [
-        { id: 'studio-lite', label: 'Studio Lite' },
-        { id: 'products', label: 'Director Studio' },
-        { id: 'features', label: 'Studio Blueprints' },
-        { id: 'plans', label: 'Studio Memories' },
-      ],
+      routes: ['studio-lite', 'products', 'features', 'plans'],
     },
     {
       title: isEn ? 'Extra Tools' : 'Herramientas Extra',
-      items: [
-        { id: 'text-to-speech', label: 'Text to Speech' },
-        { id: 'extra-tools', label: 'Text to Image' },
-        { id: 'pricing', label: 'Image to Video' },
-        { id: 'testimonials', label: 'AI Voiceover' },
-      ],
+      routes: ['text-to-speech', 'extra-tools', 'pricing', 'testimonials'],
     },
   ];
 
@@ -73,8 +62,9 @@ export default function AppSidebar({
       className={styles.sidebar}
       aria-label={isEn ? 'Application navigation' : 'Navegación de la aplicación'}
     >
-      <div>
+      <div className={styles.accountSection}>
         <div className={styles.profileCard}>
+          <CempaiGlow intensity="low" />
           <span className={styles.avatarBadge}>
             {avatarSrc ? (
               <img
@@ -99,42 +89,33 @@ export default function AppSidebar({
           </div>
         </div>
 
-        <div style={{ marginTop: '14px' }}>
-          <button
-            type="button"
-            className={`${styles.primaryDashboardBtn} ${
-              currentRoute === 'dashboard'
-                ? styles.primaryDashboardBtnActive
-                : ''
-            }`}
-            onClick={() => onNavigate('dashboard')}
-          >
-            <span>{isEn ? 'Dashboard' : 'Dashboard'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          className={styles.primaryDashboardBtn}
+          aria-current={currentRoute === 'dashboard' ? 'page' : undefined}
+          onClick={() => onNavigate('dashboard')}
+        >
+          Dashboard
+        </button>
       </div>
 
       <div className={styles.groups}>
         {productGroups.map((group) => (
           <div key={group.title} className={styles.group}>
             <span className={styles.groupTitle}>{group.title}</span>
-            <nav className={styles.navList}>
-              {group.items.map((item) => {
-                const isActive = currentRoute === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`${styles.navButton} ${
-                      isActive ? styles.navButtonActive : ''
-                    }`}
-                    onClick={() => onNavigate(item.id)}
-                  >
-                    <span className={styles.dot} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+            <nav className={styles.navList} aria-label={group.title}>
+              {group.routes.map((route) => (
+                <button
+                  key={route}
+                  type="button"
+                  className={styles.navButton}
+                  aria-current={currentRoute === route ? 'page' : undefined}
+                  onClick={() => onNavigate(route)}
+                >
+                  <span className={styles.dot} aria-hidden="true" />
+                  <span>{APP_ROUTES[route].label[locale]}</span>
+                </button>
+              ))}
             </nav>
           </div>
         ))}
@@ -143,7 +124,7 @@ export default function AppSidebar({
       <div className={styles.footer}>
         <div className={styles.balanceBox}>
           <div className={styles.balanceTop}>
-            <span>⚡ {isEn ? 'Balance' : 'Balance'}</span>
+            <span>⚡ Balance</span>
             <span className={styles.balancePlan}>{planLabel}</span>
           </div>
           <div className={styles.balanceCreditsRow}>
