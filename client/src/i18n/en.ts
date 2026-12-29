@@ -158,6 +158,9 @@ export interface TranslationDictionary {
       "voiceProfile": string;
       selectionHelp: string;
       chooseAvailable: string;
+      catalogLoading: string;
+      catalogFailed: string;
+      catalogStale: string;
       catalogUnavailable: string;
       limitedTracks: string;
       previewUnavailable: string;
@@ -916,6 +919,9 @@ export const en: TranslationDictionary = {
       "autoMixDescription": "Choose a track using the narration, mood and Narrative Preset.",
       "selectionHelp": "Choose AI Recommended, select a track, or turn off background music.",
       "chooseAvailable": "The selected music is unavailable. Choose an available track, AI Recommended, or No Music.",
+      "catalogLoading": "Checking music availability for this plan and Narrative Preset…",
+      "catalogFailed": "Could not load the music catalog. You can still choose No Music.",
+      "catalogStale": "Music availability needs to be checked again for this plan and Narrative Preset.",
       "catalogUnavailable": "No compatible tracks are currently available for this preset.",
       "limitedTracks": "Available tracks: {0} of {1}.",
       "previewUnavailable": "Preview unavailable for “{0}”.",

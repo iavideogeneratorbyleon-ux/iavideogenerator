@@ -22,15 +22,16 @@ export interface CatalogVoiceOption extends VoiceOptionItem {
   availableForPlan?: boolean;
 }
 
-export type MusicOptionMode = "auto_mix" | "track" | "none";
-
 export interface CatalogMusicOption {
   id: string;
-  mode: MusicOptionMode;
   label: string;
   moods: string[];
   previewUrl: string | null;
 }
+
+export type MusicCatalogState =
+  | { status: "catalogLoading" | "catalogFailed" | "catalogStale" }
+  | { status: "confirmed"; tracks: CatalogMusicOption[]; manualLimit: number; recommendationAvailable: boolean };
 
 interface WizardStep4Props {
   section: "audio" | "narration";
@@ -43,9 +44,7 @@ interface WizardStep4Props {
   customOutroCta: string;
   presetLabels: { en: string; es: string };
   selectedMusicKey?: string;
-  musicOptions?: CatalogMusicOption[];
-  manualMusicLimit?: number;
-  musicRecommendationAvailable?: boolean;
+  musicCatalog: MusicCatalogState;
   planTier: PlanTier;
   voices: CatalogVoiceOption[];
   errorField?: WizardStep4ErrorField;
@@ -130,9 +129,7 @@ function WizardStep4({
   customOutroCta,
   presetLabels,
   selectedMusicKey = "auto_mix",
-  musicOptions,
-  manualMusicLimit,
-  musicRecommendationAvailable,
+  musicCatalog,
   planTier,
   voices,
   errorField = null,
@@ -191,8 +188,14 @@ function WizardStep4({
     };
   }, []);
 
-  const presetTracks = musicOptions?.filter(option => option.mode === "track") ?? [];
+  const presetTracks = musicCatalog.status === "confirmed" ? musicCatalog.tracks : [];
+  const canRecommendMusic = musicCatalog.status === "confirmed" && musicCatalog.recommendationAvailable;
   const musicText = t.uiText.musicControls;
+  const musicStatus = musicCatalog.status !== "confirmed" ? musicText[musicCatalog.status]
+    : !musicCatalog.recommendationAvailable && !presetTracks.length ? musicText.catalogUnavailable
+    : selectedMusicKey !== "none" && (selectedMusicKey === "auto_mix"
+      ? !canRecommendMusic : !presetTracks.some(track => track.id === selectedMusicKey))
+      ? musicText.chooseAvailable : null;
   const canUseCustom = policy.allowedNarrationModes.includes("custom") && policy.allowCustomNarrationHooks;
 
   const playAudioFromSrc = async (
@@ -456,7 +459,7 @@ function WizardStep4({
           <button
             type="button"
             onClick={() => onMusicChange?.("auto_mix")}
-            disabled={musicRecommendationAvailable === false}
+            disabled={!canRecommendMusic}
             aria-pressed={selectedMusicKey === "auto_mix"}
             className={`${styles.musicCard} ${
               selectedMusicKey === "auto_mix"
@@ -471,7 +474,7 @@ function WizardStep4({
               <span className={styles.cardBadge}>{t.uiText.wizardStep4.auto}</span>
             </div>
             <p className={styles.cardDesc}>
-              {musicRecommendationAvailable === false ? musicText.catalogUnavailable : musicText.autoMixDescription}
+              {musicText.autoMixDescription}
             </p>
           </button>
 
@@ -549,9 +552,10 @@ function WizardStep4({
           </button>
         </div>
 
-        {manualMusicLimit !== undefined && presetTracks.length < manualMusicLimit && (
+        {musicStatus && <p className={styles.styleNote} role="status">{musicStatus}</p>}
+        {musicCatalog.status === "confirmed" && presetTracks.length < musicCatalog.manualLimit && (
           <p className={styles.styleNote}>{musicText.limitedTracks
-            .replace("{0}", String(presetTracks.length)).replace("{1}", String(manualMusicLimit))}</p>
+            .replace("{0}", String(presetTracks.length)).replace("{1}", String(musicCatalog.manualLimit))}</p>
         )}
         {audioNotice && (
           <p className={styles.styleNote} role="status">
