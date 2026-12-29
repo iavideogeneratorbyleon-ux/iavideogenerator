@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useTranslation } from '../../hooks/useTranslations';
+import { CempaiSurfaceAtmosphere } from '../ui/CempaiAtmosphere/CempaiAtmosphere';
 import styles from './Navbar.module.css';
 
 export type ProductGroup = 'main' | 'extra';
@@ -439,6 +440,7 @@ export default function Navbar({
 
           {isProductsOpen && (
             <div className={styles.dropdownMenu} id={productsId}>
+              <CempaiSurfaceAtmosphere />
               <div className={styles.dropdownColumn}>
                 <span className={styles.dropdownHeading}>{copy.mainGroup}</span>
                 {MAIN_STUDIO_PRODUCTS.map((item) => (
@@ -629,6 +631,7 @@ export default function Navbar({
             id={mobileMenuId}
             aria-label={lang === 'es' ? 'Navegación principal' : 'Main navigation'}
           >
+            <CempaiSurfaceAtmosphere />
             {isAuthenticated && (
               <div className={styles.mobileProfileHeader}>
                 <span className={styles.avatarBadge}>

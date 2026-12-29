@@ -167,6 +167,7 @@
 .dropdownMenu,
 .mobileSheetMenu {
   position: absolute;
+  isolation: isolate;
   inset-block-start: calc(100% + 0.5rem);
   overflow: auto;
   overscroll-behavior: contain;

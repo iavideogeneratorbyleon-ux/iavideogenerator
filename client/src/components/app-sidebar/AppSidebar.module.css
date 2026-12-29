@@ -3,6 +3,7 @@
   --side-edge: color-mix(in srgb, var(--side-accent) 48%, var(--border-subtle));
   --side-tint: color-mix(in srgb, var(--side-accent) 9%, var(--bg-card));
   position: sticky;
+  isolation: isolate;
   inset-block-start: 64px;
   align-self: flex-start;
   flex: 0 0 clamp(14rem, 19vw, 16.5rem);

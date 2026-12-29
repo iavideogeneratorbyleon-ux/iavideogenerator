@@ -1,6 +1,6 @@
 import { useAuth } from '../../context/AuthContext';
 import { APP_ROUTES, type AppRouteId } from '../../navigation/appRoutes';
-import { CempaiGlow } from '../ui/CempaiAtmosphere/CempaiAtmosphere';
+import { CempaiGlow, CempaiSurfaceAtmosphere } from '../ui/CempaiAtmosphere/CempaiAtmosphere';
 import styles from './AppSidebar.module.css';
 
 interface AppSidebarProps {
@@ -62,6 +62,7 @@ export default function AppSidebar({
       className={styles.sidebar}
       aria-label={isEn ? 'Application navigation' : 'Navegación de la aplicación'}
     >
+      <CempaiSurfaceAtmosphere />
       <div className={styles.accountSection}>
         <div className={styles.profileCard}>
           <CempaiGlow intensity="low" />

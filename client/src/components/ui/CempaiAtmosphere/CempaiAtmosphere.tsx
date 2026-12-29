@@ -17,3 +17,13 @@ export function CempaiFlow({ intensity = 'medium' }: AtmosphereProps) {
 export function CempaiGlow({ intensity = 'medium' }: AtmosphereProps) {
   return <div className={styles.glow} aria-hidden="true" data-intensity={intensity} />;
 }
+
+/** Decorative Flow and Glow for an isolated surface behind its controls. */
+export function CempaiSurfaceAtmosphere() {
+  return (
+    <div className={styles.surface} aria-hidden="true">
+      <CempaiGlow intensity="low" />
+      <CempaiFlow intensity="low" />
+    </div>
+  );
+}
