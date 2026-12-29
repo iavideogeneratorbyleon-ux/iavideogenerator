@@ -99,7 +99,7 @@ export default function AppSidebar({
           </div>
         </div>
 
-        <div style={{ marginTop: '14px' }}>
+        <div className={styles.dashboardRow}>
           <button
             type="button"
             className={`${styles.primaryDashboardBtn} ${
@@ -107,9 +107,10 @@ export default function AppSidebar({
                 ? styles.primaryDashboardBtnActive
                 : ''
             }`}
+            aria-current={currentRoute === 'dashboard' ? 'page' : undefined}
             onClick={() => onNavigate('dashboard')}
           >
-            <span>{isEn ? 'Dashboard' : 'Dashboard'}</span>
+            <span>Dashboard</span>
           </button>
         </div>
       </div>
@@ -118,7 +119,7 @@ export default function AppSidebar({
         {productGroups.map((group) => (
           <div key={group.title} className={styles.group}>
             <span className={styles.groupTitle}>{group.title}</span>
-            <nav className={styles.navList}>
+            <nav aria-label={group.title} className={styles.navList}>
               {group.items.map((item) => {
                 const isActive = currentRoute === item.id;
                 return (
@@ -128,6 +129,7 @@ export default function AppSidebar({
                     className={`${styles.navButton} ${
                       isActive ? styles.navButtonActive : ''
                     }`}
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => onNavigate(item.id)}
                   >
                     <span className={styles.dot} />
@@ -143,7 +145,7 @@ export default function AppSidebar({
       <div className={styles.footer}>
         <div className={styles.balanceBox}>
           <div className={styles.balanceTop}>
-            <span>⚡ {isEn ? 'Balance' : 'Balance'}</span>
+            <span>⚡ Balance</span>
             <span className={styles.balancePlan}>{planLabel}</span>
           </div>
           <div className={styles.balanceCreditsRow}>

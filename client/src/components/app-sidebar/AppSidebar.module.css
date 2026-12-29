@@ -1,4 +1,7 @@
 .sidebar {
+  --shell-accent: var(--brand-ember);
+  color: var(--text-primary);
+  background-image: radial-gradient(ellipse 20rem 9rem at 85% 0%, color-mix(in srgb, var(--brand-glow) 12%, transparent), transparent);
   width: 264px;
   min-width: 264px;
   display: flex;
@@ -6,8 +9,8 @@
   justify-content: space-between;
   gap: 18px;
   padding: 18px 14px;
-  border-right: 1px solid var(--border-color, rgba(148, 163, 184, 0.25));
-  background: var(--sidebar-bg, var(--bg-secondary, rgba(15, 23, 42, 0.03)));
+  border-right: 1px solid var(--border-subtle);
+  background-color: var(--bg-page);
   box-sizing: border-box;
 }
 
@@ -17,8 +20,8 @@
   gap: 10px;
   padding: 10px;
   border-radius: 10px;
-  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.22));
-  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
 }
 
 .avatarBadge {
@@ -28,8 +31,8 @@
   width: 36px;
   height: 36px;
   border-radius: 999px;
-  background-color: var(--brand-primary, #d97706);
-  color: #ffffff;
+  background-color: var(--brand-primary);
+  color: #181512;
   font-weight: 700;
   font-size: 14px;
   overflow: hidden;
@@ -53,7 +56,7 @@
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  opacity: 0.65;
+  color: var(--shell-accent);
 }
 
 .userName {
@@ -67,7 +70,7 @@
 
 .email {
   font-size: 12px;
-  opacity: 0.72;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,7 +83,7 @@
   width: 100%;
   padding: 10px 12px;
   border-radius: 9px;
-  border: 1px solid var(--brand-primary, #d97706);
+  border: 1px solid var(--brand-primary);
   background: rgba(217, 119, 6, 0.15);
   color: inherit;
   font-size: 14px;
@@ -95,8 +98,8 @@
 }
 
 .primaryDashboardBtnActive {
-  background: var(--brand-primary, #d97706);
-  color: #ffffff;
+  background: var(--brand-primary);
+  color: #181512;
 }
 
 .groups {
@@ -118,7 +121,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  opacity: 0.65;
+  color: var(--shell-accent);
 }
 
 .navList {
@@ -137,7 +140,8 @@
   border-radius: 8px;
   background: transparent;
   color: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
@@ -147,7 +151,7 @@
 }
 
 .navButtonActive {
-  border-color: var(--brand-primary, #d97706);
+  border-color: var(--brand-primary);
   background: rgba(217, 119, 6, 0.14);
   font-weight: 600;
 }
@@ -173,8 +177,8 @@
   gap: 6px;
   padding: 11px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.28));
-  background: rgba(148, 163, 184, 0.09);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
 }
 
 .balanceTop {
@@ -187,7 +191,7 @@
 
 .balancePlan {
   font-size: 11px;
-  opacity: 0.78;
+  color: var(--text-secondary);
 }
 
 .balanceCreditsRow {
@@ -195,12 +199,12 @@
   align-items: baseline;
   justify-content: space-between;
   padding-top: 4px;
-  border-top: 1px solid var(--border-color, rgba(148, 163, 184, 0.16));
+  border-top: 1px solid var(--border-subtle);
 }
 
 .balanceCreditsLabel {
   font-size: 12px;
-  opacity: 0.78;
+  color: var(--text-secondary);
 }
 
 .balanceCreditsValue {
@@ -219,7 +223,7 @@
 }
 
 .upgradeButton {
-  border: 1px solid var(--brand-primary, #d97706);
+  border: 1px solid var(--brand-primary);
   background: linear-gradient(
     135deg,
     rgba(217, 119, 6, 0.2),
@@ -231,12 +235,12 @@
 }
 
 .upgradeButton:hover {
-  background: var(--brand-primary, #d97706);
-  color: #ffffff;
+  background: var(--brand-primary);
+  color: #181512;
 }
 
 .secondaryButton {
-  border: 1px solid var(--border-color, rgba(148, 163, 184, 0.35));
+  border: 1px solid var(--border-subtle);
   background: transparent;
   color: inherit;
 }
@@ -280,10 +284,42 @@
     position: sticky;
     top: 64px;
     align-self: flex-start;
-    height: calc(100vh - 64px);
-    max-height: calc(100vh - 64px);
+    height: calc(100dvh - 64px);
+    max-height: calc(100dvh - 64px);
     overflow-y: auto;
     flex-shrink: 0;
   }
 }
 
+
+.dashboardRow {
+  margin-top: 0.875rem;
+}
+
+.navButtonActive {
+  box-shadow: inset 3px 0 var(--brand-primary);
+}
+
+.navButtonActive .dot {
+  opacity: 1;
+  background: var(--shell-accent);
+}
+
+.balanceCreditsRow {
+  flex-wrap: wrap;
+}
+
+:global([data-theme="dark"]) .sidebar {
+  --shell-accent: var(--brand-glow);
+}
+
+.sidebar button:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar * {
+    transition: none;
+  }
+}

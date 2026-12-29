@@ -1,4 +1,7 @@
 .navbar {
+  --shell-accent: var(--brand-ember);
+  color: var(--text-primary);
+  background-image: radial-gradient(ellipse 20rem 9rem at 85% 0%, color-mix(in srgb, var(--brand-glow) 12%, transparent), transparent);
   position: sticky;
   top: 0;
   z-index: 50;
@@ -6,7 +9,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.75rem 1.5rem;
+  min-height: 64px;
+  padding: 0.625rem clamp(1rem, 2vw, 2rem);
   background-color: var(--bg-prompt);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -18,8 +22,8 @@
   cursor: pointer;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 1.05rem;
-  color: var(--brand-primary);
+  font-size: 1.15rem;
+  color: var(--shell-accent);
   flex-shrink: 0;
 }
 
@@ -27,7 +31,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 1.25rem;
+  gap: clamp(0.25rem, 1vw, 1rem);
   flex-wrap: wrap;
 }
 
@@ -41,7 +45,7 @@
   gap: 0.3rem;
   background: transparent;
   border: none;
-  padding: 0.3rem 0.5rem;
+  padding: 0.55rem 0.6rem;
   cursor: pointer;
   color: var(--text-primary);
   font-size: 0.875rem;
@@ -52,7 +56,7 @@
 
 .centerLink:hover,
 .centerLinkActive {
-  color: var(--brand-primary);
+  color: var(--shell-accent);
   background-color: var(--bg-section-alt);
 }
 
@@ -69,8 +73,9 @@
 .dropdownMenu {
   position: absolute;
   top: calc(100% + 0.55rem);
-  left: 50%;
-  transform: translateX(-50%);
+  left: -1rem;
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
   width: min(36rem, calc(100vw - 2rem));
   padding: 0.9rem;
   border-radius: 0.9rem;
@@ -94,7 +99,7 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-muted, var(--text-secondary));
+  color: var(--shell-accent);
   padding: 0.2rem 0.45rem;
 }
 
@@ -168,7 +173,7 @@
 
 .langToggleBtn:hover {
   border-color: var(--brand-primary);
-  color: var(--brand-primary);
+  color: var(--shell-accent);
 }
 
 .creditsPill {
@@ -193,7 +198,7 @@
   height: 2rem;
   border-radius: 999px;
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: #181512;
   font-weight: 700;
   font-size: 0.8125rem;
   overflow: hidden;
@@ -223,7 +228,7 @@
   border-radius: 0.5rem;
   border: 1px solid var(--brand-primary);
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: #181512;
   cursor: pointer;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -248,8 +253,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border-radius: 0.5rem;
   border: 1px solid var(--border-subtle);
   background-color: transparent;
@@ -269,15 +274,15 @@
 .mobileSheetMenu {
   position: absolute;
   top: calc(100% + 0.71rem);
-  right: -1rem;
-  width: min(20.5rem, 90vw);
-  max-height: calc(100dvh - 3.6rem);
+  right: -0.5rem;
+  width: min(20.5rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 5rem);
   overflow-y: auto;
   z-index: 80;
   background-color: var(--bg-prompt);
-  border-left: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-  border-radius: 0 0 0 1rem;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-accent);
+  border-radius: 1rem;
   box-shadow: -10px 14px 32px rgba(0, 0, 0, 0.22);
   display: flex;
   flex-direction: column;
@@ -327,7 +332,7 @@
   border-radius: 0.65rem;
   border: 1px solid var(--brand-primary);
   background-color: var(--bg-section-alt);
-  color: var(--brand-primary);
+  color: var(--shell-accent);
   font-size: 0.88rem;
   font-weight: 700;
   text-align: left;
@@ -336,7 +341,7 @@
 
 .mobilePrimaryItemActive {
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: #181512;
 }
 
 .mobileBalanceBox {
@@ -379,7 +384,7 @@
 
 .mobileUpgradeBtn:hover {
   background: var(--brand-primary);
-  color: #ffffff;
+  color: #181512;
 }
 
 .mobileBalanceCredits {
@@ -463,7 +468,7 @@
 }
 
 .mobileNestedRow:hover {
-  color: var(--brand-primary);
+  color: var(--shell-accent);
   background-color: var(--bg-page);
 }
 
@@ -541,7 +546,7 @@
 
 @media (max-width: 860px) {
   .navbar {
-    padding: 0.7rem 1rem;
+    padding: 0.5rem 1rem;
   }
 
   .desktopCenterNav,
@@ -553,5 +558,61 @@
     display: flex;
     align-items: center;
     gap: 0.45rem;
+  }
+}
+
+.desktopRightControls button,
+.mobileSheetMenu button:not(.themeSwitch),
+.mobileRightBar > button {
+  min-height: 2.5rem;
+}
+
+.desktopRightControls button {
+  border-radius: 999px;
+}
+
+.mobileMenuGroup:empty {
+  display: none;
+}
+
+.mobileSheetMenu > * {
+  flex-shrink: 0;
+}
+
+.mobileBalanceCredits,
+.creditsPill {
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.themeSwitch:not(.themeSwitchChecked) .themeSwitchThumb {
+  background: var(--text-secondary);
+}
+
+@media (min-width: 861px) and (max-width: 1100px) {
+  .navbar,
+  .desktopCenterNav,
+  .desktopRightControls {
+    gap: 0.25rem;
+  }
+
+  .desktopRightControls button,
+  .centerLink {
+    padding-inline: 0.4rem;
+  }
+}
+
+:global([data-theme="dark"]) .navbar {
+  --shell-accent: var(--brand-glow);
+}
+
+.navbar button:focus-visible {
+  outline: 2px solid var(--shell-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar * {
+    transition: none;
   }
 }

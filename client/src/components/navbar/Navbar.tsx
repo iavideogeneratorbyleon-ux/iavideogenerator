@@ -308,7 +308,7 @@ export default function Navbar({
   const copy = NAVBAR_COPY[lang];
 
   useEffect(() => {
-    const handleOutsideClick = (event: MouseEvent) => {
+    const handleOutsideClick = (event: MouseEvent | FocusEvent) => {
       const target = event.target as Node;
       if (dropdownRef.current && !dropdownRef.current.contains(target)) {
         setIsProductsOpen(false);
@@ -323,18 +323,34 @@ export default function Navbar({
 
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        const wrapper = isProductsOpen ? dropdownRef : mobileWrapperRef;
+        wrapper.current?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]')?.focus();
         setIsProductsOpen(false);
         setIsMobileMenuOpen(false);
       }
     };
 
     document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('focusin', handleOutsideClick);
     document.addEventListener('keydown', handleEscape);
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('focusin', handleOutsideClick);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, []);
+  }, [isProductsOpen]);
+
+  const handleMenuKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = items.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (index + step + items.length) % items.length;
+    items[next].focus();
+  };
 
   const userWithAvatar = user as
     | { name?: string; email?: string; avatarUrl?: string; picture?: string }
@@ -418,7 +434,7 @@ export default function Navbar({
           </button>
 
           {isProductsOpen && (
-            <div className={styles.dropdownMenu} role="menu">
+            <div className={styles.dropdownMenu} role="menu" onKeyDown={handleMenuKeys}>
               <div className={styles.dropdownColumn}>
                 <span className={styles.dropdownHeading}>{copy.mainGroup}</span>
                 {MAIN_STUDIO_PRODUCTS.map((item) => (
@@ -593,7 +609,7 @@ export default function Navbar({
         </button>
 
         {isMobileMenuOpen && (
-          <div className={styles.mobileSheetMenu} role="menu">
+          <div className={styles.mobileSheetMenu} role="menu" onKeyDown={handleMenuKeys}>
             {isAuthenticated && (
               <div className={styles.mobileProfileHeader}>
                 <span className={styles.avatarBadge}>
@@ -670,6 +686,7 @@ export default function Navbar({
             <div className={styles.mobileMenuGroup}>
               <button
                 type="button"
+                aria-expanded={isMobileProductsExpanded}
                 onClick={() => setIsMobileProductsExpanded((prev) => !prev)}
                 className={styles.mobileListRow}
               >
