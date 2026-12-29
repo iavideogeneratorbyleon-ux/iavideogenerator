@@ -1,5 +1,8 @@
 # React + TypeScript + Vite
 
+Use the [canonical Cempai.ai visual identity and design system](../docs/05-DESIGN-TOKEN.md)
+for frontend design, theme guidance and visual assets.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

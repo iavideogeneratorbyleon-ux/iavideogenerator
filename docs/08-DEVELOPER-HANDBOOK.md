@@ -141,9 +141,11 @@ findings in the existing task report.
 - Pair component styles with CSS Modules and reuse semantic variables.
   client/src/main.tsx imports index.css and styles/globals.css. Their
   token definitions overlap. Inspect both and ThemeContext.tsx before
-  changing the cascade. [Design Tokens](05-DESIGN-TOKEN.md) is a historical
-  design reference. A single stylesheet requires a separately reviewed
-  consolidation.
+  changing the cascade. Use the [Cempai.ai visual identity and design
+  system](05-DESIGN-TOKEN.md) as the canonical reference for the approved
+  visual direction. Its historical standards are preserved as a record.
+  The current stylesheets and ThemeContext define runtime behavior. A
+  single stylesheet requires a separately reviewed consolidation.
 - Preserve explicit compatible selections first. Explain incompatibility
   and get a new selection when an existing one becomes invalid. Do not
   silently apply a preset, recommendation, profile or kit over an
