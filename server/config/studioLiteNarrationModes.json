@@ -1,0 +1,5 @@
+{
+  "hook_and_cta": ["auto", "system", "system_generated", "social"],
+  "continuous": ["none", "no_hook_cta", "no_hook", "no_cta", "off"],
+  "custom": ["user_provided"]
+}

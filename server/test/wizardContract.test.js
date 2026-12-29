@@ -30,7 +30,9 @@ function payload({ plan = 'pro', mode = 'custom_script', duration = 90,
     videoConfig: { aspectRatio: ratio, resolution: plan === 'free_trial' ? '720p' : '1080p', mediaMode: scene },
     settings: { subtitles: { enabled, styleKey: captions }, music: { enabled: Boolean(track), trackKey: track } },
     voiceConfig: { voiceKey: voice, voiceId: VOICE_CATALOG[voice].id, language: 'en' },
-    narrationMode: 'custom', customNarrationHook: 'Fixture hook', customOutroCta: 'Fixture CTA'
+    ...(plan === 'free_trial' ? { narrationMode: 'continuous' } : {
+      narrationMode: 'custom', customNarrationHook: 'Fixture hook', customOutroCta: 'Fixture CTA'
+    })
   };
 }
 

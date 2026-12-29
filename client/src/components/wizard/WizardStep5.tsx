@@ -105,7 +105,9 @@ function WizardStep5({
       ? `${t.wizardContract.customNarration}${
           draft.customNarrationHook ? ` · Hook: "${draft.customNarrationHook}"` : ''
         }${draft.customOutroCta ? ` · CTA: "${draft.customOutroCta}"` : ''}`
-      : t.wizardContract.reviewText27;
+      : draft.narrationMode === 'hook_and_cta'
+      ? t.wizardContract.reviewText27
+      : t.uiText.narrationControls.invalid;
 
   const mediaModeSummary = MEDIA_MODE_OPTIONS.find(option => option.id === draft.mediaMode)?.label[language]
     ?? t.uiText.wizardStep3.chooseAvailableMediaMode;

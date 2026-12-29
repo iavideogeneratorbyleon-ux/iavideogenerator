@@ -24,10 +24,9 @@ const {
   requireStudioLiteMediaMode
 } = require('../config/params/visualFormatParams');
 const { presentation: visualFormatPresentation } = require('../config/studioLiteVisualFormats.json');
-const { getStudioLiteMusicOptions, resolveStudioLiteMusicSelection,
-  requireStudioLiteMusicAvailability } = require('../utils/musicCatalog');
+const { getStudioLiteMusicOptions, resolveStudioLiteMusicSelection } = require('../utils/musicCatalog');
 const { resolveStudioLiteVoiceSelection } = require('../config/params/voiceAndScriptParams');
-const { resolveParametersSafe } = require('../services/pipelineService');
+const { preparePipeline, resolveParametersSafe } = require('../services/pipelineService');
 const { resolveJobId, generateWithCredits, sendGenerationError } = require('../services/generationCredits');
 const { getJobUsage, buildApiUsageBreakdown } = require('../services/usageCostService');
 const { resolveUserInputMode } = require('../utils/sharedHelpers');
@@ -289,49 +288,6 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
       body.settings?.narration?.contentPurpose ??
       null;
 
-    const resolvedNarrationMode =
-      body.userInputs?.narrationMode ??
-      body.narrationMode ??
-      body.videoConfig?.narrationMode ??
-      body.meta?.narrationMode ??
-      null;
-
-    const resolvedOpeningMode =
-      body.userInputs?.openingMode ??
-      body.userInputs?.hookMode ??
-      body.openingMode ??
-      body.hookMode ??
-      body.settings?.narration?.opening?.mode ??
-      null;
-
-    const resolvedClosingMode =
-      body.userInputs?.closingMode ??
-      body.userInputs?.ctaMode ??
-      body.closingMode ??
-      body.ctaMode ??
-      body.settings?.narration?.closing?.mode ??
-      null;
-
-    const resolvedHookText =
-      body.userInputs?.hook ??
-      body.userInputs?.customNarrationHook ??
-      body.userInputs?.introHookText ??
-      body.hook ??
-      body.customNarrationHook ??
-      body.introHookText ??
-      body.settings?.narration?.opening?.text ??
-      '';
-
-    const resolvedCtaText =
-      body.userInputs?.cta ??
-      body.userInputs?.customOutroCta ??
-      body.userInputs?.outroText ??
-      body.cta ??
-      body.customOutroCta ??
-      body.outroText ??
-      body.settings?.narration?.closing?.text ??
-      '';
-
     const normalizedMusic = resolveStudioLiteMusicSelection(body, resolvedPreset, req.identity.plan);
 
     const userInputs = {
@@ -350,15 +306,6 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
         body.tone ||
         'storytelling',
       ...(resolvedContentPurpose ? { contentPurpose: resolvedContentPurpose } : {}),
-      ...(resolvedNarrationMode ? { narrationMode: resolvedNarrationMode } : {}),
-      ...(resolvedOpeningMode
-        ? { openingMode: resolvedOpeningMode, hookMode: resolvedOpeningMode }
-        : {}),
-      ...(resolvedClosingMode
-        ? { closingMode: resolvedClosingMode, ctaMode: resolvedClosingMode }
-        : {}),
-      hook: resolvedHookText,
-      cta: resolvedCtaText,
       aspectRatio:
         body.userInputs?.aspectRatio ||
         body.settings?.aspectRatio ||
@@ -457,8 +404,8 @@ router.post('/generate-video', (req, res, next) => getSession().requireSession(r
 
     // Modo rápido de inspección de parámetros sin disparar generación de medios ni render
     if (body.dryRun === true) {
-      requireStudioLiteMusicAvailability(normalizedMusic, resolvedPreset);
       const resolvedParams = resolveParametersSafe(masterPayload);
+      preparePipeline({ ...masterPayload, resolvedParams });
       return res.status(200).json({
         success: true,
         dryRun: true,

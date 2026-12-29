@@ -48,7 +48,7 @@ and 8.82–8.93. Catalog labels and migration gaps reside in
 | P07 Subtitles | Trial Default and No Subtitles. Paid also Enhanced, Keyword Highlight and Word-by-word. Default follows the Narrative Preset in every plan. Existing paid style IDs remain valid, and unavailable saved choices require a new selection. |
 | P08 Voice | Eight catalog voices per language on paid plans and three on Free Trial. Production language is independent of the interface. Changing it in Custom Script requires confirmation and preserves the text. The authenticated plan, canonical voice and production language must agree before generation. Voice previews use existing static files when present. Listening and sample portability remain open. |
 | P09 Music | AI Recommended, manual selection and No Music for all. Three manual tracks per preset for Trial and six for paid. Respect explicit selection, reuse library assets by metadata and verify files, suitability and rights. |
-| P10 Narration Structure | Hook & CTA and Continuous Narration for Trial and paid. Custom Hook & CTA is paid. Detect existing components for review and avoid duplication or unauthorized revision. |
+| P10 Narration Structure | Hook & CTA and Continuous Narration for Trial and paid. Custom Hook & CTA is paid and accepts either line or both. A blank side adds no narration. Both blank sides require correction. Exact boundary matches in Custom Script are reused, with an advisory in the Wizard. Semantic recognition remains unverified. |
 
 Scene Visual Mode eligibility and operational availability are reported
 separately. Existing drafts map `image_motion` and `stock` to `static_only`, and

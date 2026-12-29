@@ -150,6 +150,15 @@ export interface TranslationDictionary {
       "script": string;
       "custom_script": string;
     };
+    narrationControls: {
+      invalid: string;
+      planUnavailable: string;
+      requireOne: string;
+      hookTooLong: string;
+      ctaTooLong: string;
+      hookExists: string;
+      ctaExists: string;
+    };
     musicControls: {
       "autoMix": string;
       "autoMixDescription": string;
@@ -914,6 +923,15 @@ export const en: TranslationDictionary = {
       "script": "Custom script",
       "custom_script": "Custom script",
     },
+    narrationControls: {
+      invalid: "Choose a valid narration structure.",
+      planUnavailable: "Custom Hook & CTA is available on paid plans. Choose an eligible narration structure to continue.",
+      requireOne: "Enter a Hook, a CTA, or both. A blank field adds no narration.",
+      hookTooLong: "Shorten the Hook to the character limit.",
+      ctaTooLong: "Shorten the CTA to the character limit.",
+      hookExists: "This Hook is already at the start of your script. It will be used once.",
+      ctaExists: "This CTA is already at the end of your script. It will be used once.",
+    },
     musicControls: {
       "autoMix": "AI Recommended",
       "autoMixDescription": "Choose a track using the narration, mood and Narrative Preset.",
@@ -1057,7 +1075,7 @@ export const en: TranslationDictionary = {
       unbrokenNarrativeFlowWithoutIntroHookOr: "Unbroken narrative flow without intro hook or closing call to action.",
       plan: "Plan+",
       customHookOutroCta: "Custom Hook / Outro CTA",
-      specifyYourOwnOpeningHookAndClosing: "Specify your own opening hook and closing call to action within your plan character limit.",
+      specifyYourOwnOpeningHookAndClosing: "Write a Hook, a CTA, or both. Leave a field blank to omit that line.",
       softHorizon: "Soft Horizon",
       warmAmbient: "Warm Ambient",
       steadyMomentum: "Steady Momentum",
@@ -1110,8 +1128,8 @@ export const en: TranslationDictionary = {
       text3NarrationStructure: "3. Narration structure",
       narrationStructure: "Narration structure",
       controlsWhetherNarrationUsesAnIntroHook: "Controls whether narration uses an intro hook and outro CTA, continuous flow, or custom lines.",
-      customOpeningHookOrNoteIntroHook: "Custom opening hook or note (Intro Hook):",
-      eGStartWithAnIntriguingQuestion: "E.g. Start with an intriguing question about space...",
+      customOpeningHookOrNoteIntroHook: "Opening Hook (optional):",
+      eGStartWithAnIntriguingQuestion: "E.g. What would a day on Mars feel like?",
       customClosingCallToActionOutroCta: "Custom closing call to action (Outro CTA):",
       eGSaveThisVideoOrVisit: "E.g. Save this video or visit our link...",
     },

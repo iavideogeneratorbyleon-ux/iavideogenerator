@@ -27,6 +27,7 @@ const {
 const { resolveStudioLiteVoiceSelection } = require('./voiceAndScriptParams');
 const { selectStudioLiteSubtitles } = require('../../utils/studioLiteSubtitleSelection');
 const { resolveStudioLiteMusicSelection } = require('../../utils/musicCatalog');
+const { resolveStudioLiteNarrationSelection } = require('../../utils/studioLiteNarrationSelection');
 
 const GLOBAL_JOB_SETTINGS =
   GLOBALS && typeof GLOBALS.JOB_SETTINGS_DEFAULTS === 'object'
@@ -210,7 +211,7 @@ function resolveNarrationBlock({
   contentPurpose,
   planApplied,
   allowCustomNarrationHooks,
-  preserveCustomText,
+  preserveCustomText = false,
   overridesApplied
 }) {
   const isSocial = contentPurpose === JOB_SETTINGS_DEFAULTS.socialMediaPurpose;
@@ -267,20 +268,10 @@ function resolveNarrationBlock({
         kind === 'closing' ? OUTRO_MAX_LENGTH_MAP : HOOK_MAX_LENGTH_MAP;
       const maxLen =
         lengthMap[planApplied] ?? JOB_SETTINGS_DEFAULTS.defaultMaxHookLength;
-      if (preserveCustomText && trimmedCustom.length > maxLen) {
-        const field = kind === 'opening' ? 'customHook' : 'customOutroCta';
-        const code = kind === 'opening' ? 'PLAN_CUSTOM_HOOK_TOO_LONG' : 'PLAN_CUSTOM_OUTRO_TOO_LONG';
-        const reason = `The custom ${kind} exceeds the plan limit of ${maxLen} characters.`;
-        throw Object.assign(new Error(reason), {
-          code: 'PLAN_POLICY_VIOLATION', statusCode: 403, violations: [{ field, code, reason }]
-        });
-      }
-      const finalText =
-        trimmedCustom.length > maxLen
-          ? trimmedCustom.slice(0, maxLen).trim()
-          : trimmedCustom;
+      const shouldTruncate = !preserveCustomText && trimmedCustom.length > maxLen;
+      const finalText = shouldTruncate ? trimmedCustom.slice(0, maxLen).trim() : trimmedCustom;
 
-      if (trimmedCustom.length > maxLen) {
+      if (shouldTruncate) {
         overridesApplied.push(
           `${kind}.text (${planApplied}): truncated to ${maxLen} chars`
         );
@@ -528,18 +519,30 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       ? Object.keys(VISUAL_STYLES || {})
       : safePlanPolicy.allowedVisualStyles || Object.keys(VISUAL_STYLES || {});
 
-  const rawDuration = pickFirst(
+  const durationFields = [
     safeRawInput.targetDurationSeconds,
     safeRawInput.durationSec,
+    ...(isStudioLite ? [safeRawInput.durationSeconds] : []),
     videoConfig.durationSeconds,
     videoConfig.durationSec,
     meta.targetDurationSeconds,
     userInputs.targetDurationSeconds,
     incomingSettings.durationSeconds,
     userInputs.durationSeconds
-  );
+  ];
+  const rawDuration = pickFirst(...durationFields);
   const requestedDuration =
     rawDuration !== undefined ? Number(rawDuration) : NaN;
+  const hasInvalidStudioLiteDuration = isStudioLite && durationFields.some(value => value != null &&
+    ((typeof value !== 'number' && typeof value !== 'string') ||
+      Number(value) !== requestedDuration || !allowedDurations.includes(requestedDuration)));
+  if (hasInvalidStudioLiteDuration) {
+    const reason = 'Select one duration allowed by the authenticated plan.';
+    throw Object.assign(new Error(reason), {
+      code: 'PLAN_POLICY_VIOLATION', statusCode: 403,
+      violations: [{ field: 'durationSeconds', code: 'PLAN_DURATION_NOT_ALLOWED', reason }]
+    });
+  }
   const durationSeconds =
     Number.isFinite(requestedDuration) &&
     allowedDurations.includes(requestedDuration)
@@ -716,11 +719,16 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     videoConfig.narrationMode,
     meta.narrationMode
   );
-  const preserveCustomText = isStudioLite && resolvedMode === 'custom_script';
+  const studioLiteNarration = isStudioLite ? resolveStudioLiteNarrationSelection(safeRawInput, {
+    allowCustom: allowCustomNarrationHooks,
+    allowCta: safePlanPolicy.allowCustomOutroCta ?? allowCustomNarrationHooks,
+    hookLimit: safePlanPolicy.maxCustomHookLength ?? HOOK_MAX_LENGTH_MAP[planApplied],
+    ctaLimit: safePlanPolicy.maxCustomOutroLength ?? OUTRO_MAX_LENGTH_MAP[planApplied]
+  }) : null;
 
   const opening = resolveNarrationBlock({
     kind: 'opening',
-    rawMode: pickFirst(
+    rawMode: studioLiteNarration ? studioLiteNarration.openingMode : pickFirst(
       safeRawInput.openingMode,
       userInputs.openingMode,
       safeRawInput.hookMode,
@@ -728,7 +736,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       incomingSettings.narration?.opening?.mode,
       inferBlockModeFromNarrationMode(rawNarrationMode, 'opening')
     ),
-    customText: pickFirst(
+    customText: studioLiteNarration ? studioLiteNarration.hook : pickFirst(
       safeRawInput.customNarrationHook,
       userInputs.customNarrationHook,
       videoConfig.customNarrationHook,
@@ -742,13 +750,13 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
-    preserveCustomText,
+    preserveCustomText: isStudioLite,
     overridesApplied
   });
 
   const closing = resolveNarrationBlock({
     kind: 'closing',
-    rawMode: pickFirst(
+    rawMode: studioLiteNarration ? studioLiteNarration.closingMode : pickFirst(
       safeRawInput.closingMode,
       userInputs.closingMode,
       safeRawInput.ctaMode,
@@ -756,7 +764,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
       incomingSettings.narration?.closing?.mode,
       inferBlockModeFromNarrationMode(rawNarrationMode, 'closing')
     ),
-    customText: pickFirst(
+    customText: studioLiteNarration ? studioLiteNarration.cta : pickFirst(
       safeRawInput.customOutroCta,
       userInputs.customOutroCta,
       videoConfig.customOutroCta,
@@ -770,7 +778,7 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
     contentPurpose,
     planApplied,
     allowCustomNarrationHooks,
-    preserveCustomText,
+    preserveCustomText: isStudioLite,
     overridesApplied
   });
 
@@ -896,7 +904,8 @@ function buildJobSettings(rawInput = {}, planPolicy = {}, {
   });
 
   return {
-    userInputs,
+    userInputs: studioLiteNarration?.mode
+      ? { ...userInputs, narrationMode: studioLiteNarration.mode } : userInputs,
     mode: resolvedMode,
     settings,
     capabilities,

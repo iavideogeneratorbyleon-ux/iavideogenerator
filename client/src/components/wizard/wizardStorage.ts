@@ -1,4 +1,5 @@
 //wizardStorage
+import narrationModes from '../../../../server/config/studioLiteNarrationModes.json';
 import studioLiteVisualFormats from '../../../../server/config/studioLiteVisualFormats.json';
 import { type WizardStepNumber } from './WizardContainer';
 import {
@@ -28,7 +29,7 @@ export interface StudioLiteDraft {
   presetId: string;
   visualFormatId: string;
   visualFormatConfirmed?: boolean;
-  narrationMode: WizardNarrationMode;
+  narrationMode: string;
   customNarrationHook: string;
   customOutroCta: string;
   aspectRatio: WizardAspectRatio;
@@ -74,18 +75,12 @@ function normalizeDraftMode(rawMode: unknown): WizardInputMode {
   return 'idea';
 }
 
-function normalizeNarrationMode(rawNarration: unknown): WizardNarrationMode {
-  if (
-    rawNarration === 'continuous' ||
-    rawNarration === 'no_hook_cta' ||
-    rawNarration === 'no_hook'
-  ) {
-    return 'continuous';
-  }
-  if (rawNarration === 'custom') {
-    return 'custom';
-  }
-  return 'hook_and_cta';
+function normalizeNarrationMode(value: unknown): string {
+  if (value == null) return DEFAULT_WIZARD_DRAFT.narrationMode;
+  if (typeof value !== 'string') return '';
+  const key = value.trim().toLowerCase();
+  return Object.entries(narrationModes).find(([mode, aliases]) =>
+    mode === key || aliases.includes(key))?.[0] ?? value;
 }
 
 function normalizeMediaMode(rawMediaMode: unknown): string | undefined {

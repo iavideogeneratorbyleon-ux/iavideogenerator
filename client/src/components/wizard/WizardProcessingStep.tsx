@@ -38,7 +38,8 @@ function WizardProcessingStep({
 
       <div className={styles.metaSummary}>
         <span className={styles.metaChip}>{visualFormatLabel}</span>
-        <span className={styles.metaChip}>{narrationLabels[draft.narrationMode]}</span>
+        <span className={styles.metaChip}>{Object.entries(narrationLabels)
+          .find(([mode]) => mode === draft.narrationMode)?.[1] ?? t.uiText.narrationControls.invalid}</span>
         <span className={styles.metaChip}>
           {draft.aspectRatio} · {draft.durationSec}s
         </span>

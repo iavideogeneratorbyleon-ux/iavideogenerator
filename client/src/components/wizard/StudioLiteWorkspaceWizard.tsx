@@ -28,7 +28,6 @@ import {
   type PresetVariantDefinition,
   type ResolutionOption,
   type WizardInputMode,
-  type WizardNarrationMode,
 } from "./wizardPlanConfig";
 import {
   clearWizardStorage,
@@ -338,6 +337,20 @@ function musicSelectionIssue(value: unknown, catalog: MusicCatalogState) {
   return available ? null : "chooseAvailable";
 }
 
+function narrationSelectionIssue(draft: StudioLiteDraft, policy: PlanWizardPolicy) {
+  const { narrationMode, customNarrationHook, customOutroCta } = draft;
+  if (!["hook_and_cta", "continuous", "custom"].includes(narrationMode)) return "invalid";
+  if (!policy.allowedNarrationModes.some(mode => mode === narrationMode)) return "planUnavailable";
+  if (narrationMode !== "custom") return null;
+  if (!policy.allowCustomNarrationHooks) return "planUnavailable";
+  const hook = customNarrationHook.trim();
+  const cta = customOutroCta.trim();
+  if (!hook && !cta) return "requireOne";
+  if (hook.length > policy.maxCustomHookLength) return "hookTooLong";
+  if (cta.length > policy.maxCustomHookLength) return "ctaTooLong";
+  return null;
+}
+
 function isPresetAvailable(presetId: string, plan: PlanTier, catalog: RemoteCatalogState | null) {
   return catalog?.plan === plan && catalog.presets?.some(
     (preset) => preset.id === presetId && (preset.availableForPlan ?? !preset.isPaidOnly)
@@ -509,24 +522,6 @@ function sanitizeDraftForPolicy(
   // Retain saved identifiers until the user explicitly replaces an unavailable preset.
   const nextPresetId = draft.presetId || activeCategoryDef?.basePreset || policy.defaultPresetId;
 
-  const nextNarrationMode: WizardNarrationMode =
-    draft.narrationMode &&
-    policy.allowedNarrationModes.includes(draft.narrationMode)
-      ? draft.narrationMode
-      : policy.defaultNarrationMode;
-
-  const maxHookLen = policy.allowCustomNarrationHooks
-    ? policy.maxCustomHookLength
-    : 0;
-  const nextCustomNarrationHook =
-    nextNarrationMode === "custom" && maxHookLen > 0
-      ? String(draft.customNarrationHook || "").slice(0, maxHookLen)
-      : "";
-  const nextCustomOutroCta =
-    nextNarrationMode === "custom" && maxHookLen > 0
-      ? String(draft.customOutroCta || "").slice(0, maxHookLen)
-      : "";
-
   const nextAspectRatio: WizardAspectRatio =
     policy.allowedAspectRatios.includes(draft.aspectRatio)
       ? draft.aspectRatio
@@ -560,9 +555,6 @@ function sanitizeDraftForPolicy(
     categoryId: nextCategoryId,
     presetVariant: null,
     presetId: nextPresetId,
-    narrationMode: nextNarrationMode,
-    customNarrationHook: nextCustomNarrationHook,
-    customOutroCta: nextCustomOutroCta,
     aspectRatio: nextAspectRatio,
     durationSec: nextDurationSec,
     resolution: nextResolution,
@@ -624,9 +616,11 @@ function StudioLiteWorkspaceWizard({
   const musicCatalog: MusicCatalogState = musicRequest?.key === musicContextKey ? musicRequest.catalog
     : { status: musicRequest ? "catalogStale" : "catalogLoading" };
   const currentMusic = useRef({ key: musicContextKey, catalog: musicCatalog });
+  const currentPlanPolicy = useRef(planPolicy);
   useLayoutEffect(() => {
     currentMusic.current = { key: musicContextKey, catalog: musicCatalog };
-  }, [musicContextKey, musicCatalog]);
+    currentPlanPolicy.current = planPolicy;
+  }, [musicContextKey, musicCatalog, planPolicy]);
   const checkCurrentMusicSelection = useCallback((value: unknown) => {
     const latest = currentMusic.current;
     return musicSelectionIssue(value,
@@ -985,6 +979,13 @@ function StudioLiteWorkspaceWizard({
 
   const startGenerationFlow = useCallback(
     async (draftToRun: DraftWithOptions) => {
+      const narrationIssue = narrationSelectionIssue(draftToRun, planPolicy);
+      if (narrationIssue) {
+        updateDraft(prev => ({ ...prev, currentStep: 2 }));
+        triggerValidationAlert(t.uiText.narrationControls[narrationIssue]);
+        return;
+      }
+
       const musicIssue = musicSelectionIssue(draftToRun.musicKey, musicCatalog);
       if (musicIssue) {
         updateDraft(prev => ({ ...prev, currentStep: 4 }));
@@ -1069,8 +1070,7 @@ function StudioLiteWorkspaceWizard({
 
       const subtitlesEnabled = resolvedSubtitleStyle !== "none";
 
-      const resolvedNarrationMode: WizardNarrationMode =
-        draftToRun.narrationMode || "hook_and_cta";
+      const resolvedNarrationMode = draftToRun.narrationMode;
       const trimmedCustomHook =
         resolvedNarrationMode === "custom"
           ? String(draftToRun.customNarrationHook || "").trim()
@@ -1207,6 +1207,13 @@ function StudioLiteWorkspaceWizard({
         const signature = Array.from(new Uint8Array(requestHash), (byte) =>
           byte.toString(16).padStart(2, "0")
         ).join("");
+        const currentNarrationIssue = narrationSelectionIssue(draftToRun, currentPlanPolicy.current);
+        if (currentNarrationIssue) {
+          setIsProcessing(false);
+          updateDraft(prev => ({ ...prev, currentStep: 2 }));
+          triggerValidationAlert(t.uiText.narrationControls[currentNarrationIssue]);
+          return;
+        }
         const submissionMusicIssue = checkCurrentMusicSelection(draftToRun.musicKey);
         if (submissionMusicIssue) {
           setIsProcessing(false);
@@ -1362,12 +1369,7 @@ function StudioLiteWorkspaceWizard({
       onRequireAuth,
       clearSession,
       t,
-      planPolicy.allowCustomScript,
-      planPolicy.allowProVoices,
-      planPolicy.allowedAspectRatios,
-      planPolicy.allowedDurationsSec,
-      planPolicy.allowedResolutions,
-      planPolicy.defaultResolution,
+      planPolicy,
       remoteCatalog,
       triggerValidationAlert,
       getMediaModeError,
@@ -1423,6 +1425,15 @@ function StudioLiteWorkspaceWizard({
         { step1Field: "prompt" }
       );
       return;
+    }
+
+    if (currentStep === 2 || currentStep === 5) {
+      const narrationIssue = narrationSelectionIssue(wizardState.draft, planPolicy);
+      if (narrationIssue) {
+        if (currentStep !== 2) updateDraft(prev => ({ ...prev, currentStep: 2 }));
+        triggerValidationAlert(t.uiText.narrationControls[narrationIssue]);
+        return;
+      }
     }
 
     if (currentStep === 4 || currentStep === 5) {
@@ -1640,6 +1651,8 @@ function StudioLiteWorkspaceWizard({
                   updateDraft(prev => ({ ...prev, contentLanguage }))
                 }
                 narrationMode={wizardState.draft.narrationMode}
+                scriptText={wizardState.draft.prompt}
+                narrationIssue={narrationSelectionIssue(wizardState.draft, planPolicy)}
                 customNarrationHook={wizardState.draft.customNarrationHook}
                 customOutroCta={wizardState.draft.customOutroCta}
                 presetLabels={activePresetLabels}

@@ -243,6 +243,45 @@ test('Custom Script rejects supplied boundary lines over the existing limit inst
   }
 });
 
+test('one-sided Idea and Custom Script narration preserves the selected line without generating the missing side', async () => {
+  for (const [language, intro, body, outro] of [
+    ['en', 'Watch the tide.', 'The coast is changing.', 'Share your observation.'],
+    ['es', 'Mira la marea.', 'La costa está cambiando.', 'Comparte tu observación.']
+  ]) for (const [hook, cta] of [[intro, ''], ['', outro]]) for (const mode of ['idea', 'custom_script']) {
+    const text = [hook, body, cta].filter(Boolean);
+    const roles = [...(hook ? ['hook'] : []), 'body', ...(cta ? ['cta'] : [])];
+    scriptedScenes = text.map((line, i) => scene(roles[i], line, []));
+    scriptedBoundaries = { hook: { text: hook }, cta: { text: cta } };
+    // For Custom Script the supplied boundary is already present in the original text.
+    const run = prepared(language, hook, cta, 'auto', false, text.join(' '), { mode });
+    events = [];
+    await assert.rejects(runCompletePipeline(run), error => error === stopAtVisual);
+    assert.deepEqual(events, ['script', 'audio', 'visual']);
+    assert.deepEqual(audioScript.scenes.map(item => item.role), roles);
+    assert.deepEqual(audioScript.scenes.map(item => item.voiceoverText), text);
+    assert.deepEqual(audioScript.scenes.map(item => item.spokenText.replace(/\[[^\]]*\]/g, '').trim()), text);
+    assert.match(scriptRequest.config.systemInstruction, hook ? /leave "cta\.text" empty|CLOSING \(NONE\)/ :
+      /leave "hook\.text" empty|OPENING \(NONE\)/);
+  }
+  scriptedBoundaries = undefined;
+});
+
+test('Idea rejects generated content on a disabled side and duplicated custom boundary text before synthesis', async () => {
+  const hook = 'Watch the tide.';
+  const run = prepared('en', hook, '', 'auto', false, 'The coast is changing.', { mode: 'idea' });
+  for (const [lines, cta] of [
+    [[scene('hook', hook, []), scene('cta', 'Unrequested sign-off.', [])], 'Unrequested sign-off.'],
+    [[scene('hook', hook, []), scene('body', hook + ' The coast is changing.', [])], '']
+  ]) {
+    scriptedScenes = lines;
+    scriptedBoundaries = { hook: { text: hook }, cta: { text: cta } };
+    events = [];
+    await assert.rejects(runCompletePipeline(run), { code: 'STUDIO_LITE_NARRATION_RESULT_INVALID' });
+    assert.deepEqual(events, ['script']);
+  }
+  scriptedBoundaries = undefined;
+});
+
 test('speech timing requires complete scene-local coverage and preserves the displayed narration', () => {
   const source = [{ text: 'sí', start: 0.017, end: 0.19 },
     { text: 'méxico', start: 0.41, end: 0.803 }];

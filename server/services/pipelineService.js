@@ -493,6 +493,7 @@ function preparePipeline(masterPayload = {}) {
 
   const {
     settings: rawJobSettings,
+    userInputs: normalizedJobInputs,
     capabilities: jobCapabilities,
     diagnostics: jobDiagnostics
   } = buildJobSettings(rawInput, planPolicy, { product: normalizedProduct });
@@ -713,7 +714,10 @@ function preparePipeline(masterPayload = {}) {
     userInputs: {
       ...(normalizedBase.userInputs || {}),
       ...(jobSettings?.userInputs || {}),
-      ...(normalizedProduct === 'studio_lite' ? { visualStyle: normalizedVisualStyle } : {}),
+      ...(normalizedProduct === 'studio_lite' ? {
+        visualStyle: normalizedVisualStyle,
+        ...(normalizedJobInputs.narrationMode ? { narrationMode: normalizedJobInputs.narrationMode } : {})
+      } : {}),
       preset: normalizedPreset,
       ...(normalizedPresetVariant ? { presetVariant: normalizedPresetVariant } : {}),
       mode: jobSettings.mode,

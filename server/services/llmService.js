@@ -505,6 +505,25 @@ function describeCustomScriptBoundary(boundary, field, role) {
   return `${structure} Use the original words at this boundary. Do not add a new line.`;
 }
 
+function invalidNarrationResult() {
+  return Object.assign(new Error('Generated narration conflicts with the selected Studio Lite structure'), {
+    code: 'STUDIO_LITE_NARRATION_RESULT_INVALID'
+  });
+}
+
+function requireIdeaBoundaryLines(scenes, lines) {
+  const comparable = text => String(text ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  const expected = lines.map(comparable).filter(Boolean);
+  if (!expected.length) return;
+  const narration = ` ${comparable(scenes.map(scene => scene.voiceoverText).join(' '))} `;
+  for (const line of new Set(expected)) {
+    const phrase = ` ${line} `;
+    let occurrences = 0;
+    for (let i = narration.indexOf(phrase); i >= 0; i = narration.indexOf(phrase, i + 1)) occurrences++;
+    if (occurrences !== expected.filter(value => value === line).length) throw invalidNarrationResult();
+  }
+}
+
 function extractUsageMetrics(usageMetadata = {}) {
   const inputTokens = Number(usageMetadata?.promptTokenCount || 0);
   const outputTokens = Number(usageMetadata?.candidatesTokenCount || 0);
@@ -846,13 +865,13 @@ async function generateStructuredScript(rawPayload) {
     narrationCfg?.opening?.mode ||
     (String(rawCustomHook).trim() ? 'custom' : 'narration');
   const openingText =
-    openingMode === 'custom' ? stripAudioTags(rawCustomHook) : '';
+    openingMode === 'custom' ? (studioLite ? String(rawCustomHook).trim() : stripAudioTags(rawCustomHook)) : '';
 
   const closingMode =
     narrationCfg?.closing?.mode ||
     (String(rawCustomCta).trim() ? 'custom' : 'narration');
   const closingText =
-    closingMode === 'custom' ? stripAudioTags(rawCustomCta) : '';
+    closingMode === 'custom' ? (studioLite ? String(rawCustomCta).trim() : stripAudioTags(rawCustomCta)) : '';
 
   const customNarration = studioLiteCustomScript ? resolveStudioLiteCustomNarration(masterPayload, {
     opening: { mode: openingMode, text: rawCustomHook },
@@ -1099,6 +1118,12 @@ ${
       ? structuredScript.scenes.slice(0, targetScenesCount)
       : [];
 
+    if (studioLite && !customNarration && [[openingMode, 'hook'], [closingMode, 'cta']].some(([mode, role]) =>
+      mode === 'none' && (String(structuredScript[role]?.text || '').trim() ||
+        rawScenesList.some(scene => scene.role === role)))) {
+      throw invalidNarrationResult();
+    }
+
     let cursorSec = 0;
     let activeSfxCount = 0;
     const maxSfx = Number(sfxDirective.maxCuesPerVideo || 0);
@@ -1236,6 +1261,10 @@ ${
       });
 
       cursorSec = endSeconds;
+    }
+
+    if (studioLite && !customNarration && (openingText || closingText)) {
+      requireIdeaBoundaryLines(validatedScenes, [openingText, closingText]);
     }
 
     structuredScript.title =

@@ -39,7 +39,9 @@ interface WizardStep4Props {
   productionLanguage: "en" | "es";
   isCustomScript: boolean;
   onProductionLanguageChange: (language: "en" | "es") => void;
-  narrationMode: WizardNarrationMode;
+  narrationMode: string;
+  scriptText: string;
+  narrationIssue: "invalid" | "planUnavailable" | "requireOne" | "hookTooLong" | "ctaTooLong" | null;
   customNarrationHook: string;
   customOutroCta: string;
   presetLabels: { en: string; es: string };
@@ -118,6 +120,14 @@ function VoiceAvatarImage({ voiceId, alt }: { voiceId: string; alt: string }) {
   );
 }
 
+function matchesScriptBoundary(script: string, line: string, atStart: boolean) {
+  const comparable = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim();
+  const original = comparable(script);
+  const text = comparable(line);
+  return Boolean(text && (original === text ||
+    (atStart ? original.startsWith(`${text} `) : original.endsWith(` ${text}`))));
+}
+
 function WizardStep4({
   section,
   voice,
@@ -125,6 +135,8 @@ function WizardStep4({
   isCustomScript,
   onProductionLanguageChange,
   narrationMode,
+  scriptText,
+  narrationIssue,
   customNarrationHook,
   customOutroCta,
   presetLabels,
@@ -196,6 +208,7 @@ function WizardStep4({
     : selectedMusicKey !== "none" && (selectedMusicKey === "auto_mix"
       ? !canRecommendMusic : !presetTracks.some(track => track.id === selectedMusicKey))
       ? musicText.chooseAvailable : null;
+  const narrationText = t.uiText.narrationControls;
   const canUseCustom = policy.allowedNarrationModes.includes("custom") && policy.allowCustomNarrationHooks;
 
   const playAudioFromSrc = async (
@@ -605,6 +618,7 @@ function WizardStep4({
                 key={item.id}
                 type="button"
                 disabled={!isAllowed}
+                aria-pressed={isSelected}
                 onClick={() => onNarrationModeChange(item.id)}
                 className={`${styles.optionCard} ${
                   isSelected ? styles.optionCardSelected : ""
@@ -627,7 +641,8 @@ function WizardStep4({
           })}
         </div>
 
-        {narrationMode === "custom" && canUseCustom && (
+        {narrationIssue && <p className={styles.styleNote} role="status">{narrationText[narrationIssue]}</p>}
+        {narrationMode === "custom" && (
           <div className={styles.customHookBox}>
             <div className={styles.customHookMeta}>
               <span>
@@ -639,7 +654,7 @@ function WizardStep4({
             </div>
             <input
               type="text"
-              maxLength={policy.maxCustomHookLength}
+              readOnly={!canUseCustom}
               value={customNarrationHook}
               onChange={(e) => onCustomNarrationHookChange(e.target.value)}
               placeholder={
@@ -649,6 +664,9 @@ function WizardStep4({
                 errorField === "narrationStructure" ? styles.inputInvalid : ""
               }`}
             />
+
+            {isCustomScript && matchesScriptBoundary(scriptText, customNarrationHook, true) &&
+              <p className={styles.styleNote}>{narrationText.hookExists}</p>}
 
             <div className={styles.customHookMeta}>
               <span>
@@ -660,7 +678,7 @@ function WizardStep4({
             </div>
             <input
               type="text"
-              maxLength={policy.maxCustomHookLength}
+              readOnly={!canUseCustom}
               value={customOutroCta}
               onChange={(e) => onCustomOutroCtaChange(e.target.value)}
               placeholder={
@@ -670,6 +688,8 @@ function WizardStep4({
                 errorField === "narrationStructure" ? styles.inputInvalid : ""
               }`}
             />
+            {isCustomScript && matchesScriptBoundary(scriptText, customOutroCta, false) &&
+              <p className={styles.styleNote}>{narrationText.ctaExists}</p>}
           </div>
         )}
       </section>

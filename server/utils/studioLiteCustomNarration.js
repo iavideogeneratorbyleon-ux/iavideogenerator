@@ -1,3 +1,5 @@
+const { normalizeStudioLiteNarrationMode } = require('./studioLiteNarrationSelection');
+
 function comparable(text) {
   return String(text ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
 }
@@ -5,9 +7,9 @@ function comparable(text) {
 function resolveStudioLiteCustomNarration(payload, narration = payload.settings.narration) {
   const { userInputs, videoConfig, meta } = payload;
   const original = comparable(userInputs.rawContent);
-  const requestedMode = String(payload.narrationMode ?? userInputs.narrationMode ??
-    videoConfig?.narrationMode ?? meta?.narrationMode ?? '').trim().toLowerCase();
-  const automatic = ['hook_and_cta', 'auto', 'system', 'system_generated', 'social'].includes(requestedMode);
+  const automatic = normalizeStudioLiteNarrationMode(
+    userInputs.narrationMode ?? payload.narrationMode ?? videoConfig?.narrationMode ?? meta?.narrationMode
+  ) === 'hook_and_cta';
 
   function boundary(block, atStart) {
     if (block.mode === 'none') return { mode: 'none', text: '', addition: '' };
