@@ -1,4 +1,8 @@
-export type SupportedLanguage = 'en' | 'es';
+export type ProductionLanguage = 'en' | 'es';
+
+export function isProductionLanguage(value: unknown): value is ProductionLanguage {
+  return value === 'en' || value === 'es';
+}
 
 export type ProductKey = 'studio_lite' | 'director_studio' | 'blueprints' | 'memories';
 

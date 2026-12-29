@@ -1,4 +1,5 @@
 //wizardStorage
+import { isProductionLanguage, type ProductionLanguage } from '../../types/common';
 import narrationModes from '../../../../server/config/studioLiteNarrationModes.json';
 import studioLiteVisualFormats from '../../../../server/config/studioLiteVisualFormats.json';
 import { type WizardStepNumber } from './WizardContainer';
@@ -21,7 +22,7 @@ export type {
 
 export interface StudioLiteDraft {
   currentStep: WizardStepNumber;
-  contentLanguage?: 'en' | 'es';
+  contentLanguage?: ProductionLanguage;
   mode: WizardInputMode;
   prompt: string;
   categoryId: string;
@@ -131,7 +132,7 @@ export function loadWizardState(fallbackPrompt = ''): PersistedWizardState {
       voice: typeof parsed.draft?.voice === 'string' ? parsed.draft.voice : '',
       visualFormatConfirmed: parsed.draft?.visualFormatConfirmed === true,
       presetVariant: null,
-      contentLanguage: parsed.draft?.contentLanguage === 'es' || parsed.draft?.contentLanguage === 'en'
+      contentLanguage: isProductionLanguage(parsed.draft?.contentLanguage)
         ? parsed.draft.contentLanguage
         : undefined,
       mode: normalizeDraftMode(parsed.draft?.mode),

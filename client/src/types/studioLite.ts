@@ -1,4 +1,4 @@
-import { type AspectRatio, type PlanKey, type SupportedLanguage, type VideoResolution } from './common';
+import { type AspectRatio, type PlanKey, type ProductionLanguage, type VideoResolution } from './common';
 import { type PresetKey } from '../config/presets';
 
 export type StudioLiteMode = 'idea' | 'script';
@@ -6,7 +6,7 @@ export type StudioLiteMode = 'idea' | 'script';
 export interface MasterVideoMeta {
   jobId?: string;
   userPlan: PlanKey;
-  language: SupportedLanguage;
+  language: ProductionLanguage;
   preset: string;
   visualStyle: string;
   voice: string;
@@ -16,7 +16,7 @@ export interface MasterVideoMeta {
 
 export interface MasterVideoUserInputs {
   mode: StudioLiteMode;
-  language: SupportedLanguage;
+  language: ProductionLanguage;
   preset: string;
   visualStyle: string;
   voice: string;

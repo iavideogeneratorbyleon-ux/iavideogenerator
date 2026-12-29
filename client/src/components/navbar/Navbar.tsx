@@ -1,3 +1,4 @@
+import { nextPublicInterfaceLocale } from "../../i18n/locales";
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -302,7 +303,8 @@ export default function Navbar({
   const dropdownRef = useRef<HTMLDivElement | null>(null);
   const mobileWrapperRef = useRef<HTMLDivElement | null>(null);
 
-  const lang = language === 'es' ? 'es' : 'en';
+  const lang = language;
+  const nextLanguageLabel = nextPublicInterfaceLocale(language).toUpperCase();
   const copy = NAVBAR_COPY[lang];
 
   useEffect(() => {
@@ -563,7 +565,7 @@ export default function Navbar({
           onClick={toggleLanguage}
           className={styles.langToggleBtn}
         >
-          {language === 'en' ? 'ES' : 'EN'}
+          {nextLanguageLabel}
         </button>
       </div>
 
@@ -746,7 +748,7 @@ export default function Navbar({
                   onClick={toggleLanguage}
                   className={styles.langToggleBtn}
                 >
-                  {language === 'en' ? 'ES' : 'EN'}
+                  {nextLanguageLabel}
                 </button>
               </div>
             </div>

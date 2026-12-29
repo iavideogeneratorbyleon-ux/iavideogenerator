@@ -42,9 +42,11 @@ Do not reconstruct undocumented decisions from memory or treat a checkpoint as a
   continue independent authorized tasks. Record non-blocking findings in
   the existing task report.
 
-- Use the existing EN/ES translation architecture. Keep both dictionaries
-  and their typed keys in parity. Keep interface locale separate from
-  production language.
+- Use the shared interface locale registry in client/src/i18n/locales.ts.
+  English and Spanish are the only public locales. Italian, German, French
+  and Portuguese are internal drafts. Keep the dictionary keys and
+  placeholders in parity across all six locales. Keep interface locale
+  separate from production language.
 - Use paired CSS Modules and existing semantic theme tokens. Check both
   global stylesheet imports and the effective light/dark cascade before
   changing shared tokens. Keep catalog, policy and global defaults in their

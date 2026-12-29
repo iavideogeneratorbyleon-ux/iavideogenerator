@@ -1,5 +1,5 @@
 import { type MasterVideoPayload, type StudioLiteRenderResponse } from '../types/studioLite';
-import { type PlanKey, type SupportedLanguage, type VideoResolution } from '../types/common';
+import { type PlanKey, type ProductionLanguage, type VideoResolution } from '../types/common';
 import { type StudioLiteDraft } from '../context/StudioLiteContext';
 import { ASPECT_RATIOS } from '../config/presets';
 import { PLAN_POLICIES, STUDIO_LITE_PLANS } from '../config/plans';
@@ -7,7 +7,7 @@ import { PLAN_POLICIES, STUDIO_LITE_PLANS } from '../config/plans';
 interface RenderStudioLiteParams {
   draft: StudioLiteDraft;
   userPlan: PlanKey;
-  language: SupportedLanguage;
+  language: ProductionLanguage;
   voiceName?: string;
   tone?: string;
 }

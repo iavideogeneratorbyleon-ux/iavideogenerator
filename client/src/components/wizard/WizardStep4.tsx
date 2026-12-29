@@ -1,3 +1,4 @@
+import { isProductionLanguage, type ProductionLanguage } from "../../types/common";
 import { getCatalogText, getTranslations } from "../../i18n";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useTranslation } from "../../hooks/useTranslations";
@@ -36,9 +37,9 @@ export type MusicCatalogState =
 interface WizardStep4Props {
   section: "audio" | "narration";
   voice: string;
-  productionLanguage: "en" | "es";
+  productionLanguage: ProductionLanguage;
   isCustomScript: boolean;
-  onProductionLanguageChange: (language: "en" | "es") => void;
+  onProductionLanguageChange: (language: ProductionLanguage) => void;
   narrationMode: string;
   scriptText: string;
   narrationIssue: "invalid" | "planUnavailable" | "requireOne" | "hookTooLong" | "ctaTooLong" | null;
@@ -184,7 +185,7 @@ function WizardStep4({
   );
   const [audioNotice, setAudioNotice] = useState<string>("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [pendingLanguage, setPendingLanguage] = useState<"en" | "es" | null>(null);
+  const [pendingLanguage, setPendingLanguage] = useState<ProductionLanguage | null>(null);
 
   const stopCurrentAudio = () => {
     if (audioRef.current) {
@@ -330,7 +331,8 @@ function WizardStep4({
           <label>
             {t.uiText.wizardStep4.productionLanguage}
             <select value={pendingLanguage ?? productionLanguage} onChange={(event) => {
-              const next = event.target.value === "es" ? "es" : "en";
+              const next = event.target.value;
+              if (!isProductionLanguage(next)) return;
               if (next === productionLanguage) {
                 setPendingLanguage(null);
               } else if (isCustomScript) {

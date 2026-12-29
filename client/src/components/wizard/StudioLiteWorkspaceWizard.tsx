@@ -1,3 +1,4 @@
+import { isProductionLanguage, type ProductionLanguage } from "../../types/common";
 import { getTranslations } from "../../i18n";
 import { getAuthError, getCatalogText } from '../../i18n';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -100,7 +101,7 @@ export interface VoiceOptionItem {
   id: string;
   voiceId: string;
   voiceName: string;
-  language: "es" | "en";
+  language: ProductionLanguage;
   profile: string;
   tier: "free" | "pro";
   label: { en: string; es: string };
@@ -310,7 +311,7 @@ interface RemoteCatalogState {
   variants?: CatalogVariantDef[];
   formats?: VisualFormatItem[];
   voices?: VoiceOptionItem[];
-  voiceLanguage?: "en" | "es";
+  voiceLanguage?: ProductionLanguage;
   presets?: PresetOptionItem[];
   mediaModes?: Record<string, Pick<CatalogMediaModeOption, 'availableForPlan' | 'operationallyAvailable'>>;
   defaults?: {
@@ -574,7 +575,7 @@ function StudioLiteWorkspaceWizard({
 }: StudioLiteWorkspaceWizardProps) {
   const { language, t } = useTranslation();
   const { isAuthenticated, isSessionChecking, planTier, user, clearSession } = useAuth();
-  const lang: "es" | "en" = language === "es" ? "es" : "en";
+  const lang = language;
   const normalizedPlan = normalizePlanTier(planTier);
   const [remoteCatalog, setRemoteCatalog] = useState<RemoteCatalogState | null>(null);
   const [musicRequest, setMusicRequest] = useState<{ key: string; catalog: MusicCatalogState } | null>(null);
@@ -601,7 +602,7 @@ function StudioLiteWorkspaceWizard({
   const [wizardState, setWizardState] = useState<PersistedWizardState>(() => {
     const stored = loadWizardState(initialPrompt);
     const savedVoiceLang = /^(en|es)_voice_[1-8]$/.exec(stored.draft.voice)?.[1];
-    const initialLanguage = savedVoiceLang === "es" || savedVoiceLang === "en" ? savedVoiceLang : language;
+    const initialLanguage = isProductionLanguage(savedVoiceLang) ? savedVoiceLang : language === "es" ? "es" : "en";
     return { ...stored, draft: { ...stored.draft, contentLanguage: stored.draft.contentLanguage ?? initialLanguage } };
   });
   const contentLanguage = wizardState.draft.contentLanguage ?? "en";
@@ -796,7 +797,7 @@ function StudioLiteWorkspaceWizard({
                 id: vc.key,
                 voiceId: vc.id,
                 voiceName: vc.voiceName || vc.name || vc.key,
-                language: (vc.language === "es" ? "es" : "en") as "es" | "en",
+                language: contentLanguage,
                 profile: vc.profile || "flexible_dynamic",
                 tier: (vc.tier === "pro" ? "pro" : "free") as "free" | "pro",
                 label: {
@@ -883,7 +884,7 @@ function StudioLiteWorkspaceWizard({
           variants: [],
           formats: mappedFormats,
           voices: mappedVoices,
-          voiceLanguage: catData.language === "en" || catData.language === "es" ? catData.language : undefined,
+          voiceLanguage: isProductionLanguage(catData.language) ? catData.language : undefined,
           presets: mappedPresets,
           mediaModes: Array.isArray(catData.visualFormats?.mediaModes)
             ? Object.fromEntries(catData.visualFormats.mediaModes.map(

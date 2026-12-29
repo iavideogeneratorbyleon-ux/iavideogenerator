@@ -1,17 +1,17 @@
-import { type SupportedLanguage } from '../types/common';
+import { DEFAULT_INTERFACE_LOCALE, isPublicInterfaceLocale, type PublicInterfaceLocale } from './locales';
 import { en, type TranslationDictionary } from './en';
 import { es } from './es';
 
-export const TRANSLATIONS: Record<SupportedLanguage, TranslationDictionary> = {
+export const TRANSLATIONS: Record<PublicInterfaceLocale, TranslationDictionary> = {
   en,
   es
 };
 
-export function getTranslations(language: SupportedLanguage = 'en'): TranslationDictionary {
-  return TRANSLATIONS[language] || en;
+export function getTranslations(language: PublicInterfaceLocale = DEFAULT_INTERFACE_LOCALE): TranslationDictionary {
+  return TRANSLATIONS[isPublicInterfaceLocale(language) ? language : DEFAULT_INTERFACE_LOCALE];
 }
 
-export function getAuthError(language: SupportedLanguage, code: unknown): string | undefined {
+export function getAuthError(language: PublicInterfaceLocale, code: unknown): string | undefined {
   const messages = getTranslations(language).auth;
   return typeof code === 'string' && Object.prototype.hasOwnProperty.call(messages, code)
     ? messages[code as keyof typeof messages]
@@ -19,7 +19,7 @@ export function getAuthError(language: SupportedLanguage, code: unknown): string
 }
 
 export function getCatalogText(
-  language: SupportedLanguage,
+  language: PublicInterfaceLocale,
   group: "visualFormats" | "visualFormatDescriptions" | "musicMoods" | "voiceProfiles" | "generationModes",
   key: string,
   fallback: string

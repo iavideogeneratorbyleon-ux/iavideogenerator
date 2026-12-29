@@ -114,10 +114,27 @@ findings in the existing task report.
   server/config/studioLiteSubtitles.json. Maintain server defaults and
   adapters in server/config/globals.js and server/config/params/ as
   applicable. Distinguish server-enforced policy from client fallbacks.
-- Use client/src/i18n/en.ts for the typed dictionary, es.ts for its peer,
-  and i18n/index.ts and hooks/useTranslations.ts for lookup. Check both
-  locales, placeholder parity and localized error states. UI language
-  and production language are independent.
+- Use [the interface locale registry](../client/src/i18n/locales.ts) for
+  public enablement, fallback, selector order and date locales. Keep the
+  existing `cempai_lang` preference. Missing, invalid and disabled values
+  resolve to English. The public provider updates the document language.
+- Use [the English dictionary](../client/src/i18n/en.ts) as the typed
+  contract. Public lookup remains English and Spanish. The Italian, German,
+  French and Portuguese drafts are accessible through
+  [the internal dictionary entry point](../client/src/i18n/internal.ts)
+  for offline verification. Untranslated draft keys inherit their English
+  text. Keep this entry point out of the public application import graph.
+  Verify recursive key and placeholder parity across all six dictionaries.
+- Keep production language independently typed as English or Spanish.
+  Preserve production language and voice in saved drafts and generation
+  requests when the interface changes. New Studio Lite drafts retain the
+  existing EN/ES initialization from the interface.
+- Before enabling another locale, review untranslated draft copy, inline
+  EN/ES copy in the landing navigation and footer, bilingual API catalog
+  labels, legal content, date/number formatting, and browser accessibility.
+  The legacy Studio Lite provider still requests its bilingual catalog
+  using the public interface locale. The workspace Wizard requests the
+  production-language catalog independently.
 - Pair component styles with CSS Modules and reuse semantic variables.
   client/src/main.tsx imports index.css and styles/globals.css. Their
   token definitions overlap. Inspect both and ThemeContext.tsx before

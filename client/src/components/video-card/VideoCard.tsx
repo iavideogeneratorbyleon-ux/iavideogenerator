@@ -1,3 +1,4 @@
+import { INTERFACE_LOCALES } from "../../i18n/locales";
 import { getCatalogText } from "../../i18n";
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
@@ -63,7 +64,6 @@ export default function VideoCard({
   className = '',
 }: VideoCardProps) {
   const {  language, t } = useTranslation();
-  const isEn = language === 'en';
 
   const [isPublishOpen, setIsPublishOpen] = useState(false);
   const publishWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -121,7 +121,7 @@ export default function VideoCard({
     if (Number.isNaN(parsed.getTime())) {
       return t.uiText.videoCard.recently;
     }
-    return parsed.toLocaleDateString(isEn ? 'en-US' : 'es-MX', {
+    return parsed.toLocaleDateString(INTERFACE_LOCALES[language].dateLocale, {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
