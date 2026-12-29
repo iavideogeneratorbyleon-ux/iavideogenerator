@@ -1,29 +1,26 @@
 .section {
+  --hero-emphasis: var(--brand-amber);
   position: relative;
-  padding: 5.5rem 1rem 4.5rem;
-  overflow: hidden;
+  isolation: isolate;
+  overflow: clip;
+  padding: clamp(3.25rem, 6.8vw, 5.25rem) clamp(1rem, 4vw, 3rem) clamp(3.25rem, 5.6vw, 4.5rem);
+  background-color: var(--bg-page);
 }
 
-@media (min-width: 640px) {
-  .section {
-    padding: 6.5rem 1.5rem 5rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .section {
-    padding: 7rem 2rem 5.5rem;
-  }
+:global([data-theme='light']) .section {
+  --hero-emphasis: var(--brand-ember);
 }
 
 .container {
   position: relative;
+  z-index: 1;
   margin: 0 auto;
-  max-width: 64rem;
+  max-width: 76rem;
+  overflow-wrap: anywhere;
 }
 
 .header {
-  max-width: 48rem;
+  max-width: 53rem;
 }
 
 .badge {
@@ -39,36 +36,21 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--brand-primary);
+  color: var(--hero-emphasis);
 }
 
 .headline {
   margin: 1.25rem 0 0;
   font-family: var(--font-display);
-  font-size: 2.35rem;
+  font-size: clamp(2.3rem, 5.2vw, 4rem);
   font-weight: 800;
   line-height: 1.12;
   letter-spacing: -0.025em;
   color: var(--text-primary);
 }
 
-@media (min-width: 640px) {
-  .headline {
-    font-size: 3.25rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .headline {
-    font-size: 3.75rem;
-  }
-}
-
 .headlineHighlight {
-  background-image: linear-gradient(95deg, var(--brand-primary), var(--brand-amber));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--hero-emphasis);
 }
 
 .subtitle {
@@ -81,6 +63,7 @@
 }
 
 .composerCard {
+  max-width: 45rem;
   margin-top: 2rem;
   border-radius: 1.25rem;
   border: 1px solid var(--border-accent);
@@ -103,7 +86,7 @@
 }
 
 .composerCard:focus-within {
-  border-color: var(--brand-primary);
+  border-color: var(--hero-emphasis);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 22%, transparent);
 }
 
@@ -122,13 +105,13 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--brand-primary);
+  color: var(--hero-emphasis);
 }
 
 .cursorHint {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .promptTextarea {
@@ -149,11 +132,11 @@
 }
 
 .promptTextarea::placeholder {
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .promptTextarea:focus {
-  border-color: var(--brand-primary);
+  border-color: var(--hero-emphasis);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-primary) 24%, transparent);
 }
 
@@ -179,7 +162,7 @@
 }
 
 .quickPromptChip:hover {
-  border-color: var(--brand-primary);
+  border-color: var(--hero-emphasis);
   background-color: color-mix(in srgb, var(--brand-primary) 12%, var(--bg-card));
   color: var(--text-primary);
   transform: translateY(-1px);
@@ -201,7 +184,7 @@
   max-width: 34rem;
   font-size: 0.8125rem;
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .actionsGroup {
@@ -229,7 +212,7 @@
 }
 
 .secondaryBtn:hover {
-  border-color: var(--brand-primary);
+  border-color: var(--hero-emphasis);
   background-color: var(--bg-section-alt);
 }
 
@@ -239,12 +222,13 @@
   justify-content: center;
   border: none;
   border-radius: 0.75rem;
-  background-image: linear-gradient(90deg, var(--brand-primary), var(--brand-primary-hover));
+  background-color: var(--brand-primary);
+  background-image: linear-gradient(100deg, var(--brand-amber), var(--brand-primary));
   padding: 0.68rem 1.25rem;
   font-family: var(--font-sans);
   font-size: 0.875rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--bg-contrast-block);
   cursor: pointer;
   box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--brand-primary-hover) 65%, transparent);
   transition: filter 150ms ease, transform 150ms ease;
@@ -253,4 +237,33 @@
 .primaryBtn:hover {
   filter: brightness(1.07);
   transform: translateY(-1px);
+}
+
+.quickPromptChip:focus-visible,
+.secondaryBtn:focus-visible,
+.primaryBtn:focus-visible {
+  outline: 2px solid var(--hero-emphasis);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composerCard,
+  .promptTextarea,
+  .quickPromptChip,
+  .secondaryBtn,
+  .primaryBtn {
+    transition: none;
+  }
+
+  .quickPromptChip:hover,
+  .primaryBtn:hover {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .promptTextarea:focus {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
