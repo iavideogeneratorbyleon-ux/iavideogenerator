@@ -1,19 +1,20 @@
 .card {
-  --vc-bg: #ffffff;
-  --vc-border: rgba(15, 23, 42, 0.1);
-  --vc-border-hover: rgba(249, 115, 22, 0.45);
-  --vc-preview-bg: linear-gradient(135deg, #fff7ed 0%, #ffedd5 55%, #fef3c7 100%);
-  --vc-title: #111827;
-  --vc-muted: #6b7280;
-  --vc-strong: #1f2937;
-  --vc-accent: #f97316;
-  --vc-accent-hover: #ea580c;
-  --vc-sec-bg: #f9fafb;
-  --vc-sec-hover: #fff7ed;
-  --vc-sec-border: rgba(15, 23, 42, 0.12);
-  --vc-sec-text: #1f2937;
-  --vc-popover-bg: #ffffff;
-  --vc-popover-border: rgba(15, 23, 42, 0.12);
+  --vc-bg: var(--bg-card);
+  --vc-border: var(--border-subtle);
+  --vc-border-hover: var(--border-accent);
+  --vc-preview-bg: var(--bg-section-alt);
+  --vc-title: var(--text-primary);
+  --vc-muted: var(--text-secondary);
+  --vc-strong: var(--text-primary);
+  --vc-highlight: var(--brand-ember);
+  --vc-accent: var(--brand-primary);
+  --vc-accent-hover: var(--brand-amber);
+  --vc-sec-bg: var(--bg-page);
+  --vc-sec-hover: var(--bg-section-alt);
+  --vc-sec-border: var(--border-subtle);
+  --vc-sec-text: var(--text-primary);
+  --vc-popover-bg: var(--bg-card);
+  --vc-popover-border: var(--border-subtle);
   --vc-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08);
 
   position: relative;
@@ -28,21 +29,7 @@
 
 :global([data-theme='dark']) .card,
 :global(.dark) .card {
-  --vc-bg: rgba(17, 24, 39, 0.88);
-  --vc-border: rgba(255, 255, 255, 0.1);
-  --vc-border-hover: rgba(251, 146, 60, 0.5);
-  --vc-preview-bg: linear-gradient(135deg, rgba(31, 41, 55, 0.95), rgba(17, 24, 39, 0.98));
-  --vc-title: #f9fafb;
-  --vc-muted: #9ca3af;
-  --vc-strong: #e5e7eb;
-  --vc-accent: #f97316;
-  --vc-accent-hover: #fb923c;
-  --vc-sec-bg: rgba(255, 255, 255, 0.05);
-  --vc-sec-hover: rgba(249, 115, 22, 0.14);
-  --vc-sec-border: rgba(255, 255, 255, 0.14);
-  --vc-sec-text: #f3f4f6;
-  --vc-popover-bg: #1f2937;
-  --vc-popover-border: rgba(255, 255, 255, 0.14);
+  --vc-highlight: var(--brand-glow);
   --vc-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
 }
 
@@ -75,9 +62,21 @@
 }
 
 .placeholderVisual {
+  --cempai-flow-position: center bottom;
+  --cempai-flow-opacity: 0.58;
+  --cempai-flow-scrim: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-section-alt) 70%, transparent),
+    transparent
+  );
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 16px;
   text-align: center;
@@ -87,16 +86,11 @@
   font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #c2410c;
-  background: rgba(249, 115, 22, 0.14);
-  border: 1px solid rgba(249, 115, 22, 0.32);
+  color: var(--vc-highlight);
+  background: color-mix(in srgb, var(--brand-primary) 10%, var(--bg-card));
+  border: 1px solid var(--border-accent);
   padding: 4px 12px;
   border-radius: 999px;
-}
-
-:global([data-theme='dark']) .ratioTag,
-:global(.dark) .ratioTag {
-  color: #fdba74;
 }
 
 .placeholderLabel {
@@ -236,10 +230,15 @@
   transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
 }
 
+.card button:focus-visible {
+  outline: 2px solid var(--vc-highlight);
+  outline-offset: 3px;
+}
+
 .primaryAction {
   border: 1px solid var(--vc-accent);
   background: var(--vc-accent);
-  color: #ffffff;
+  color: var(--bg-contrast-block);
 }
 
 .primaryAction:hover {
@@ -337,4 +336,19 @@
 .channelLabel {
   font-size: 0.7rem;
   font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .primaryAction,
+  .secondaryAction,
+  .regenerateAction,
+  .channelBtn {
+    transition: none;
+  }
+
+  .card:hover,
+  .channelBtn:hover {
+    transform: none;
+  }
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from '../../hooks/useTranslations';
 import UpgrateModal from '../../components/upgrate-modal/UpgrateModal';
+import { CempaiSurfaceAtmosphere } from '../../components/ui/CempaiAtmosphere/CempaiAtmosphere';
 import StudioLiteWorkspaceWizard from '../../components/wizard/StudioLiteWorkspaceWizard';
 import RouteErrorPage from '../route-error/RouteErrorPage';
 import {
@@ -114,6 +115,7 @@ export default function Workspace({
   return (
     <div className={styles.workspacePage}>
       <main className={styles.workspaceContainer}>
+        <CempaiSurfaceAtmosphere variant="workspace" />
         {creditNotice && (
           <div
             className={`${styles.noticeBanner} ${

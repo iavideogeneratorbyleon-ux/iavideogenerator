@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from '../../hooks/useTranslations';
 import UpgrateModal from '../../components/upgrate-modal/UpgrateModal';
+import { CempaiGlow, CempaiSurfaceAtmosphere } from '../../components/ui/CempaiAtmosphere/CempaiAtmosphere';
 import VideoCard, {
   type PublishChannel,
   type VideoCardData,
@@ -244,8 +245,10 @@ export default function Dashboard({
   return (
     <div className={styles.shell}>
       <main className={styles.workspaceMain}>
+        <CempaiSurfaceAtmosphere variant="workspace" />
         <div className={styles.workspaceInner}>
-          <div className={styles.headerCard}>
+          <div className={`${styles.headerCard} ${styles.headerVisual}`}>
+            <CempaiGlow intensity="low" />
             <div>
               <h1 className={styles.headerTitle}>
                 {t.uiText.dashboard.myDashboard}
@@ -287,6 +290,7 @@ export default function Dashboard({
 
           <div className={styles.statsGrid}>
             <div className={styles.statCard}>
+              <CempaiGlow intensity="low" />
               <span className={styles.statLabel}>
                 {t.uiText.dashboard.currentPlan}
               </span>
@@ -296,6 +300,7 @@ export default function Dashboard({
             </div>
 
             <div className={styles.statCard}>
+              <CempaiGlow intensity="low" />
               <span className={styles.statLabel}>
                 {t.uiText.dashboard.availableCredits}
               </span>
@@ -303,6 +308,7 @@ export default function Dashboard({
             </div>
 
             <div className={styles.statCard}>
+              <CempaiGlow intensity="low" />
               <span className={styles.statLabel}>
                 {t.uiText.dashboard.savedVideos}
               </span>
@@ -310,6 +316,7 @@ export default function Dashboard({
             </div>
 
             <div className={styles.statCard}>
+              <CempaiGlow intensity="low" />
               <span className={styles.statLabel}>
                 {t.uiText.dashboard.accountStatus}
               </span>
@@ -332,7 +339,8 @@ export default function Dashboard({
               </p>
             </div>
           ) : videos.length === 0 ? (
-            <div className={styles.emptyState}>
+            <div className={`${styles.emptyState} ${styles.emptyVisual}`}>
+              <CempaiSurfaceAtmosphere />
               <h3 className={styles.emptyTitle}>
                 {t.uiText.dashboard.noVideosSavedYet}
               </h3>

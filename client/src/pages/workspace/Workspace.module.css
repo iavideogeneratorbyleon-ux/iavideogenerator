@@ -10,6 +10,15 @@
 }
 
 .workspaceContainer {
+  --cempai-flow-opacity: 0.44;
+  --cempai-flow-position: right top;
+  --cempai-flow-scrim: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--bg-page) 64%, transparent)
+  );
+  position: relative;
+  isolation: isolate;
   width: 100%;
   max-width: 82rem;
   margin: 0 auto;

@@ -2,6 +2,7 @@ import { INTERFACE_LOCALES } from "../../i18n/locales";
 import { getCatalogText } from "../../i18n";
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
+import { CempaiSurfaceAtmosphere } from '../ui/CempaiAtmosphere/CempaiAtmosphere';
 import styles from './VideoCard.module.css';
 
 export type PublishChannel = 'tiktok' | 'instagram' | 'youtube';
@@ -179,6 +180,7 @@ export default function VideoCard({
           />
         ) : (
           <div className={styles.placeholderVisual}>
+            <CempaiSurfaceAtmosphere variant="accent" />
             <span className={styles.ratioTag}>{aspectRatio}</span>
             <span className={styles.placeholderLabel}>
               {(visualStyle && getCatalogText(language, "visualFormats", visualStyle, visualStyle)) || (t.uiText.videoCard.cempaiAiVideo)}

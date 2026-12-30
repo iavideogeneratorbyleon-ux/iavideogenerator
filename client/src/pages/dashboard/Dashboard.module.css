@@ -132,11 +132,30 @@
 }
 
 .workspaceMain {
+  --dashboard-emphasis: var(--brand-ember);
+  --cempai-flow-position: center top;
+  --cempai-flow-opacity: 0.48;
+  --cempai-flow-scrim: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-page) 27%, transparent),
+    color-mix(in srgb, var(--bg-page) 66%, transparent)
+  );
+  position: relative;
+  isolation: isolate;
   flex: 1;
   width: 100%;
   min-width: 0;
   padding: 1.5rem 1.75rem;
   box-sizing: border-box;
+}
+
+:global([data-theme='dark']) .workspaceMain {
+  --dashboard-emphasis: var(--brand-glow);
+}
+
+.workspaceMain :is(.primaryCta, .secondaryCta):focus-visible {
+  outline: 2px solid var(--dashboard-emphasis);
+  outline-offset: 3px;
 }
 
 .workspaceInner {
@@ -156,6 +175,18 @@
   background-color: var(--bg-prompt);
   margin-bottom: 1.25rem;
   flex-wrap: wrap;
+}
+
+.headerVisual {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--border-accent);
+}
+
+.headerVisual > [aria-hidden='true'],
+.statCard > [aria-hidden='true'] {
+  z-index: -1;
+  border-radius: inherit;
 }
 
 .headerTitle {
@@ -187,7 +218,7 @@
   border-radius: 0.6rem;
   border: 1px solid var(--brand-primary);
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: var(--bg-contrast-block);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
@@ -214,6 +245,8 @@
 }
 
 .statCard {
+  position: relative;
+  isolation: isolate;
   padding: 1.05rem 1.15rem;
   border-radius: 0.85rem;
   border: 1px solid var(--border-subtle);
@@ -227,6 +260,7 @@
   color: var(--text-secondary);
   margin-bottom: 0.4rem;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .statValue {
@@ -234,7 +268,7 @@
   font-size: 1.05rem;
   font-weight: 700;
   text-transform: uppercase;
-  color: var(--brand-primary);
+  color: var(--dashboard-emphasis);
   line-height: 1.25;
   overflow-wrap: break-word;
 }
@@ -245,6 +279,7 @@
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .sectionHeading {
@@ -263,6 +298,19 @@
   flex-direction: column;
   align-items: center;
   gap: 0.55rem;
+}
+
+.emptyVisual {
+  --cempai-flow-position: left bottom;
+  --cempai-flow-opacity: 0.48;
+  --cempai-flow-scrim: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-prompt) 64%, transparent),
+    transparent 84%
+  );
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
 }
 
 .emptyTitle {
@@ -359,6 +407,7 @@
   }
 
   .workspaceMain {
+    --cempai-flow-position: 80% top;
     padding: 1rem 0.85rem;
   }
 
@@ -378,8 +427,22 @@
 }
 
 @media (max-width: 600px) {
-  .statsGrid,
+  .statsGrid {
+    gap: 0.65rem;
+    margin-bottom: 1rem;
+  }
+
+  .statCard {
+    padding: 0.8rem 0.85rem;
+  }
+
   .projectsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 360px) {
+  .statsGrid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
