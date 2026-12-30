@@ -1,29 +1,15 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.25rem;
-  background-color: rgba(8, 10, 15, 0.68);
-  backdrop-filter: blur(4px);
+.modalBackdrop {
+  --modal-z-index: 95;
+  --modal-backdrop-bg: rgba(8, 10, 15, 0.68);
+  --modal-backdrop-blur: 4px;
 }
 
 .modalPanel {
-  width: 100%;
-  max-width: 40rem;
-  max-height: min(88dvh, 46rem);
-  overflow-y: auto;
-  border-radius: 1rem;
-  border: 1px solid var(--border-accent);
-  background-color: var(--bg-prompt);
-  color: var(--text-primary);
-  padding: 1.45rem 1.55rem;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.36);
-  display: flex;
-  flex-direction: column;
-  gap: 1.1rem;
+  --modal-max-width: 40rem;
+  --modal-max-height: min(88dvh, 46rem);
+  --modal-padding: 1.45rem 1.55rem;
+  --modal-content-gap: 1.1rem;
+  --modal-radius: 1rem;
 }
 
 .topBar {
@@ -124,7 +110,7 @@
   padding: 0.65rem 0.78rem;
   border-radius: 0.7rem;
   border: 1px solid var(--border-subtle);
-  background-color: var(--bg-page);
+  background-color: color-mix(in srgb, var(--bg-page) 86%, transparent);
   font-size: 0.84rem;
   line-height: 1.42;
   color: var(--text-primary);
@@ -134,7 +120,7 @@
   padding: 0.85rem 0.95rem;
   border-radius: 0.75rem;
   border: 1px solid var(--border-subtle);
-  background-color: var(--bg-section-alt);
+  background-color: color-mix(in srgb, var(--bg-section-alt) 84%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -217,7 +203,7 @@
   border-radius: 0.55rem;
   border: 1px solid var(--brand-primary);
   background-color: var(--brand-primary);
-  color: #ffffff;
+  color: var(--bg-contrast-block);
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
@@ -229,18 +215,24 @@
 }
 
 .primaryBtn:hover {
-  filter: brightness(1.06);
+  border-color: var(--brand-glow);
+  background-color: var(--brand-glow);
+}
+
+.primaryBtn:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 3px;
 }
 
 @media (max-width: 640px) {
-  .backdrop {
-    padding: 0.7rem;
+  .modalBackdrop {
+    --modal-backdrop-padding-mobile: 0.7rem;
   }
 
   .modalPanel {
-    padding: 1.1rem;
-    border-radius: 0.85rem;
-    max-height: 90dvh;
+    --modal-padding-mobile: 1.1rem;
+    --modal-radius-mobile: 0.85rem;
+    --modal-max-height-mobile: 90dvh;
   }
 
   .title {

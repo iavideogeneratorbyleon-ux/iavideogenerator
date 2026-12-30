@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from '../../hooks/useTranslations';
 import type { ProductMenuItem } from '../navbar/Navbar';
+import { ModalShell } from '../ui/ModalShell/ModalShell';
 import styles from './ProductDetailModal.module.css';
 
 export interface ProductExampleDetail {
@@ -154,19 +155,6 @@ export default function ProductDetailModal({
   const [copied, setCopied] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!product) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, product]);
-
-  useEffect(() => {
     setCopied(false);
   }, [product?.id]);
 
@@ -215,19 +203,14 @@ export default function ProductDetailModal({
   };
 
   return (
-    <div
-      className={styles.backdrop}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="product-detail-modal-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+    <ModalShell
+      onClose={onClose}
+      ariaLabelledBy="product-detail-modal-title"
+      backdropClassName={styles.modalBackdrop}
+      className={styles.modalPanel}
+      atmosphereVariant="surface"
     >
-      <div className={styles.modalPanel}>
-        <div className={styles.topBar}>
+      <div className={styles.topBar}>
           <div>
             <div className={styles.badgeRow}>
               <span className={styles.groupBadge}>{groupLabel}</span>
@@ -341,7 +324,6 @@ export default function ProductDetailModal({
             </a>
           </div>
         </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

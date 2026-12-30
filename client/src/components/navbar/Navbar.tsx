@@ -360,7 +360,9 @@ export default function Navbar({
     .charAt(0)
     .toUpperCase();
 
-  const handleProductClick = (product: ProductMenuItem) => {
+  const handleProductClick = (product: ProductMenuItem, launcher: HTMLButtonElement | null) => {
+    // The selected menu item unmounts. Keep its menu toggle as the dialog's focus return target.
+    launcher?.focus({ preventScroll: true });
     setIsProductsOpen(false);
     setIsMobileMenuOpen(false);
     setIsMobileProductsExpanded(false);
@@ -448,7 +450,7 @@ export default function Navbar({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => handleProductClick(item)}
+                    onClick={() => handleProductClick(item, productsToggleRef.current)}
                     className={styles.dropdownItem}
                   >
                     <span className={styles.dropdownItemTitle}>
@@ -467,7 +469,7 @@ export default function Navbar({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => handleProductClick(item)}
+                    onClick={() => handleProductClick(item, productsToggleRef.current)}
                     className={styles.dropdownItem}
                   >
                     <span className={styles.dropdownItemTitle}>
@@ -724,7 +726,7 @@ export default function Navbar({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => handleProductClick(item)}
+                      onClick={() => handleProductClick(item, mobileToggleRef.current)}
                       className={styles.mobileNestedRow}
                     >
                       {item.name[lang]}
@@ -738,7 +740,7 @@ export default function Navbar({
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => handleProductClick(item)}
+                      onClick={() => handleProductClick(item, mobileToggleRef.current)}
                       className={styles.mobileNestedRow}
                     >
                       {item.name[lang]}

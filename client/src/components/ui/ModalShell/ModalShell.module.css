@@ -1,0 +1,91 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--modal-z-index, 95);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--modal-backdrop-padding, 1.25rem);
+  background-color: var(--modal-backdrop-bg, rgba(8, 10, 15, 0.68));
+  backdrop-filter: blur(var(--modal-backdrop-blur, 4px));
+}
+
+.panel {
+  --cempai-flow-position: center bottom;
+  --cempai-flow-size: cover;
+  --cempai-flow-opacity: 0.42;
+  --cempai-flow-scrim: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-prompt) 84%, transparent) 0%,
+    color-mix(in srgb, var(--bg-prompt) 68%, transparent) 55%,
+    color-mix(in srgb, var(--bg-prompt) 48%, transparent) 100%
+  );
+
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  width: 100%;
+  max-width: var(--modal-max-width, 40rem);
+  max-height: var(--modal-max-height, min(88dvh, 46rem));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--modal-radius, 1rem);
+  border: 1px solid var(--modal-border-color, var(--border-accent));
+  background-color: var(--modal-bg, var(--bg-prompt));
+  color: var(--text-primary);
+  box-shadow: var(--modal-shadow, 0 24px 64px rgba(0, 0, 0, 0.36));
+}
+
+:global([data-theme='light']) .panel {
+  --cempai-flow-opacity: 0.56;
+  --cempai-flow-scrim: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-prompt) 82%, transparent) 0%,
+    color-mix(in srgb, var(--bg-prompt) 62%, transparent) 56%,
+    color-mix(in srgb, var(--bg-prompt) 38%, transparent) 100%
+  );
+  --modal-shadow: 0 24px 64px rgba(24, 21, 18, 0.22);
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: var(--modal-content-gap, 1.1rem);
+  padding: var(--modal-padding, 1.45rem 1.55rem);
+}
+
+@media (max-width: 640px) {
+  .backdrop {
+    padding: var(--modal-backdrop-padding-mobile, 0.7rem);
+  }
+
+  .panel {
+    --cempai-flow-position: 82% bottom;
+    --cempai-flow-opacity: 0.36;
+    max-height: var(--modal-max-height-mobile, 90dvh);
+    border-radius: var(--modal-radius-mobile, 0.85rem);
+  }
+
+  :global([data-theme='light']) .panel {
+    --cempai-flow-opacity: 0.48;
+  }
+
+  .content {
+    padding: var(--modal-padding-mobile, 1.1rem);
+  }
+}
+
+@media (forced-colors: active) {
+  .panel {
+    border-color: CanvasText;
+    background-color: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+}
