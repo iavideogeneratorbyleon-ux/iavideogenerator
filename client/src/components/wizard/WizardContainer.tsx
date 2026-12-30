@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { CempaiFlow, CempaiGlow, CempaiSurfaceAtmosphere } from "../ui/CempaiAtmosphere/CempaiAtmosphere";
+import { CempaiGlow, CempaiSurfaceAtmosphere } from "../ui/CempaiAtmosphere/CempaiAtmosphere";
 import WizardValidationAlert from "../ui/wizard-validation-alert/WizardValidationAlert";
 import styles from "./WizardContainer.module.css";
 
@@ -65,7 +65,6 @@ function WizardContainer<Step extends StepId>({
     <section className={styles.wizardFrame} aria-label={presentation.title}>
       <div className={styles.topHeader}>
         <CempaiGlow intensity="low" />
-        <CempaiFlow intensity="low" />
         <div className={styles.brandMeta}>
           <span className={styles.brandMark}>
             <span aria-hidden="true">✦</span>
@@ -105,7 +104,7 @@ function WizardContainer<Step extends StepId>({
       </nav>
 
       <div className={styles.stepBody}>
-        <CempaiSurfaceAtmosphere />
+        <CempaiSurfaceAtmosphere variant="workspace" />
         {validationMessage && onDismissValidation && (
           <div className={styles.alertSlot}>
             <WizardValidationAlert

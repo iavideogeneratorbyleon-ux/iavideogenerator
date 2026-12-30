@@ -1,4 +1,6 @@
 .sidebar {
+  --cempai-flow-position: center bottom;
+  --cempai-flow-opacity: 0.58;
   --side-accent: var(--brand-ember);
   --side-edge: color-mix(in srgb, var(--side-accent) 48%, var(--border-subtle));
   --side-tint: color-mix(in srgb, var(--side-accent) 9%, var(--bg-card));

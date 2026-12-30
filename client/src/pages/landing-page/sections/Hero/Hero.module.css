@@ -1,10 +1,31 @@
 .section {
+  --cempai-flow-position: right center;
+  --cempai-flow-opacity: 0.9;
+  --cempai-flow-scrim: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--bg-page) 86%, transparent),
+    color-mix(in srgb, var(--bg-page) 77%, transparent) min(92%, max(68%, calc(50% + 18rem))),
+    transparent 100%
+  );
   --hero-emphasis: var(--brand-amber);
   position: relative;
   isolation: isolate;
   overflow: clip;
   padding: clamp(3.25rem, 6.8vw, 5.25rem) clamp(1rem, 4vw, 3rem) clamp(3.25rem, 5.6vw, 4.5rem);
   background-color: var(--bg-page);
+}
+
+@media (max-width: 639px) {
+  .section {
+    --cempai-flow-position: 85% center;
+    --cempai-flow-opacity: 0.78;
+    --cempai-flow-scrim: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--bg-page) 94%, transparent),
+      color-mix(in srgb, var(--bg-page) 72%, transparent) 76%,
+      color-mix(in srgb, var(--bg-page) 44%, transparent)
+    );
+  }
 }
 
 :global([data-theme='light']) .section {

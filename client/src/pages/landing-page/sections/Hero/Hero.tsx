@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CempaiFlow, CempaiGlow } from '../../../../components/ui/CempaiAtmosphere/CempaiAtmosphere';
+import { CempaiFlow } from '../../../../components/ui/CempaiAtmosphere/CempaiAtmosphere';
 import { useTranslation } from '../../../../hooks/useTranslations';
 import styles from './Hero.module.css';
 
@@ -19,7 +19,6 @@ function Hero({ onStartWizard }: HeroProps) {
 
   return (
     <section id="hero" className={styles.section}>
-      <CempaiGlow intensity="high" />
       <CempaiFlow intensity="high" />
       <div className={styles.container}>
         <div className={styles.header}>

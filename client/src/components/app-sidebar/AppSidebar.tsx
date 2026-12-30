@@ -62,7 +62,7 @@ export default function AppSidebar({
       className={styles.sidebar}
       aria-label={isEn ? 'Application navigation' : 'Navegación de la aplicación'}
     >
-      <CempaiSurfaceAtmosphere />
+      <CempaiSurfaceAtmosphere variant="accent" />
       <div className={styles.accountSection}>
         <div className={styles.profileCard}>
           <CempaiGlow intensity="low" />

@@ -200,6 +200,14 @@
 }
 
 .stepBody {
+  --cempai-flow-position: center;
+  --cempai-flow-opacity: 0.58;
+  --cempai-flow-scrim: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-card) 52%, transparent),
+    color-mix(in srgb, var(--bg-card) 28%, transparent) 58%,
+    color-mix(in srgb, var(--bg-card) 20%, transparent)
+  );
   position: relative;
   isolation: isolate;
   flex: 1 1 auto;
@@ -365,6 +373,8 @@
   }
 
   .stepBody {
+    --cempai-flow-position: 86% center;
+    --cempai-flow-opacity: 0.51;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;

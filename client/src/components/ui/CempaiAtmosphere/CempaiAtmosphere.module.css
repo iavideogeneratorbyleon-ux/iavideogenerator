@@ -8,60 +8,12 @@
   opacity: 0.65;
 }
 
-.flow[data-intensity='low'],
 .glow[data-intensity='low'] {
   opacity: 0.35;
 }
 
-.flow[data-intensity='high'],
 .glow[data-intensity='high'] {
   opacity: 1;
-}
-
-.flow {
-  --ribbon-edge: color-mix(in srgb, var(--brand-primary) 42%, transparent);
-  --ribbon-highlight: color-mix(in srgb, var(--brand-amber) 57%, transparent);
-  mask-image: linear-gradient(to right, transparent 28%, black 77%);
-}
-
-.ribbon {
-  position: absolute;
-  inset-block-start: -29%;
-  inset-inline-end: -24%;
-  inline-size: clamp(42rem, 87vw, 100rem);
-  block-size: clamp(14rem, 48%, 28rem);
-  border-radius: 50%;
-  border-block-end: 1px solid var(--ribbon-edge);
-  transform: rotate(16deg);
-}
-
-.ribbon::before,
-.ribbon::after {
-  content: '';
-  position: absolute;
-  inset: 4% 2% -3%;
-  border-radius: inherit;
-  border-block-end: 1px solid color-mix(in srgb, var(--ribbon-edge) 57%, transparent);
-}
-
-.ribbon::after {
-  inset: 6% 5% -6%;
-  border-block-end-color: color-mix(in srgb, var(--ribbon-edge) 32%, transparent);
-}
-
-.ribbon:nth-child(2) {
-  --ribbon-edge: var(--ribbon-highlight);
-  inset-block-start: 2%;
-  inset-inline-end: -24%;
-  block-size: clamp(12rem, 38%, 23rem);
-  box-shadow: inset 0 -0.45rem 0.8rem -0.74rem var(--ribbon-highlight);
-  transform: rotate(-28deg);
-}
-
-.ribbon:nth-child(3) {
-  inset-block-start: 30%;
-  inset-inline-end: -32%;
-  transform: rotate(-17deg);
 }
 
 .glow {
@@ -70,36 +22,62 @@
     radial-gradient(ellipse at 94% 12%, color-mix(in srgb, var(--brand-amber) 8%, transparent), transparent 40%);
 }
 
-:global([data-theme='light']) .flow {
-  --ribbon-edge: color-mix(in srgb, var(--brand-ember) 29%, transparent);
-  --ribbon-highlight: color-mix(in srgb, var(--brand-primary) 44%, transparent);
-}
-
 :global([data-theme='light']) .glow {
   background:
     radial-gradient(ellipse at 100% 38%, color-mix(in srgb, var(--brand-glow) 25%, transparent), transparent 55%),
     radial-gradient(ellipse at 98% 10%, color-mix(in srgb, var(--brand-amber) 17%, transparent), transparent 48%);
 }
 
-@media (max-width: 639px) {
-  .flow {
-    mask-image: linear-gradient(to right, transparent 15%, black 100%);
-  }
-
-  .ribbon {
-    inset-inline-end: -67%;
-  }
-
-  .ribbon:nth-child(2) {
-    inset-inline-end: -78%;
-  }
-
-  .ribbon:nth-child(3) {
-    inset-inline-end: -88%;
-  }
+.flow {
+  background-image: var(--cempai-flow-scrim, none), var(--flow-image, none);
+  background-position: center, var(--cempai-flow-position, center);
+  background-repeat: no-repeat;
+  background-size: cover, var(--cempai-flow-size, cover);
+  mask-image: var(--cempai-flow-mask, none);
+  opacity: var(--cempai-flow-opacity, 0.65);
 }
 
-.surface {
+.flow[data-intensity='low'] {
+  opacity: var(--cempai-flow-opacity, 0.42);
+}
+
+.flow[data-intensity='high'] {
+  opacity: var(--cempai-flow-opacity, 1);
+}
+
+:global([data-theme='light']) .hero {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-hero-light.webp');
+}
+
+:global([data-theme='dark']) .hero {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-hero-dark.webp');
+}
+
+:global([data-theme='light']) .workspace {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-workspace-light.webp');
+}
+
+:global([data-theme='dark']) .workspace {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-workspace-dark.webp');
+}
+
+:global([data-theme='light']) .surface {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-surface-light.webp');
+}
+
+:global([data-theme='dark']) .surface {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-surface-dark.webp');
+}
+
+:global([data-theme='light']) .accent {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-accent-light.webp');
+}
+
+:global([data-theme='dark']) .accent {
+  --flow-image: url('../../../assets/cempai-flow/cempai-flow-accent-dark.webp');
+}
+
+.surfaceLayer {
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -107,37 +85,8 @@
   pointer-events: none;
 }
 
-.surface .flow {
-  opacity: 0.53;
-  mask-image: linear-gradient(108deg, transparent 16%, #0006 52%, black 91%);
-}
-
-.surface .ribbon {
-  inset-block-start: 4%;
-  inset-inline-end: -25%;
-  inline-size: 130%;
-  block-size: 52%;
-  transform: rotate(-14deg);
-}
-
-.surface .ribbon:nth-child(2) {
-  inset-block-start: 24%;
-  inset-inline-end: -26%;
-  inline-size: 125%;
-  block-size: 43%;
-  transform: rotate(-24deg);
-}
-
-.surface .ribbon:nth-child(3) {
-  inset-block-start: 46%;
-  inset-inline-end: -21%;
-  inline-size: 120%;
-  block-size: 34%;
-  transform: rotate(-11deg);
-}
-
 @media (forced-colors: active) {
-  .surface,
+  .surfaceLayer,
   .flow,
   .glow {
     display: none;

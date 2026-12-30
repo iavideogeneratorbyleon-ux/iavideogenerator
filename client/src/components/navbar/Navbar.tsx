@@ -393,6 +393,7 @@ export default function Navbar({
 
   return (
     <header className={styles.navbar}>
+      <CempaiSurfaceAtmosphere variant="accent" />
       <button
         type="button"
         onClick={() => {

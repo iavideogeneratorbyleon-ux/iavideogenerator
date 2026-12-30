@@ -1,8 +1,13 @@
 .navbar {
+  --cempai-flow-position: right 91%;
+  --cempai-flow-size: auto clamp(12rem, 24vw, 24rem);
+  --cempai-flow-mask: linear-gradient(to left, black 2rem, transparent clamp(6rem, 12vw, 11rem));
+  --cempai-flow-opacity: 0.46;
   --nav-accent: var(--brand-ember);
   --nav-edge: color-mix(in srgb, var(--nav-accent) 52%, var(--border-subtle));
   --nav-tint: color-mix(in srgb, var(--nav-accent) 10%, var(--bg-card));
   position: sticky;
+  isolation: isolate;
   inset-block-start: 0;
   z-index: 50;
   display: flex;
@@ -166,6 +171,10 @@
 
 .dropdownMenu,
 .mobileSheetMenu {
+  --cempai-flow-position: center bottom;
+  --cempai-flow-size: cover;
+  --cempai-flow-mask: none;
+  --cempai-flow-opacity: 0.59;
   position: absolute;
   isolation: isolate;
   inset-block-start: calc(100% + 0.5rem);
@@ -250,6 +259,7 @@
 }
 
 .mobileSheetMenu {
+  --cempai-flow-opacity: 0.48;
   inset-inline-end: 1rem;
   inline-size: min(24rem, calc(100% - 2rem));
   display: grid;
